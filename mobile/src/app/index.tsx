@@ -1,98 +1,204 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { ArtisanSection } from '@/components/home/ArtisanSection';
+import { CategoryList } from '@/components/home/CategoryList';
+import { HomeHeader } from '@/components/home/HomeHeader';
+import { ProductGrid } from '@/components/home/ProductGrid';
+import { PromotionalBanner } from '@/components/home/PromotionalBanner';
+import { SearchBar } from '@/components/home/SearchBar';
+import { MaxContentWidth, Palette, Spacing } from '@/constants/theme';
+import { useFavorites } from '@/context/FavoritesContext';
+import {
+  ArtisanItem,
+  CATEGORIES,
+  CategoryId,
+  FEATURED_PRODUCTS,
+  ProductItem,
+  RECENTLY_ADDED_PRODUCTS,
+  SAMPLE_ARTISANS,
+} from '@/data/homeData';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
+function matchesFilters(
+  product: ProductItem,
+  query: string,
+  selectedCategoryId: CategoryId | null
+): boolean {
+  if (selectedCategoryId && product.categoryId !== selectedCategoryId) {
+    return false;
   }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) {
+    return true;
   }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    product.name.toLowerCase().includes(normalized) ||
+    product.artisanName.toLowerCase().includes(normalized) ||
+    product.region.toLowerCase().includes(normalized)
   );
 }
 
 export default function HomeScreen() {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
+  const { isFavorite, toggleFavorite } = useFavorites();
+
+  const handleSelectCategory = (categoryId: CategoryId) => {
+    setSelectedCategoryId((prev) => (prev === categoryId ? null : categoryId));
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategoryId(null);
+  };
+
+  const filteredFeatured = useMemo(
+    () =>
+      FEATURED_PRODUCTS.filter((item) =>
+        matchesFilters(item, searchQuery, selectedCategoryId)
+      ),
+    [searchQuery, selectedCategoryId]
+  );
+
+  const filteredRecentlyAdded = useMemo(
+    () =>
+      RECENTLY_ADDED_PRODUCTS.filter((item) =>
+        matchesFilters(item, searchQuery, selectedCategoryId)
+      ),
+    [searchQuery, selectedCategoryId]
+  );
+
+  const filteredArtisans = useMemo(() => {
+    const normalized = searchQuery.trim().toLowerCase();
+    if (!normalized) {
+      return SAMPLE_ARTISANS;
+    }
+    return SAMPLE_ARTISANS.filter(
+      (artisan) =>
+        artisan.name.toLowerCase().includes(normalized) ||
+        artisan.specialty.toLowerCase().includes(normalized) ||
+        artisan.location.toLowerCase().includes(normalized)
+    );
+  }, [searchQuery]);
+
+  const activeCategoryLabel = useMemo(() => {
+    if (!selectedCategoryId) return undefined;
+    return CATEGORIES.find((c) => c.id === selectedCategoryId)?.label;
+  }, [selectedCategoryId]);
+
+  const handlePressProduct = (product: ProductItem) => {
+    Alert.alert(
+      product.name,
+      `${product.artisanName} • ${product.region}\n\nProduct detail and ordering screens are planned for an upcoming phase.`
+    );
+  };
+
+  const handlePressArtisan = (artisan: ArtisanItem) => {
+    Alert.alert(
+      artisan.name,
+      `${artisan.specialty} (${artisan.location})\n\nArtisan storefront pages are planned for an upcoming phase.`
+    );
+  };
+
+  const handlePressCart = () => {
+    Alert.alert(
+      'Shopping Cart (Preview)',
+      'Shopping cart and checkout will be implemented in an upcoming phase.'
+    );
+  };
+
+  const handlePressNotifications = () => {
+    Alert.alert(
+      'Notifications (Preview)',
+      'Order and artisan notifications will be connected in a future phase.'
+    );
+  };
+
+  const hasActiveFilters = Boolean(selectedCategoryId || searchQuery.trim());
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <ScrollView
+        style={styles.scrollView}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
+        <View style={styles.innerColumn}>
+          {/* A. Header */}
+          <HomeHeader
+            cartCount={2}
+            onPressCart={handlePressCart}
+            onPressNotifications={handlePressNotifications}
           />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+          {/* B. Search */}
+          <SearchBar value={searchQuery} onChangeText={setSearchQuery} />
+
+          {/* C. Horizontal categories */}
+          <CategoryList
+            categories={CATEGORIES}
+            selectedCategoryId={selectedCategoryId}
+            onSelectCategory={handleSelectCategory}
+          />
+
+          {/* D. Promotional banner */}
+          <PromotionalBanner onPressExplore={() => router.navigate('/explore')} />
+
+          {/* E. Featured products */}
+          <ProductGrid
+            title="Featured Products"
+            subtitle={
+              activeCategoryLabel
+                ? `Filtered by ${activeCategoryLabel}`
+                : 'Authentic Ethiopian handcrafts & textiles'
+            }
+            products={filteredFeatured}
+            isFavorite={isFavorite}
+            onToggleFavorite={toggleFavorite}
+            onPressProduct={handlePressProduct}
+            emptyMessage="No featured sample crafts match your current filter."
+            onResetFilters={hasActiveFilters ? handleResetFilters : undefined}
+          />
+
+          {/* F. Meet Our Artisans */}
+          <ArtisanSection
+            artisans={filteredArtisans}
+            onPressArtisan={handlePressArtisan}
+          />
+
+          {/* G. Recently Added */}
+          <ProductGrid
+            title="Recently Added"
+            subtitle="Freshly curated sample crafts"
+            products={filteredRecentlyAdded}
+            isFavorite={isFavorite}
+            onToggleFavorite={toggleFavorite}
+            onPressProduct={handlePressProduct}
+            emptyMessage="No recently added sample crafts match your current filter."
+            onResetFilters={hasActiveFilters ? handleResetFilters : undefined}
+          />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    backgroundColor: Palette.warmIvory,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+  scrollView: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
   },
-  title: {
-    textAlign: 'center',
+  scrollContent: {
+    alignItems: 'center',
+    paddingBottom: Spacing.xl,
   },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  innerColumn: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
   },
 });

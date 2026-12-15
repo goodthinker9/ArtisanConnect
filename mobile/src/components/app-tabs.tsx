@@ -1,32 +1,50 @@
-import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
+import { TabList, Tabs, TabSlot, TabTrigger } from 'expo-router/ui';
+import React from 'react';
+import { StyleSheet } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { BottomNavButton, BottomNavigation } from '@/components/home/BottomNavigation';
+import { Palette } from '@/constants/theme';
+import { useFavorites } from '@/context/FavoritesContext';
 
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+  const { favoriteIds } = useFavorites();
 
   return (
-    <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
-      <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/home.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="explore">
-        <NativeTabs.Trigger.Label>Explore</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          src={require('@/assets/images/tabIcons/explore.png')}
-          renderingMode="template"
-        />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <Tabs style={styles.root}>
+      <TabSlot style={styles.slot} />
+      <TabList asChild>
+        <BottomNavigation>
+          <TabTrigger name="index" href="/" asChild>
+            <BottomNavButton tabKey="home" label="Home" />
+          </TabTrigger>
+          <TabTrigger name="explore" href="/explore" asChild>
+            <BottomNavButton tabKey="explore" label="Explore" />
+          </TabTrigger>
+          <TabTrigger name="wishlist" href="/wishlist" asChild>
+            <BottomNavButton
+              tabKey="wishlist"
+              label="Wishlist"
+              badgeCount={favoriteIds.length}
+            />
+          </TabTrigger>
+          <TabTrigger name="orders" href="/orders" asChild>
+            <BottomNavButton tabKey="orders" label="Orders" />
+          </TabTrigger>
+          <TabTrigger name="profile" href="/profile" asChild>
+            <BottomNavButton tabKey="profile" label="Profile" />
+          </TabTrigger>
+        </BottomNavigation>
+      </TabList>
+    </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Palette.warmIvory,
+  },
+  slot: {
+    flex: 1,
+  },
+});
