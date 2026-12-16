@@ -1,0 +1,22 @@
+{
+  "name": "artisanconnect-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ArtisanConnect Ethiopia PostgreSQL database setup, migrations, and backend tooling",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "db:inspect": "tsx database/scripts/inspectDb.ts",
+    "db:migrate": "tsx database/scripts/migrate.ts",
+    "db:test": "tsx database/scripts/testDatabase.ts"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "pg": "^8.13.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/pg": "^8.11.11",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
