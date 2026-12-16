@@ -8,15 +8,15 @@ import {
   PlayfairDisplay_600SemiBold,
   PlayfairDisplay_700Bold,
 } from '@expo-google-fonts/playfair-display';
-import { DefaultTheme, ThemeProvider } from 'expo-router';
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import AppTabs from '@/components/app-tabs';
 import { Palette } from '@/constants/theme';
+import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
 
 SplashScreen.preventAutoHideAsync();
@@ -56,10 +56,17 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <FavoritesProvider>
-        <ThemeProvider value={ArtisanConnectNavTheme}>
-          <StatusBar style="dark" />
-          <AppTabs />
-        </ThemeProvider>
+        <CartProvider>
+          <ThemeProvider value={ArtisanConnectNavTheme}>
+            <StatusBar style="dark" />
+            <Stack screenOptions={{ headerShown: false }}>
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="product/[id]" />
+              <Stack.Screen name="cart" />
+              <Stack.Screen name="checkout" />
+            </Stack>
+          </ThemeProvider>
+        </CartProvider>
       </FavoritesProvider>
     </SafeAreaProvider>
   );

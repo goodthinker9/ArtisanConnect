@@ -10,6 +10,7 @@ import { ProductGrid } from '@/components/home/ProductGrid';
 import { PromotionalBanner } from '@/components/home/PromotionalBanner';
 import { SearchBar } from '@/components/home/SearchBar';
 import { MaxContentWidth, Palette, Spacing } from '@/constants/theme';
+import { useCart } from '@/context/CartContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import {
   ArtisanItem,
@@ -44,6 +45,7 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<CategoryId | null>(null);
   const { isFavorite, toggleFavorite } = useFavorites();
+  const { totalQuantity } = useCart();
 
   const handleSelectCategory = (categoryId: CategoryId) => {
     setSelectedCategoryId((prev) => (prev === categoryId ? null : categoryId));
@@ -89,10 +91,10 @@ export default function HomeScreen() {
   }, [selectedCategoryId]);
 
   const handlePressProduct = (product: ProductItem) => {
-    Alert.alert(
-      product.name,
-      `${product.artisanName} • ${product.region}\n\nProduct detail and ordering screens are planned for an upcoming phase.`
-    );
+    router.push({
+      pathname: '/product/[id]',
+      params: { id: product.id },
+    });
   };
 
   const handlePressArtisan = (artisan: ArtisanItem) => {
@@ -103,10 +105,7 @@ export default function HomeScreen() {
   };
 
   const handlePressCart = () => {
-    Alert.alert(
-      'Shopping Cart (Preview)',
-      'Shopping cart and checkout will be implemented in an upcoming phase.'
-    );
+    router.push('/cart');
   };
 
   const handlePressNotifications = () => {
@@ -128,7 +127,7 @@ export default function HomeScreen() {
         <View style={styles.innerColumn}>
           {/* A. Header */}
           <HomeHeader
-            cartCount={2}
+            cartCount={totalQuantity}
             onPressCart={handlePressCart}
             onPressNotifications={handlePressNotifications}
           />

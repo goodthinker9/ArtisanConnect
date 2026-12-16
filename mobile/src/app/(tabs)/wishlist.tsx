@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ProductGrid } from '@/components/home/ProductGrid';
@@ -19,10 +19,10 @@ export default function WishlistScreen() {
   );
 
   const handlePressProduct = (product: ProductItem) => {
-    Alert.alert(
-      product.name,
-      `${product.artisanName} • ${product.region}\n\nProduct detail view is planned for an upcoming phase.`
-    );
+    router.push({
+      pathname: '/product/[id]',
+      params: { id: product.id },
+    });
   };
 
   return (

@@ -1,7 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image, ImageContentFit, ImageSource } from 'expo-image';
 import React, { useState } from 'react';
-import { ImageStyle, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import {
+  ActivityIndicator,
+  ImageStyle,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from 'react-native';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
 
@@ -12,11 +20,12 @@ interface SafeImageProps {
   containerStyle?: StyleProp<ViewStyle>;
   contentFit?: ImageContentFit;
   fallbackLabel?: string;
+  showLoadingIndicator?: boolean;
 }
 
 /**
- * Displays a local or remote image with a warm-ivory Ethiopian craft fallback
- * if loading fails.
+ * Displays a local or remote image with an optional loading indicator and a
+ * warm-ivory Ethiopian craft fallback if loading fails.
  */
 export function SafeImage({
   source,
@@ -25,8 +34,10 @@ export function SafeImage({
   containerStyle,
   contentFit = 'cover',
   fallbackLabel,
+  showLoadingIndicator = false,
 }: SafeImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [isLoading, setIsLoading] = useState(showLoadingIndicator);
 
   if (hasError || !source) {
     return (
@@ -46,18 +57,48 @@ export function SafeImage({
   }
 
   return (
-    <Image
-      source={source}
-      style={style}
-      contentFit={contentFit}
-      accessibilityLabel={alt}
-      transition={200}
-      onError={() => setHasError(true)}
-    />
+    <View style={[styles.wrapper, containerStyle, style as StyleProp<ViewStyle>]}>
+      <Image
+        source={source}
+        style={styles.fillImage}
+        contentFit={contentFit}
+        accessibilityLabel={alt}
+        transition={200}
+        onLoadStart={() => {
+          if (showLoadingIndicator) {
+            setIsLoading(true);
+          }
+        }}
+        onLoadEnd={() => setIsLoading(false)}
+        onError={() => {
+          setIsLoading(false);
+          setHasError(true);
+        }}
+      />
+      {showLoadingIndicator && isLoading ? (
+        <View style={styles.loadingOverlay} pointerEvents="none">
+          <ActivityIndicator size="small" color={Palette.terracotta} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    overflow: 'hidden',
+    backgroundColor: Palette.surfaceMuted,
+  },
+  fillImage: {
+    width: '100%',
+    height: '100%',
+  },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   fallback: {
     backgroundColor: Palette.surfaceMuted,
     alignItems: 'center',
