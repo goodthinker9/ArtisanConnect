@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
 import { CartItem } from '@/context/CartContext';
-import { formatEtbPrice, getProductById } from '@/data/homeData';
+import { formatEtbPrice, getVariationDisplayEntries } from '@/data/homeData';
 
 interface CartItemCardProps {
   item: CartItem;
@@ -22,19 +22,10 @@ export function CartItemCard({
   onDecrement,
   onRemove,
 }: CartItemCardProps) {
-  const variationEntries = useMemo(() => {
-    const product = getProductById(item.productId);
-    const groups = product?.variationGroups ?? [];
-
-    return Object.entries(item.selectedVariations).map(([groupId, value]) => {
-      const matchedGroup = groups.find((group) => group.id === groupId);
-      return {
-        id: groupId,
-        label: matchedGroup?.name ?? groupId,
-        value,
-      };
-    });
-  }, [item.productId, item.selectedVariations]);
+  const variationEntries = useMemo(
+    () => getVariationDisplayEntries(item.productId, item.selectedVariations),
+    [item.productId, item.selectedVariations]
+  );
 
   const canDecrement = item.quantity > 1;
   const canIncrement = item.quantity < item.maxStock;

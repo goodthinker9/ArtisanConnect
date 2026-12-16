@@ -1,16 +1,49 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { CheckoutDeliverySection } from '@/components/checkout/CheckoutDeliverySection';
+import { CheckoutOrderSummary } from '@/components/checkout/CheckoutOrderSummary';
+import {
+  CheckoutPaymentSection,
+  PAYMENT_PLACEHOLDER_OPTIONS,
+  PaymentMethodPlaceholderId,
+} from '@/components/checkout/CheckoutPaymentSection';
+import { DeliveryAddressForm } from '@/components/checkout/DeliveryAddressForm';
+import { EmptyCartState } from '@/components/cart/EmptyCartState';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
-import { CardShadow, FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/CartContext';
-import { formatEtbPrice } from '@/data/homeData';
+import {
+  DeliveryAddressField,
+  DeliveryAddressValues,
+  INITIAL_DELIVERY_ADDRESS,
+  hasValidationErrors,
+  validateDeliveryAddress,
+} from '@/utils/checkoutValidation';
 
-export default function CheckoutPlaceholderScreen() {
-  const { totalQuantity, subtotalEtb } = useCart();
+export default function CheckoutScreen() {
+  const { items, totalQuantity, subtotalEtb } = useCart();
+  const insets = useSafeAreaInsets();
+
+  const [values, setValues] = useState<DeliveryAddressValues>(INITIAL_DELIVERY_ADDRESS);
+  const [touched, setTouched] = useState<Partial<Record<DeliveryAddressField, boolean>>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethodPlaceholderId>('chapa');
+
+  const errors = useMemo(() => validateDeliveryAddress(values), [values]);
+  const isFormValid = !hasValidationErrors(errors);
 
   const handleGoBack = () => {
     if (router.canGoBack()) {
@@ -20,60 +53,134 @@ export default function CheckoutPlaceholderScreen() {
     }
   };
 
+  const handleChangeField = (field: DeliveryAddressField, nextValue: string) => {
+    setValues((prev) => ({
+      ...prev,
+      [field]: nextValue,
+    }));
+  };
+
+  const handleBlurField = (field: DeliveryAddressField) => {
+    setTouched((prev) => ({
+      ...prev,
+      [field]: true,
+    }));
+  };
+
+  const handleContinueToPayment = () => {
+    setSubmitAttempted(true);
+    setTouched({
+      fullName: true,
+      phoneNumber: true,
+      region: true,
+      city: true,
+      streetAddress: true,
+    });
+
+    if (!isFormValid) {
+      return;
+    }
+
+    const selectedOption = PAYMENT_PLACEHOLDER_OPTIONS.find(
+      (opt) => opt.id === paymentMethod
+    );
+
+    router.push({
+      pathname: '/payment',
+      params: {
+        recipient: values.fullName.trim(),
+        city: values.city.trim(),
+        region: values.region.trim(),
+        method: selectedOption?.title ?? 'Chapa Payment (Planned)',
+      },
+    });
+  };
+
+  const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 12);
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Pressable
           onPress={handleGoBack}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel="Back to cart">
+          accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
         </Pressable>
 
         <Text style={styles.headerTitle}>Checkout</Text>
 
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Coming Soon</Text>
+        <View style={styles.countBadge}>
+          <Text style={styles.countText}>
+            {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
+          </Text>
         </View>
       </View>
       <TibebAccentStrip />
 
-      <View style={styles.contentWrapper}>
-        <View style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="card-outline" size={30} color={Palette.forestGreen} />
-          </View>
+      {items.length === 0 ? (
+        <EmptyCartState onPressExplore={() => router.replace('/explore')} />
+      ) : (
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            <View style={styles.innerColumn}>
+              <DeliveryAddressForm
+                values={values}
+                errors={errors}
+                touched={touched}
+                onChangeField={handleChangeField}
+                onBlurField={handleBlurField}
+              />
 
-          <Text style={styles.title}>Checkout Coming Soon</Text>
-          <Text style={styles.description}>
-            Delivery address entry, shipping calculation, Chapa payment integration, and
-            order placement are planned for an upcoming phase and are not yet active.
-          </Text>
+              <CheckoutOrderSummary
+                items={items}
+                totalQuantity={totalQuantity}
+                subtotalEtb={subtotalEtb}
+              />
 
-          <View style={styles.summaryBox}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Cart Items</Text>
-              <Text style={styles.summaryValue}>
-                {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
-              </Text>
+              <CheckoutDeliverySection />
+
+              <CheckoutPaymentSection
+                selectedMethod={paymentMethod}
+                onSelectMethod={setPaymentMethod}
+              />
             </View>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Subtotal (Preview)</Text>
-              <Text style={styles.summaryHighlight}>{formatEtbPrice(subtotalEtb)}</Text>
+          </ScrollView>
+
+          <View style={[styles.bottomBarWrapper, { paddingBottom: bottomPadding }]}>
+            <View style={styles.bottomBarInner}>
+              {submitAttempted && !isFormValid ? (
+                <View style={styles.validationBanner}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={17}
+                    color={Palette.error}
+                  />
+                  <Text style={styles.validationBannerText}>
+                    Please complete all required delivery details above before continuing.
+                  </Text>
+                </View>
+              ) : null}
+
+              <Pressable
+                onPress={handleContinueToPayment}
+                style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Continue to Payment">
+                <Text style={styles.continueText}>Continue to Payment</Text>
+                <Ionicons name="arrow-forward" size={18} color={Palette.surface} />
+              </Pressable>
             </View>
           </View>
-
-          <Pressable
-            onPress={handleGoBack}
-            style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Return to Shopping Cart">
-            <Ionicons name="arrow-back" size={16} color={Palette.surface} />
-            <Text style={styles.primaryText}>Return to Cart</Text>
-          </Pressable>
-        </View>
-      </View>
+        </KeyboardAvoidingView>
+      )}
     </SafeAreaView>
   );
 }
@@ -82,6 +189,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.warmIvory,
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -108,100 +218,73 @@ const styles = StyleSheet.create({
     color: Palette.charcoal,
     textAlign: 'center',
   },
-  badge: {
-    backgroundColor: Palette.terracottaSoft,
+  countBadge: {
+    minWidth: 64,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
-  },
-  badgeText: {
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 11,
-    color: Palette.terracotta,
-  },
-  contentWrapper: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  card: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: Palette.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    gap: Spacing.sm,
-    ...CardShadow,
-  },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
     backgroundColor: Palette.forestGreenSoft,
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
   },
-  title: {
-    fontFamily: FontFamilies.headingBold,
-    fontSize: 20,
-    color: Palette.charcoal,
-    textAlign: 'center',
-  },
-  description: {
-    fontFamily: FontFamilies.bodyRegular,
-    fontSize: 14,
-    lineHeight: 21,
-    color: Palette.textSecondary,
-    textAlign: 'center',
-    marginBottom: Spacing.sm,
-  },
-  summaryBox: {
-    alignSelf: 'stretch',
-    backgroundColor: Palette.warmIvory,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.md,
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  summaryLabel: {
-    fontFamily: FontFamilies.bodyRegular,
-    fontSize: 13,
-    color: Palette.textSecondary,
-  },
-  summaryValue: {
+  countText: {
     fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 13.5,
-    color: Palette.charcoal,
-  },
-  summaryHighlight: {
-    fontFamily: FontFamilies.bodyBold,
-    fontSize: 14.5,
+    fontSize: 11.5,
     color: Palette.forestGreen,
   },
-  primaryButton: {
+  scrollContent: {
+    alignItems: 'center',
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    gap: Spacing.lg,
+  },
+  bottomBarWrapper: {
+    backgroundColor: Palette.surface,
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+    paddingTop: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    alignItems: 'center',
+  },
+  bottomBarInner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    gap: Spacing.sm,
+  },
+  validationBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Palette.terracotta,
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: 11,
-    borderRadius: Radius.pill,
+    gap: Spacing.sm,
+    backgroundColor: '#FBEAEA',
+    borderWidth: 1,
+    borderColor: Palette.error,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
-  primaryText: {
+  validationBannerText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
+    color: Palette.error,
+  },
+  continueButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.terracotta,
+    borderRadius: Radius.pill,
+    minHeight: 50,
+    width: '100%',
+    paddingHorizontal: Spacing.xl,
+  },
+  continueText: {
     fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 14,
+    fontSize: 15.5,
     color: Palette.surface,
   },
   pressed: {

@@ -690,3 +690,20 @@ export function getArtisanById(artisanId: string): ArtisanItem | undefined {
 export function getCategoryLabel(categoryId: CategoryId): string {
   return CATEGORIES.find((cat) => cat.id === categoryId)?.label ?? categoryId;
 }
+
+export function getVariationDisplayEntries(
+  productId: string,
+  selectedVariations: Record<string, string>
+): { id: string; label: string; value: string }[] {
+  const product = getProductById(productId);
+  const groups = product?.variationGroups ?? [];
+
+  return Object.entries(selectedVariations).map(([groupId, value]) => {
+    const matchedGroup = groups.find((group) => group.id === groupId);
+    return {
+      id: groupId,
+      label: matchedGroup?.name ?? groupId,
+      value,
+    };
+  });
+}
