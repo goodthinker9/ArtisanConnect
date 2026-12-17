@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -36,6 +36,13 @@ interface FeedbackState {
 export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const productId = Array.isArray(id) ? id[0] : id ?? '';
+
+  // Remount the screen when the product changes so local selection, quantity,
+  // and feedback state start fresh without an effect-driven state reset.
+  return <ProductDetailsContent key={productId} productId={productId} />;
+}
+
+function ProductDetailsContent({ productId }: { productId: string }) {
   const product = useMemo(() => getProductById(productId), [productId]);
   const artisan = useMemo(
     () => (product ? getArtisanById(product.artisanId) : undefined),
@@ -49,12 +56,6 @@ export default function ProductDetailsScreen() {
   const [selectedVariations, setSelectedVariations] = useState<SelectedVariations>({});
   const [quantity, setQuantity] = useState(1);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
-
-  useEffect(() => {
-    setSelectedVariations({});
-    setQuantity(1);
-    setFeedback(null);
-  }, [productId]);
 
   const handleGoBack = () => {
     if (router.canGoBack()) {
