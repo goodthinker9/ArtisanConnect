@@ -3,12 +3,14 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "rootDir": ".",
+    "outDir": "dist",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
-    "noEmit": true
+    "typeRoots": ["./src/types", "./node_modules/@types"]
   },
-  "include": ["database/**/*.ts"]
+  "include": ["src/**/*.ts", "database/**/*.ts"]
 }

@@ -1,0 +1,79 @@
+import cors from 'cors';
+import express, { Express, Request, Response } from 'express';
+import helmet from 'helmet';
+
+import { checkDbHealth } from './config/db';
+import { env } from './config/env';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler';
+import { AppError } from './utils/errors';
+import { addressesRouter } from './modules/addresses/addresses.routes';
+import { authRouter } from './modules/auth/auth.routes';
+import { usersRouter } from './modules/users/users.routes';
+
+export function createApp(): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.use(helmet());
+
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (env.allowedOrigins.length === 0 && env.NODE_ENV !== 'production') {
+          callback(null, true);
+          return;
+        }
+        if (env.allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new AppError(403, 'CORS_FORBIDDEN', 'Origin not allowed by CORS policy.'));
+      },
+      credentials: true,
+    })
+  );
+
+  app.use(express.json({ limit: '100kb' }));
+
+  app.get('/health', async (_req: Request, res: Response) => {
+    try {
+      const dbOk = await checkDbHealth();
+      if (!dbOk) {
+        res.status(503).json({
+          status: 'degraded',
+          service: 'artisanconnect-backend',
+          database: 'unreachable',
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+
+      res.status(200).json({
+        status: 'ok',
+        service: 'artisanconnect-backend',
+        database: 'connected',
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        status: 'degraded',
+        service: 'artisanconnect-backend',
+        database: 'unreachable',
+        timestamp: new Date().toISOString(),
+      });
+    }
+  });
+
+  app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/users', usersRouter);
+  app.use('/api/v1/addresses', addressesRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}
