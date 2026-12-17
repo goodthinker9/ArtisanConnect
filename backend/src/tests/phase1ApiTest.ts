@@ -1,11 +1,14 @@
 import assert from 'assert';
 import crypto from 'crypto';
+import express from 'express';
 import http from 'http';
 import { AddressInfo } from 'net';
 
 import { createDirectClient } from '../../database/scripts/dbClient';
 import { createApp } from '../app';
-import { pool } from '../config/db';
+import { pool, withAuthenticatedUser } from '../config/db';
+import { errorHandler } from '../middleware/errorHandler';
+import { asyncHandler } from '../utils/errors';
 import {
   apiRequest,
   createAndSignInSupabaseUser,
@@ -266,6 +269,41 @@ export async function runPhase1ApiTests(
     });
     assert.strictEqual(afterDel.status, 404);
     pass('Address deletion removes owned record and subsequent GET returns 404');
+
+    // 11. Database P0001 error sanitization check (never leak raw PostgreSQL trigger message)
+    const errTestApp = express();
+    errTestApp.get(
+      '/trigger-p0001',
+      asyncHandler(async (_req, res) => {
+        await withAuthenticatedUser(customerA.id, async (client) => {
+          await client.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [
+            customerA.id,
+          ]);
+        });
+        res.status(200).json({ ok: true });
+      })
+    );
+    errTestApp.use(errorHandler);
+
+    const errServer = await new Promise<http.Server>((resolve) => {
+      const s = errTestApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const errPort = (errServer.address() as AddressInfo).port;
+      const p0001Res = await apiRequest(`http://127.0.0.1:${errPort}`, 'GET', '/trigger-p0001');
+      assert.strictEqual(p0001Res.status, 403);
+      assert.strictEqual(p0001Res.json.error?.code, 'FORBIDDEN_OPERATION');
+      assert.strictEqual(
+        p0001Res.json.error?.message,
+        'The requested operation was rejected by a database rule.'
+      );
+      const serialized = JSON.stringify(p0001Res.json);
+      assert.strictEqual(serialized.includes('Only administrators'), false);
+      assert.strictEqual(serialized.includes('trusted backend services'), false);
+      pass('Database P0001 trigger errors return safe fixed message without leaking SQL trigger text');
+    } finally {
+      await new Promise<void>((resolve) => errServer.close(() => resolve()));
+    }
 
     console.log('\nAll Phase 1 Express API tests passed cleanly!');
   } finally {

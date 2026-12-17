@@ -98,10 +98,16 @@ export function errorHandler(
       return;
     }
     if (pgErr.code === 'P0001') {
+      if (env.NODE_ENV !== 'test') {
+        console.error(
+          'Database rule violation (P0001):',
+          pgErr.message || 'Unspecified database rule error'
+        );
+      }
       res.status(403).json({
         error: {
           code: 'FORBIDDEN_OPERATION',
-          message: pgErr.message || 'Operation rejected by database policy.',
+          message: 'The requested operation was rejected by a database rule.',
         },
       });
       return;
