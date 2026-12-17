@@ -6,107 +6,15 @@ import { AddressInfo } from 'net';
 import { createDirectClient } from '../../database/scripts/dbClient';
 import { createApp } from '../app';
 import { pool } from '../config/db';
-import { env } from '../config/env';
+import {
+  apiRequest,
+  createAndSignInSupabaseUser,
+  deleteSupabaseUser,
+} from './testHelpers';
 
-interface CreatedAuthUser {
-  id: string;
-  email: string;
-  password: string;
-  accessToken: string;
-}
-
-async function createAndSignInSupabaseUser(
-  email: string,
-  fullName: string
-): Promise<CreatedAuthUser> {
-  const password = `TestPass!${crypto.randomBytes(8).toString('hex')}`;
-
-  const createResp = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: env.SUPABASE_SECRET_KEY,
-      'User-Agent': 'ArtisanConnect-Phase1-Test/1.0',
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        full_name: fullName,
-        role: 'admin', // deliberately test that DB trigger ignores untrusted client metadata role
-      },
-    }),
-  });
-
-  if (!createResp.ok) {
-    const errText = await createResp.text();
-    throw new Error(`Failed to create Supabase test user (${createResp.status}): ${errText}`);
-  }
-
-  const created = (await createResp.json()) as { id: string };
-
-  const tokenResp = await fetch(
-    `${env.SUPABASE_URL}/auth/v1/token?grant_type=password`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: env.SUPABASE_PUBLISHABLE_KEY,
-        'User-Agent': 'ArtisanConnect-Phase1-Test/1.0',
-      },
-      body: JSON.stringify({ email, password }),
-    }
-  );
-
-  if (!tokenResp.ok) {
-    const errText = await tokenResp.text();
-    throw new Error(`Failed to sign in Supabase test user (${tokenResp.status}): ${errText}`);
-  }
-
-  const tokenData = (await tokenResp.json()) as { access_token: string };
-  return {
-    id: created.id,
-    email,
-    password,
-    accessToken: tokenData.access_token,
-  };
-}
-
-async function deleteSupabaseUser(userId: string): Promise<void> {
-  await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${userId}`, {
-    method: 'DELETE',
-    headers: {
-      apikey: env.SUPABASE_SECRET_KEY,
-      'User-Agent': 'ArtisanConnect-Phase1-Test/1.0',
-    },
-  }).catch(() => {});
-}
-
-async function apiRequest(
-  baseUrl: string,
-  method: string,
-  path: string,
-  options?: { token?: string; body?: unknown }
-): Promise<{ status: number; json: Record<string, any> }> {
-  const headers: Record<string, string> = {};
-  if (options?.token) {
-    headers.Authorization = `Bearer ${options.token}`;
-  }
-  if (options?.body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const resp = await fetch(`${baseUrl}${path}`, {
-    method,
-    headers,
-    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
-  const json = (await resp.json()) as Record<string, any>;
-  return { status: resp.status, json };
-}
-
-async function runPhase1ApiTests(): Promise<void> {
+export async function runPhase1ApiTests(
+  closePool = false
+): Promise<void> {
   const suffix = crypto.randomBytes(4).toString('hex');
   const createdUserIds: string[] = [];
   const directClient = createDirectClient();
@@ -368,11 +276,15 @@ async function runPhase1ApiTests(): Promise<void> {
     if (server) {
       await new Promise<void>((resolve) => server!.close(() => resolve()));
     }
-    await pool.end().catch(() => {});
+    if (closePool) {
+      await pool.end().catch(() => {});
+    }
   }
 }
 
-runPhase1ApiTests().catch((err) => {
-  console.error('Phase 1 API test suite failed:', err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (require.main === module) {
+  runPhase1ApiTests(true).catch((err) => {
+    console.error('Phase 1 API test suite failed:', err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

@@ -11,7 +11,7 @@
     "db:inspect": "tsx database/scripts/inspectDb.ts",
     "db:migrate": "tsx database/scripts/migrate.ts",
     "db:test": "tsx database/scripts/testDatabase.ts",
-    "api:test": "tsx src/tests/phase1ApiTest.ts"
+    "api:test": "tsx src/tests/runApiTests.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

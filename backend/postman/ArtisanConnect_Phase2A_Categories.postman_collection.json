@@ -1,0 +1,94 @@
+{
+  "info": {
+    "name": "ArtisanConnect Ethiopia — Backend Phase 2A (Categories)",
+    "_postman_id": "a2c8e710-24d1-4a7d-9b24-200000000001",
+    "description": "Phase 2A public and administrator Categories API endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Public — List Active Categories",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/categories?page=1&limit=20"
+      }
+    },
+    {
+      "name": "2. Public — Get Active Category By ID",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{base_url}}/api/v1/categories/{{category_id}}"
+      }
+    },
+    {
+      "name": "3. Admin — List All Categories (Active & Inactive)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/categories?page=1&limit=50"
+      }
+    },
+    {
+      "name": "4. Admin — Create Category",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ceremonial Brassware\",\n  \"slug\": \"ceremonial-brassware\",\n  \"description\": \"Hand-cast Ethiopian brassware and incense burners\",\n  \"icon_name\": \"flame-outline\",\n  \"display_order\": 9,\n  \"is_active\": true\n}"
+        },
+        "url": "{{base_url}}/api/v1/admin/categories"
+      }
+    },
+    {
+      "name": "5. Admin — Update Category",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"description\": \"Updated Ethiopian hand-cast brassware\",\n  \"display_order\": 10\n}"
+        },
+        "url": "{{base_url}}/api/v1/admin/categories/{{category_id}}"
+      }
+    },
+    {
+      "name": "6. Admin — Deactivate Category (Soft Delete)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{admin_token}}"
+          }
+        ],
+        "url": "{{base_url}}/api/v1/admin/categories/{{category_id}}"
+      }
+    }
+  ]
+}

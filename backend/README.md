@@ -53,9 +53,11 @@ npm start
 
 ---
 
-## 4. Available Endpoints (Phase 1)
+## 4. Available Endpoints
 
-All `/api/v1/*` routes require a valid Supabase Auth access token (`Authorization: Bearer <access_token>`), verified against `SUPABASE_JWKS_URL` and checked against `public.users` for `account_status = 'active'`.
+All protected `/api/v1/*` routes require a valid Supabase Auth access token (`Authorization: Bearer <access_token>`), verified against `SUPABASE_JWKS_URL` and checked against `public.users` for `account_status = 'active'`.
+
+### Phase 1 — Core, Auth, Users & Addresses
 
 | Method | Path | Auth | Description |
 | :--- | :--- | :--- | :--- |
@@ -68,6 +70,17 @@ All `/api/v1/*` routes require a valid Supabase Auth access token (`Authorizatio
 | `POST` | `/api/v1/addresses` | Required | Creates a delivery address (atomically updates `is_default`) |
 | `PATCH` | `/api/v1/addresses/:id` | Required | Updates an owned delivery address |
 | `DELETE` | `/api/v1/addresses/:id` | Required | Deletes an owned delivery address |
+
+### Phase 2A — Categories
+
+| Method | Path | Auth / Role | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/categories` | Public (`anon` RLS) | Lists active categories (`is_active = true`) ordered by `display_order, name` with `page` & `limit` pagination |
+| `GET` | `/api/v1/categories/:id` | Public (`anon` RLS) | Retrieves an active category by UUID (`404` if missing or inactive) |
+| `GET` | `/api/v1/admin/categories` | Required (`admin`) | Lists both active and inactive categories with optional `is_active`, `page`, and `limit` filters |
+| `POST` | `/api/v1/admin/categories` | Required (`admin`) | Creates a new category (`409` on duplicate name or slug) |
+| `PATCH` | `/api/v1/admin/categories/:id` | Required (`admin`) | Updates allowed category fields (`403` on protected fields, `409` on duplicate name/slug) |
+| `DELETE` | `/api/v1/admin/categories/:id` | Required (`admin`) | Soft-deactivates a category (`is_active = false`), preserving product references |
 
 ---
 
@@ -86,10 +99,11 @@ npm run db:migrate
 # Run PostgreSQL constraint, transaction, Storage, and RLS tests (rolled back)
 npm run db:test
 
-# Run live Phase 1 Express API tests (health, JWKS auth, users, addresses, cross-user isolation)
+# Run live Phase 1 & Phase 2A Express API tests (health, JWKS auth, users, addresses, categories)
 npm run api:test
 ```
 
 Postman collection & environment templates are located in `backend/postman/`:
 - `backend/postman/ArtisanConnect_Phase1.postman_collection.json`
+- `backend/postman/ArtisanConnect_Phase2A_Categories.postman_collection.json`
 - `backend/postman/ArtisanConnect_Local.postman_environment.json`
