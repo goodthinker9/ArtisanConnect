@@ -4,9 +4,18 @@ import { env } from './config/env';
 
 const app = createApp();
 
-const server = app.listen(env.PORT, () => {
-  console.log(`ArtisanConnect backend listening on port ${env.PORT} (${env.NODE_ENV})`);
-});
+const onListening = () => {
+  if (env.NODE_ENV === 'production') {
+    console.log(`ArtisanConnect backend listening on port ${env.PORT} (${env.NODE_ENV})`);
+    return;
+  }
+  console.log(`ArtisanConnect backend listening on 0.0.0.0:${env.PORT} (${env.NODE_ENV})`);
+};
+
+const server =
+  env.NODE_ENV === 'production'
+    ? app.listen(env.PORT, onListening)
+    : app.listen(env.PORT, '0.0.0.0', onListening);
 
 let isShuttingDown = false;
 

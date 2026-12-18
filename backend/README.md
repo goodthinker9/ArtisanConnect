@@ -99,6 +99,21 @@ All protected `/api/v1/*` routes require a valid Supabase Auth access token (`Au
 | `GET` | `/api/v1/artisans/me/documents/:id` | Required | Retrieves one document's metadata (`404` if not owned) |
 | `GET` | `/api/v1/artisans/me/documents/:id/download` | Required | Returns a 60-second signed URL for a private document |
 
+### Phase 2B Task 3 — Admin Artisan Verification API
+
+Base path: `/api/v1/admin/artisans/verifications` (all endpoints require `admin` role)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Lists artisan verification profiles (filters: `verification_status`, `search`, `page`, `limit`) |
+| `GET` | `/:profileId` | Returns profile, owner summary, documents with 60-second signed URLs, and review history |
+| `POST` | `/:profileId/approve` | Approves a pending profile, sets owner role to `artisan`, inserts an `approved` review |
+| `POST` | `/:profileId/reject` | Rejects a pending profile and stores `review_notes` and `rejection_reasons` |
+| `POST` | `/:profileId/suspend` | Suspends a pending or approved profile and inserts a `suspended` review |
+| `POST` | `/:profileId/reopen` | Reopens a rejected or suspended profile to `pending` and inserts a `reopened_pending` review |
+
+Allowed transitions: `pending→approved`, `pending→rejected`, `pending→suspended`, `approved→suspended`, `rejected→pending`, `suspended→pending`. Profile and role changes and audit records are committed in one transaction. Admins cannot review their own artisan profile.
+
 ---
 
 ## 5. Database & API Verification Tests

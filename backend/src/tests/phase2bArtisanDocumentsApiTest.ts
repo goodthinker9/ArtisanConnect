@@ -421,12 +421,13 @@ export async function runPhase2bArtisanDocumentsTests(
         return originalFetch(input, init);
       }) as any;
 
+      let throwOnInsert = true;
       const originalConnect = pool.connect.bind(pool);
       pool.connect = (async () => {
         const client = await originalConnect();
         const originalQuery = client.query.bind(client);
         client.query = (async (sql: any, params?: any) => {
-          if (typeof sql === 'string' && sql.includes('INSERT INTO public.artisan_verification_documents')) {
+          if (throwOnInsert && typeof sql === 'string' && sql.includes('INSERT INTO public.artisan_verification_documents')) {
             throw new Error('simulated raw db error detail');
           }
           return originalQuery(sql, params);
@@ -452,6 +453,7 @@ export async function runPhase2bArtisanDocumentsTests(
           c.url.includes(uploadedObjectPath)
         );
       } finally {
+        throwOnInsert = false;
         pool.connect = originalConnect as any;
         global.fetch = originalFetch;
       }
@@ -481,12 +483,13 @@ export async function runPhase2bArtisanDocumentsTests(
         return originalFetch(input, init);
       }) as any;
 
+      let throwOnInsert = true;
       const originalConnect = pool.connect.bind(pool);
       pool.connect = (async () => {
         const client = await originalConnect();
         const originalQuery = client.query.bind(client);
         client.query = (async (sql: any, params?: any) => {
-          if (typeof sql === 'string' && sql.includes('INSERT INTO public.artisan_verification_documents')) {
+          if (throwOnInsert && typeof sql === 'string' && sql.includes('INSERT INTO public.artisan_verification_documents')) {
             throw new Error('simulated raw db error detail');
           }
           return originalQuery(sql, params);
@@ -503,6 +506,7 @@ export async function runPhase2bArtisanDocumentsTests(
         status = res.status;
         code = res.json.error?.code;
       } finally {
+        throwOnInsert = false;
         pool.connect = originalConnect as any;
         global.fetch = originalFetch;
         console.error = originalConsoleError;
