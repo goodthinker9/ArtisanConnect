@@ -1,6 +1,7 @@
 import { pool } from '../config/db';
 import { runPhase1ApiTests } from './phase1ApiTest';
 import { runPhase2aCategoriesTests } from './phase2aCategoriesApiTest';
+import { runPhase2bArtisanDocumentsTests } from './phase2bArtisanDocumentsApiTest';
 import { runPhase2bArtisanProfileTests } from './phase2bArtisanProfileApiTest';
 
 async function runAllApiTests(): Promise<void> {
@@ -11,6 +12,8 @@ async function runAllApiTests(): Promise<void> {
     await runPhase2aCategoriesTests(false);
     console.log('\n=== Running Phase 2B Artisan Profile API Tests ===');
     await runPhase2bArtisanProfileTests(false);
+    console.log('\n=== Running Phase 2B Artisan Documents API Tests ===');
+    await runPhase2bArtisanDocumentsTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});

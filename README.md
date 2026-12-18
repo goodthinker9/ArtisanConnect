@@ -40,7 +40,7 @@ ArtisanConnect/
 - **Media storage:** Supabase Storage buckets configured by migrations. Upload flows are not part of the mobile app yet.
 - **Authentication:** Supabase Auth JWTs verified with the project JWKS endpoint; account role and status are read from `public.users`
 - **Validation and security:** Zod validation, Helmet, CORS allow-list configuration, and sanitized error responses
-- **Implemented API areas:** Health check, `/api/v1/auth/me`, user profile read/update, saved addresses CRUD, public categories, admin category management, and artisan profile read/create/update
+- **Implemented API areas:** Health check, `/api/v1/auth/me`, user profile read/update, saved addresses CRUD, public categories, admin category management, artisan profile read/create/update, and artisan verification document upload/list/download
 
 ### Planned integrations (not implemented yet)
 - Product catalog API and product management flows in mobile

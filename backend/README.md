@@ -90,6 +90,15 @@ All protected `/api/v1/*` routes require a valid Supabase Auth access token (`Au
 | `GET` | `/api/v1/artisans/me` | Required | Retrieves the authenticated user's artisan profile (`404` if none exists) |
 | `PATCH` | `/api/v1/artisans/me` | Required | Updates permitted artisan profile fields (`403` for protected fields) |
 
+### Phase 2B Task 2 — Artisan Verification Document API
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/artisans/me/documents` | Required | Uploads one verification document (multipart, max 10 MB, JPEG/PNG/WebP/PDF) |
+| `GET` | `/api/v1/artisans/me/documents` | Required | Lists the authenticated artisan's documents (paginated) |
+| `GET` | `/api/v1/artisans/me/documents/:id` | Required | Retrieves one document's metadata (`404` if not owned) |
+| `GET` | `/api/v1/artisans/me/documents/:id/download` | Required | Returns a 60-second signed URL for a private document |
+
 ---
 
 ## 5. Database & API Verification Tests
