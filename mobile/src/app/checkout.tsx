@@ -23,6 +23,7 @@ import { DeliveryAddressForm } from '@/components/checkout/DeliveryAddressForm';
 import { EmptyCartState } from '@/components/cart/EmptyCartState';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import {
   DeliveryAddressField,
@@ -34,9 +35,14 @@ import {
 
 export default function CheckoutScreen() {
   const { items, totalQuantity, subtotalEtb } = useCart();
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
 
-  const [values, setValues] = useState<DeliveryAddressValues>(INITIAL_DELIVERY_ADDRESS);
+  const [values, setValues] = useState<DeliveryAddressValues>(() => ({
+    ...INITIAL_DELIVERY_ADDRESS,
+    fullName: user?.full_name ?? '',
+    phoneNumber: user?.phone_number ?? '',
+  }));
   const [touched, setTouched] = useState<Partial<Record<DeliveryAddressField, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [paymentMethod, setPaymentMethod] =

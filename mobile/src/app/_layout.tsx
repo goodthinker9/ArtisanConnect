@@ -8,18 +8,33 @@ import {
   PlayfairDisplay_600SemiBold,
   PlayfairDisplay_700Bold,
 } from '@expo-google-fonts/playfair-display';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import {
+  DefaultTheme,
+  router,
+  Stack,
+  ThemeProvider,
+  useGlobalSearchParams,
+  usePathname,
+} from 'expo-router';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { SplashScreenController } from '@/components/SplashScreenController';
+import { SessionResetBridge } from '@/components/SessionResetBridge';
+import { IdentityUnavailableScreen } from '@/components/auth/IdentityUnavailableScreen';
 import { Palette } from '@/constants/theme';
+import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
 
 SplashScreen.preventAutoHideAsync();
+
+export const unstable_settings = {
+  anchor: '(tabs)',
+};
 
 const ArtisanConnectNavTheme = {
   ...DefaultTheme,
@@ -33,6 +48,82 @@ const ArtisanConnectNavTheme = {
   },
 };
 
+// Only safe internal routes can be used as a post-sign-in return target.
+const AUTH_RETURN_TARGETS: Record<string, '/checkout'> = {
+  '/checkout': '/checkout',
+};
+
+function RootNavigator() {
+  const { isBootstrapping, phase, hasCompletedOnboarding, isAuthenticated } = useAuth();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<{ redirect?: string | string[] }>();
+  const redirectParam = Array.isArray(params.redirect) ? params.redirect[0] : params.redirect;
+  const pendingReturnRef = useRef<'/checkout' | null>(null);
+
+  // Remember a safe return target while on the auth screens, and use it after
+  // the user is verified. The target is cleared when the user leaves auth.
+  useEffect(() => {
+    if (!isAuthenticated) {
+      if (redirectParam && AUTH_RETURN_TARGETS[redirectParam]) {
+        pendingReturnRef.current = AUTH_RETURN_TARGETS[redirectParam];
+      } else if (!pathname.startsWith('/login') && !pathname.startsWith('/sign-up')) {
+        pendingReturnRef.current = null;
+      }
+      return;
+    }
+
+    const target = pendingReturnRef.current;
+    if (!target || isBootstrapping || !hasCompletedOnboarding || phase === 'suspended') {
+      return;
+    }
+    pendingReturnRef.current = null;
+    router.replace(target);
+  }, [isAuthenticated, redirectParam, pathname, isBootstrapping, hasCompletedOnboarding, phase]);
+
+  // The splash screen stays visible while the session is restored.
+  if (isBootstrapping) {
+    return null;
+  }
+
+  if (phase === 'identity_unavailable') {
+    return <IdentityUnavailableScreen />;
+  }
+
+  const isSuspended = phase === 'suspended';
+  const mainRoutesAvailable = hasCompletedOnboarding && !isSuspended;
+  const authRoutesAvailable = hasCompletedOnboarding && phase === 'unauthenticated';
+
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!hasCompletedOnboarding}>
+        <Stack.Screen name="onboarding" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={mainRoutesAvailable}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="product/[id]" />
+        <Stack.Screen name="cart" />
+
+        <Stack.Protected
+          guard={isAuthenticated}
+          redirectTo={{ name: '(auth)', params: { redirect: '/checkout' } }}>
+          <Stack.Screen name="checkout" />
+          <Stack.Screen name="payment" />
+          <Stack.Screen name="order/[id]" />
+        </Stack.Protected>
+      </Stack.Protected>
+
+      <Stack.Protected guard={authRoutesAvailable}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+
+      <Stack.Protected guard={hasCompletedOnboarding && isSuspended}>
+        <Stack.Screen name="account-suspended" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     PlayfairDisplay_600SemiBold,
@@ -43,33 +134,26 @@ export default function RootLayout() {
     Inter_700Bold,
   });
 
-  useEffect(() => {
-    if (fontsLoaded || fontError) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError]);
+  const fontsReady = fontsLoaded || Boolean(fontError);
 
-  if (!fontsLoaded && !fontError) {
+  if (!fontsReady) {
     return null;
   }
 
   return (
     <SafeAreaProvider>
-      <FavoritesProvider>
-        <CartProvider>
-          <ThemeProvider value={ArtisanConnectNavTheme}>
-            <StatusBar style="dark" />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="product/[id]" />
-              <Stack.Screen name="cart" />
-              <Stack.Screen name="checkout" />
-              <Stack.Screen name="payment" />
-              <Stack.Screen name="order/[id]" />
-            </Stack>
-          </ThemeProvider>
-        </CartProvider>
-      </FavoritesProvider>
+      <AuthProvider>
+        <FavoritesProvider>
+          <CartProvider>
+            <ThemeProvider value={ArtisanConnectNavTheme}>
+              <StatusBar style="dark" />
+              <SplashScreenController fontsReady={fontsReady} />
+              <SessionResetBridge />
+              <RootNavigator />
+            </ThemeProvider>
+          </CartProvider>
+        </FavoritesProvider>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

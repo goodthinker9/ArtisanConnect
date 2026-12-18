@@ -1,0 +1,152 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+import { AuthMeResult } from '@/types/auth';
+
+const DEFAULT_API_PORT = 4000;
+const REQUEST_TIMEOUT_MS = 15000;
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export class ApiNetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ApiNetworkError';
+  }
+}
+
+function normalizeBaseUrl(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+function extractHost(hostUri: string): string | null {
+  const withoutScheme = hostUri.replace(/^[a-z]+:\/\//i, '').trim();
+  if (!withoutScheme) return null;
+
+  if (withoutScheme.startsWith('[')) {
+    const closingIndex = withoutScheme.indexOf(']');
+    return closingIndex > 0 ? withoutScheme.slice(0, closingIndex + 1) : null;
+  }
+
+  const host = withoutScheme.split('/')[0].split(':')[0];
+  return host || null;
+}
+
+/**
+ * Resolves the backend base URL.
+ *
+ * 1. expo.extra.apiUrl in app.json (set the laptop LAN IP for standalone builds,
+ *    for example http://192.168.1.20:4000).
+ * 2. Web: the current browser hostname.
+ * 3. Development (native): EXPO_PUBLIC_API_URL from the local .env file when set,
+ *    for physical devices. This is ignored in production builds.
+ * 4. Development: the Expo dev server host. On a physical Android phone this is
+ *    the laptop's LAN IP, so localhost is not needed.
+ */
+export function getApiBaseUrl(): string {
+  const extra = Constants.expoConfig?.extra as { apiUrl?: unknown } | undefined;
+  if (typeof extra?.apiUrl === 'string' && extra.apiUrl.trim()) {
+    return normalizeBaseUrl(extra.apiUrl.trim());
+  }
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    return `http://${window.location.hostname}:${DEFAULT_API_PORT}`;
+  }
+
+  if (__DEV__ && Platform.OS !== 'web') {
+    const localApiUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim();
+    if (localApiUrl) {
+      return normalizeBaseUrl(localApiUrl);
+    }
+  }
+
+  const hostUri =
+    Constants.expoConfig?.hostUri ?? Constants.expoGoConfig?.debuggerHost ?? null;
+  if (hostUri) {
+    const host = extractHost(hostUri);
+    if (host) {
+      return `http://${host}:${DEFAULT_API_PORT}`;
+    }
+  }
+
+  return `http://localhost:${DEFAULT_API_PORT}`;
+}
+
+export interface ApiRequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  accessToken?: string;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: ApiRequestOptions = {}
+): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+  };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (options.accessToken) {
+    headers.Authorization = `Bearer ${options.accessToken}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiNetworkError('Could not reach the ArtisanConnect server.');
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const errorBody = (payload as { error?: unknown } | null)?.error;
+    const errorRecord =
+      errorBody && typeof errorBody === 'object'
+        ? (errorBody as { code?: unknown; message?: unknown })
+        : null;
+    const code =
+      typeof errorRecord?.code === 'string' ? errorRecord.code : `HTTP_${response.status}`;
+    const message =
+      typeof errorRecord?.message === 'string'
+        ? errorRecord.message
+        : `Request failed with status ${response.status}.`;
+    throw new ApiError(response.status, code, message);
+  }
+
+  return payload as T;
+}
+
+export async function fetchAuthMe(accessToken: string): Promise<AuthMeResult> {
+  const response = await apiRequest<{ data: AuthMeResult }>('/api/v1/auth/me', {
+    accessToken,
+  });
+  return response.data;
+}

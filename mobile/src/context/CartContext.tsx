@@ -33,6 +33,7 @@ interface CartContextValue {
   }) => AddToCartResult;
   updateItemQuantity: (cartKey: string, nextQuantity: number) => AddToCartResult;
   removeItem: (cartKey: string) => void;
+  clearCart: () => void;
   getCartQuantityForSelection: (
     productId: string,
     selectedVariations: SelectedVariations
@@ -194,6 +195,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) => prev.filter((item) => item.cartKey !== cartKey));
   }, []);
 
+  const clearCart = useCallback(() => {
+    setItems([]);
+  }, []);
+
   const value = useMemo(
     () => ({
       items,
@@ -202,6 +207,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       updateItemQuantity,
       removeItem,
+      clearCart,
       getCartQuantityForSelection,
     }),
     [
@@ -211,6 +217,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       updateItemQuantity,
       removeItem,
+      clearCart,
       getCartQuantityForSelection,
     ]
   );

@@ -4,6 +4,7 @@ interface FavoritesContextValue {
   favoriteIds: string[];
   isFavorite: (productId: string) => boolean;
   toggleFavorite: (productId: string) => void;
+  clearFavorites: () => void;
 }
 
 const FavoritesContext = createContext<FavoritesContextValue | null>(null);
@@ -22,9 +23,13 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     [favoriteIds]
   );
 
+  const clearFavorites = useCallback(() => {
+    setFavoriteIds([]);
+  }, []);
+
   const value = useMemo(
-    () => ({ favoriteIds, isFavorite, toggleFavorite }),
-    [favoriteIds, isFavorite, toggleFavorite]
+    () => ({ favoriteIds, isFavorite, toggleFavorite, clearFavorites }),
+    [favoriteIds, isFavorite, toggleFavorite, clearFavorites]
   );
 
   return <FavoritesContext.Provider value={value}>{children}</FavoritesContext.Provider>;

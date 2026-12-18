@@ -1,50 +1,23 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GuestSignInPanel } from '@/components/auth/GuestSignInPanel';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
-import { OrderCard } from '@/components/orders/OrderCard';
-import { OrderFilterTabs } from '@/components/orders/OrderFilterTabs';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
-import {
-  filterOrders,
-  OrderFilterKey,
-  SAMPLE_ORDERS,
-} from '@/data/ordersData';
+import { useAuth } from '@/context/AuthContext';
 
 export default function OrdersScreen() {
-  const [selectedFilter, setSelectedFilter] = useState<OrderFilterKey>('all');
-
-  const counts = useMemo<Record<OrderFilterKey, number>>(
-    () => ({
-      all: SAMPLE_ORDERS.length,
-      active: filterOrders(SAMPLE_ORDERS, 'active').length,
-      completed: filterOrders(SAMPLE_ORDERS, 'completed').length,
-      cancelled: filterOrders(SAMPLE_ORDERS, 'cancelled').length,
-    }),
-    []
-  );
-
-  const visibleOrders = useMemo(
-    () => filterOrders(SAMPLE_ORDERS, selectedFilter),
-    [selectedFilter]
-  );
-
-  const handlePressViewDetails = (orderId: string) => {
-    router.push({
-      pathname: '/order/[id]',
-      params: { id: orderId },
-    });
-  };
+  const { isAuthenticated } = useAuth();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Orders</Text>
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>Sample Orders</Text>
+          <Text style={styles.badgeText}>{isAuthenticated ? 'Coming Soon' : 'Account'}</Text>
         </View>
       </View>
       <TibebAccentStrip />
@@ -54,31 +27,31 @@ export default function OrdersScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
-          <OrderFilterTabs
-            selectedFilter={selectedFilter}
-            counts={counts}
-            onSelectFilter={setSelectedFilter}
-          />
-
-          <View style={styles.listContainer}>
-            {visibleOrders.length === 0 ? (
-              <View style={styles.emptyCard}>
+          {isAuthenticated ? (
+            <View style={styles.emptyCard}>
+              <View style={styles.iconCircle}>
                 <Ionicons name="receipt-outline" size={30} color={Palette.terracotta} />
-                <Text style={styles.emptyTitle}>No orders in this filter</Text>
-                <Text style={styles.emptyBody}>
-                  Select another order status filter above to view sample orders.
-                </Text>
               </View>
-            ) : (
-              visibleOrders.map((order) => (
-                <OrderCard
-                  key={order.id}
-                  order={order}
-                  onPressViewDetails={handlePressViewDetails}
-                />
-              ))
-            )}
-          </View>
+              <Text style={styles.emptyTitle}>Order History Coming Soon</Text>
+              <Text style={styles.emptyBody}>
+                Ordering and order tracking are not connected yet. Your real orders will appear
+                here after the Orders API is added. No sample orders are shown for your account.
+              </Text>
+              <Pressable
+                onPress={() => router.navigate('/')}
+                style={({ pressed }) => [styles.ctaButton, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Browse products on Home">
+                <Text style={styles.ctaText}>Browse Products</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <GuestSignInPanel
+              icon="receipt-outline"
+              title="Sign In to View Orders"
+              description="Order history is available for signed-in accounts. Sign in to see your orders when ordering is connected."
+            />
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -118,35 +91,57 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     alignItems: 'center',
+    padding: Spacing.lg,
     paddingBottom: Spacing.xl,
   },
   innerColumn: {
     width: '100%',
     maxWidth: MaxContentWidth,
   },
-  listContainer: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.md,
-  },
   emptyCard: {
     backgroundColor: Palette.surface,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: Spacing.xl,
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  iconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Palette.terracottaSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.xs,
+  },
   emptyTitle: {
     fontFamily: FontFamilies.headingBold,
-    fontSize: 17,
+    fontSize: 19,
     color: Palette.charcoal,
+    textAlign: 'center',
   },
   emptyBody: {
     fontFamily: FontFamilies.bodyRegular,
     fontSize: 13.5,
+    lineHeight: 20,
     color: Palette.textSecondary,
     textAlign: 'center',
+    marginBottom: Spacing.sm,
+  },
+  ctaButton: {
+    backgroundColor: Palette.terracotta,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    borderRadius: Radius.pill,
+  },
+  ctaText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 13.5,
+    color: Palette.surface,
+  },
+  pressed: {
+    opacity: 0.85,
   },
 });

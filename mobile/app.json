@@ -28,12 +28,16 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#F7F3EA",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
+    "extra": {
+      "apiUrl": ""
+    },
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
