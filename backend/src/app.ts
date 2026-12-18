@@ -7,6 +7,7 @@ import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { AppError } from './utils/errors';
 import { addressesRouter } from './modules/addresses/addresses.routes';
+import { artisansRouter } from './modules/artisans/artisans.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import {
   categoriesAdminRouter,
@@ -75,6 +76,7 @@ export function createApp(): Express {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/addresses', addressesRouter);
+  app.use('/api/v1/artisans', artisansRouter);
   app.use('/api/v1/categories', categoriesPublicRouter);
   app.use('/api/v1/admin/categories', categoriesAdminRouter);
 

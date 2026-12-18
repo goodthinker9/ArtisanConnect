@@ -1,0 +1,222 @@
+import { withAuthenticatedUser } from '../../config/db';
+import { AppError } from '../../utils/errors';
+import {
+  CreateArtisanProfileInput,
+  UpdateArtisanProfileInput,
+} from './artisans.schemas';
+
+export interface ArtisanProfileRecord {
+  id: string;
+  user_id: string;
+  business_name: string;
+  slug: string;
+  craft_specialty: string;
+  bio: string | null;
+  region: string;
+  city: string;
+  profile_image_bucket: string;
+  profile_image_path: string | null;
+  profile_image_metadata: Record<string, unknown>;
+  verification_status: string;
+  is_accepting_orders: boolean;
+  verified_at: string | null;
+  verified_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const ARTISAN_PROFILE_COLUMNS = `id, user_id, business_name, slug, craft_specialty, bio, region, city, profile_image_bucket, profile_image_path, profile_image_metadata, verification_status, is_accepting_orders, verified_at, verified_by, created_at, updated_at`;
+
+function validateProfileImagePath(userId: string, imagePath: string): void {
+  if (imagePath.includes('\\')) {
+    throw new AppError(400, 'INVALID_PROFILE_IMAGE_PATH', 'Profile image path is invalid.');
+  }
+  const segments = imagePath.split('/');
+  if (segments.length < 2 || segments[0] !== userId) {
+    throw new AppError(400, 'INVALID_PROFILE_IMAGE_PATH', 'Profile image path must belong to the authenticated user.');
+  }
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    throw new AppError(400, 'INVALID_PROFILE_IMAGE_PATH', 'Profile image path is invalid.');
+  }
+}
+
+function isUniqueViolation(err: unknown): err is { code: string; constraint?: string } {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: string }).code === '23505'
+  );
+}
+
+function throwUniqueViolation(err: { constraint?: string }): never {
+  if (err.constraint === 'artisan_profiles_user_id_key') {
+    throw new AppError(
+      409,
+      'ARTISAN_PROFILE_ALREADY_EXISTS',
+      'An artisan profile already exists for this user.'
+    );
+  }
+  if (err.constraint === 'artisan_profiles_slug_key') {
+    throw new AppError(
+      409,
+      'ARTISAN_SLUG_ALREADY_EXISTS',
+      'An artisan profile with this slug already exists.'
+    );
+  }
+  throw new AppError(409, 'CONFLICT', 'A record with this unique value already exists.');
+}
+
+export async function getArtisanProfile(userId: string): Promise<ArtisanProfileRecord> {
+  const profile = await withAuthenticatedUser(userId, async (client) => {
+    const result = await client.query<ArtisanProfileRecord>(
+      `SELECT ${ARTISAN_PROFILE_COLUMNS}
+       FROM public.artisan_profiles
+       WHERE user_id = $1`,
+      [userId]
+    );
+    return result.rows[0] ?? null;
+  });
+
+  if (!profile) {
+    throw new AppError(404, 'ARTISAN_PROFILE_NOT_FOUND', 'Artisan profile not found.');
+  }
+
+  return profile;
+}
+
+export async function createArtisanProfile(
+  userId: string,
+  input: CreateArtisanProfileInput
+): Promise<ArtisanProfileRecord> {
+  if (typeof input.profile_image_path === 'string') {
+    validateProfileImagePath(userId, input.profile_image_path);
+  }
+
+  return withAuthenticatedUser(userId, async (client) => {
+    const existing = await client.query<{ id: string }>(
+      `SELECT id FROM public.artisan_profiles WHERE user_id = $1`,
+      [userId]
+    );
+    if (existing.rows.length > 0) {
+      throw new AppError(
+        409,
+        'ARTISAN_PROFILE_ALREADY_EXISTS',
+        'An artisan profile already exists for this user.'
+      );
+    }
+
+    try {
+      const result = await client.query<ArtisanProfileRecord>(
+        `INSERT INTO public.artisan_profiles (
+           user_id,
+           business_name,
+           slug,
+           craft_specialty,
+           bio,
+           region,
+           city,
+           profile_image_path,
+           profile_image_metadata,
+           is_accepting_orders
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+         RETURNING ${ARTISAN_PROFILE_COLUMNS}`,
+        [
+          userId,
+          input.business_name,
+          input.slug,
+          input.craft_specialty,
+          input.bio ?? null,
+          input.region,
+          input.city,
+          input.profile_image_path ?? null,
+          JSON.stringify(input.profile_image_metadata ?? {}),
+          input.is_accepting_orders,
+        ]
+      );
+      return result.rows[0];
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throwUniqueViolation(err);
+      }
+      throw err;
+    }
+  });
+}
+
+export async function updateArtisanProfile(
+  userId: string,
+  input: UpdateArtisanProfileInput
+): Promise<ArtisanProfileRecord> {
+  if (typeof input.profile_image_path === 'string') {
+    validateProfileImagePath(userId, input.profile_image_path);
+  }
+
+  const updated = await withAuthenticatedUser(userId, async (client) => {
+    const existingRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.artisan_profiles WHERE user_id = $1`,
+      [userId]
+    );
+    if (existingRes.rows.length === 0) {
+      return null;
+    }
+
+    const setClauses: string[] = [];
+    const values: unknown[] = [];
+
+    const assign = (column: string, value: unknown) => {
+      values.push(value);
+      setClauses.push(`${column} = $${values.length}`);
+    };
+
+    if (input.business_name !== undefined) assign('business_name', input.business_name);
+    if (input.slug !== undefined) assign('slug', input.slug);
+    if (input.craft_specialty !== undefined) assign('craft_specialty', input.craft_specialty);
+    if (input.bio !== undefined) assign('bio', input.bio);
+    if (input.region !== undefined) assign('region', input.region);
+    if (input.city !== undefined) assign('city', input.city);
+    if (input.profile_image_path !== undefined) {
+      assign('profile_image_path', input.profile_image_path);
+    }
+    if (input.profile_image_metadata !== undefined) {
+      values.push(JSON.stringify(input.profile_image_metadata));
+      setClauses.push(`profile_image_metadata = $${values.length}::jsonb`);
+    }
+    if (input.is_accepting_orders !== undefined) {
+      assign('is_accepting_orders', input.is_accepting_orders);
+    }
+
+    if (setClauses.length === 0) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        'At least one artisan profile field must be provided for update.'
+      );
+    }
+
+    values.push(userId);
+    const userParam = `$${values.length}`;
+
+    try {
+      const result = await client.query<ArtisanProfileRecord>(
+        `UPDATE public.artisan_profiles
+         SET ${setClauses.join(', ')}
+         WHERE user_id = ${userParam}
+         RETURNING ${ARTISAN_PROFILE_COLUMNS}`,
+        values
+      );
+      return result.rows[0] ?? null;
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        throwUniqueViolation(err);
+      }
+      throw err;
+    }
+  });
+
+  if (!updated) {
+    throw new AppError(404, 'ARTISAN_PROFILE_NOT_FOUND', 'Artisan profile not found.');
+  }
+
+  return updated;
+}

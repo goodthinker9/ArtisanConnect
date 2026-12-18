@@ -82,6 +82,14 @@ All protected `/api/v1/*` routes require a valid Supabase Auth access token (`Au
 | `PATCH` | `/api/v1/admin/categories/:id` | Required (`admin`) | Updates allowed category fields (`403` on protected fields, `409` on duplicate name/slug) |
 | `DELETE` | `/api/v1/admin/categories/:id` | Required (`admin`) | Soft-deactivates a category (`is_active = false`), preserving product references |
 
+### Phase 2B Task 1 — Artisan Profile API
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/artisans/me` | Required | Creates the authenticated user's artisan profile (`409` if one already exists) |
+| `GET` | `/api/v1/artisans/me` | Required | Retrieves the authenticated user's artisan profile (`404` if none exists) |
+| `PATCH` | `/api/v1/artisans/me` | Required | Updates permitted artisan profile fields (`403` for protected fields) |
+
 ---
 
 ## 5. Database & API Verification Tests
