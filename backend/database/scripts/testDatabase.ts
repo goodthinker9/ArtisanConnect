@@ -317,6 +317,126 @@ async function runDatabaseTests(): Promise<void> {
     await resetActor(client);
     pass('Admin can update product through RLS');
 
+    // Product moderation history RLS and immutability
+    await setAuthActor(client, adminId);
+    const moderationHistoryInsertRes = await client.query<{ id: string }>(
+      `INSERT INTO public.product_moderation_reviews
+         (product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason)
+       VALUES ($1, $2, 'pending', 'approved', 'RLS moderation history test', NULL)
+       RETURNING id`,
+      [approvedDirectProductId, adminId]
+    );
+    const moderationHistoryId = moderationHistoryInsertRes.rows[0].id;
+
+    await resetActor(client);
+    await setAuthActor(client, artisanUserId);
+    const artisanHistoryRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.product_moderation_reviews WHERE product_id = $1`,
+      [approvedDirectProductId]
+    );
+    if (artisanHistoryRes.rows.length !== 1) {
+      throw new Error('Expected artisan owner to read one moderation history row.');
+    }
+
+    // Non-owner artisan cannot read another artisan's moderation history.
+    const secondArtisanUserId = crypto.randomUUID();
+    await resetActor(client);
+    await client.query(
+      `INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
+       VALUES ($1, $2, jsonb_build_object('full_name', 'Second Artisan'::text), 'authenticated', 'authenticated')`,
+      [secondArtisanUserId, `second-artisan-${secondArtisanUserId}@example.com`]
+    );
+    await client.query(`UPDATE public.users SET role = 'artisan' WHERE id = $1`, [secondArtisanUserId]);
+    await client.query(
+      `INSERT INTO public.artisan_profiles (user_id, business_name, slug, craft_specialty, region, city)
+       VALUES ($1, 'Second Shop', $2, 'Weaving', 'Addis Ababa', 'Bole')`,
+      [secondArtisanUserId, `second-shop-${secondArtisanUserId}`]
+    );
+    await setAuthActor(client, secondArtisanUserId);
+    const nonOwnerHistoryRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.product_moderation_reviews WHERE product_id = $1`,
+      [approvedDirectProductId]
+    );
+    if (nonOwnerHistoryRes.rows.length !== 0) {
+      throw new Error('Expected non-owner artisan to be unable to read moderation history.');
+    }
+
+    await resetActor(client);
+    await setAuthActor(client, customerAId);
+    const customerHistoryRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.product_moderation_reviews WHERE product_id = $1`,
+      [approvedDirectProductId]
+    );
+    if (customerHistoryRes.rows.length !== 0) {
+      throw new Error('Expected customer to be unable to read product moderation history.');
+    }
+
+    // Non-admin cannot insert moderation history.
+    await resetActor(client);
+    await setAuthActor(client, artisanUserId);
+    await expectSqlError(client, 'non-admin cannot insert moderation history', () =>
+      client.query(
+        `INSERT INTO public.product_moderation_reviews
+           (product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason)
+         VALUES ($1, $2, 'pending', 'approved', 'blocked', NULL)`,
+        [approvedDirectProductId, artisanUserId]
+      )
+    );
+
+    await resetActor(client);
+    await setAuthActor(client, adminId);
+    await expectSqlError(client, 'product moderation history cannot be updated', () =>
+      client.query(
+        `UPDATE public.product_moderation_reviews SET review_notes = 'changed' WHERE id = $1`,
+        [moderationHistoryId]
+      )
+    );
+    await expectSqlError(client, 'product moderation history cannot be deleted', () =>
+      client.query(`DELETE FROM public.product_moderation_reviews WHERE id = $1`, [moderationHistoryId])
+    );
+
+    // Product deletion is blocked when moderation history exists.
+    await expectSqlError(client, 'product with moderation history cannot be deleted', () =>
+      client.query(`DELETE FROM public.products WHERE id = $1`, [approvedDirectProductId])
+    );
+    const historyAfterDeleteAttempt = await client.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM public.product_moderation_reviews WHERE product_id = $1`,
+      [approvedDirectProductId]
+    );
+    if (Number(historyAfterDeleteAttempt.rows[0].count) !== 1) {
+      throw new Error('Expected moderation history to remain intact after blocked product deletion.');
+    }
+
+    // Rejection-reason integrity constraints.
+    await setAuthActor(client, adminId);
+    await expectSqlError(client, 'approved decision cannot include rejection reason', () =>
+      client.query(
+        `INSERT INTO public.product_moderation_reviews
+           (product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason)
+         VALUES ($1, $2, 'pending', 'approved', NULL, 'not allowed')`,
+        [approvedDirectProductId, adminId]
+      )
+    );
+    await expectSqlError(client, 'rejected decision requires rejection reason', () =>
+      client.query(
+        `INSERT INTO public.product_moderation_reviews
+           (product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason)
+         VALUES ($1, $2, 'pending', 'rejected', NULL, NULL)`,
+        [approvedDirectProductId, adminId]
+      )
+    );
+    await expectSqlError(client, 'rejected decision requires non-empty rejection reason', () =>
+      client.query(
+        `INSERT INTO public.product_moderation_reviews
+           (product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason)
+         VALUES ($1, $2, 'pending', 'rejected', NULL, '   ')`,
+        [approvedDirectProductId, adminId]
+      )
+    );
+
+    await resetActor(client);
+    pass('Product moderation history RLS and immutability verified');
+
     // 7. Negative price & negative stock rejected
     await expectSqlError(client, 'negative base_price_etb rejected', () =>
       client.query(

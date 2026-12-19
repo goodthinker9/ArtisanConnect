@@ -114,7 +114,7 @@ Base path: `/api/v1/admin/artisans/verifications` (all endpoints require `admin`
 
 Allowed transitions: `pending→approved`, `pending→rejected`, `pending→suspended`, `approved→suspended`, `rejected→pending`, `suspended→pending`. Profile and role changes and audit records are committed in one transaction. Admins cannot review their own artisan profile.
 
-### Phase 2C Task 1 � Artisan Product Management API
+### Phase 2C Task 1 � Artisan Product Management API
 
 Base path: `/api/v1/artisans/me/products` (all endpoints require an approved, active artisan)
 
@@ -132,6 +132,19 @@ Product lifecycle: `draft -> pending`, `rejected -> pending`, `rejected -> edita
 Protected fields (rejected with `403`): `id`, `artisan_profile_id`, `status`, `rejection_reason`, `published_at`, `created_at`, `updated_at`.
 
 Validation: active category required; name min 2 chars; description required; price >= 0; origin region min 2 chars. Updating `base_price_etb` also updates the default `Standard` variant price. Stock and availability are preserved.
+
+### Phase 2C Task 2 — Admin Product Moderation API
+
+Base path: `/api/v1/admin/products` (all endpoints require `admin` role)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Lists products with optional `status`, `artisan_profile_id`, `category_id`, `search`, `page`, and `limit` filters |
+| `GET` | `/:id` | Returns full product detail, category, variants, images, artisan owner, and moderation history |
+| `POST` | `/:id/approve` | Approves a `pending` product and publishes it (`409` for other statuses) |
+| `POST` | `/:id/reject` | Rejects a `pending` product with `rejection_reason` (`409` for other statuses) |
+
+Moderation creates an immutable `product_moderation_reviews` record. Admins cannot moderate their own product. Concurrent moderation requests are serialized with row locking. Approval and rejection run in one transaction.
 
 ---
 

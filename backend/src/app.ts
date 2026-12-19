@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { AppError } from './utils/errors';
 import { addressesRouter } from './modules/addresses/addresses.routes';
 import { artisanVerificationsRouter } from './modules/admin/artisanVerifications.routes';
+import { productModerationRouter } from './modules/admin/productModeration.routes';
 import { artisanDocumentsRouter } from './modules/artisans/artisanDocuments.routes';
 import { artisanProductsRouter } from './modules/artisans/artisanProducts.routes';
 import { artisansRouter } from './modules/artisans/artisans.routes';
@@ -85,6 +86,7 @@ export function createApp(): Express {
   app.use('/api/v1/categories', categoriesPublicRouter);
   app.use('/api/v1/admin/categories', categoriesAdminRouter);
   app.use('/api/v1/admin/artisans/verifications', artisanVerificationsRouter);
+  app.use('/api/v1/admin/products', productModerationRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
