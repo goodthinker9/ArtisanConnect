@@ -17,6 +17,7 @@ import {
   categoriesAdminRouter,
   categoriesPublicRouter,
 } from './modules/categories/categories.routes';
+import { publicProductsRouter } from './modules/products/products.routes';
 import { usersRouter } from './modules/users/users.routes';
 
 export function createApp(): Express {
@@ -84,6 +85,7 @@ export function createApp(): Express {
   app.use('/api/v1/artisans/me/products', artisanProductsRouter);
   app.use('/api/v1/artisans', artisansRouter);
   app.use('/api/v1/categories', categoriesPublicRouter);
+  app.use('/api/v1/products', publicProductsRouter);
   app.use('/api/v1/admin/categories', categoriesAdminRouter);
   app.use('/api/v1/admin/artisans/verifications', artisanVerificationsRouter);
   app.use('/api/v1/admin/products', productModerationRouter);

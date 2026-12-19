@@ -146,6 +146,17 @@ Base path: `/api/v1/admin/products` (all endpoints require `admin` role)
 
 Moderation creates an immutable `product_moderation_reviews` record. Admins cannot moderate their own product. Concurrent moderation requests are serialized with row locking. Approval and rejection run in one transaction.
 
+### Phase 2C Task 3 — Public Product Catalog API
+
+Base path: `/api/v1/products` (public, executes through `anon` RLS via `withAnonymousUser`)
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Public (`anon` RLS) | Lists eligible published products with optional `category_id`, `search`, `min_price`, `max_price`, `sort` (`newest`, `price_asc`, `price_desc`), `page`, and `limit` |
+| `GET` | `/:id` | Public (`anon` RLS) | Retrieves full public product detail, category, artisan shop summary, ordered images, options, and variants (`404` if missing or ineligible) |
+
+Only `published` products owned by `approved`, `active` artisans/admins in `is_active = TRUE` categories are visible. Private/internal fields (`storage_path`, `storage_bucket`, `rejection_reason`, moderation history, verification status, user contact info, and `sku`) are never exposed.
+
 ---
 
 ---

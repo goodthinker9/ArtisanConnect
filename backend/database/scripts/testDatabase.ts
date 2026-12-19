@@ -49,6 +49,11 @@ async function expectSqlError(
   }
 }
 
+async function setAnonActor(client: Client): Promise<void> {
+  await client.query(`SET LOCAL ROLE anon`);
+  await client.query(`SELECT set_config('request.jwt.claims', '{}', true)`);
+}
+
 async function setAuthActor(client: Client, userId: string): Promise<void> {
   const claims = JSON.stringify({ sub: userId, role: 'authenticated' });
   await client.query(`SET LOCAL ROLE authenticated`);
@@ -757,6 +762,188 @@ async function runDatabaseTests(): Promise<void> {
 
     await resetActor(client);
     pass('RLS isolates customer addresses, carts, orders, payments, verification docs, and blocks privilege escalation');
+
+    // 15. Public catalog RLS enforcement for anon and authenticated customer
+    // Verify migration 015 did not grant direct SELECT on public.users to anon
+    const anonUsersPriv = await client.query<{ can_select: boolean }>(
+      `SELECT has_table_privilege('anon', 'public.users', 'SELECT') AS can_select`
+    );
+    assert.strictEqual(
+      anonUsersPriv.rows[0]?.can_select,
+      false,
+      'anon must not have direct SELECT privilege on public.users'
+    );
+
+    // Ensure prod1 has a draft sibling with child rows so child-table filtering is tested too
+    const draftProdRes = await client.query<{ id: string }>(
+      `INSERT INTO public.products
+         (artisan_profile_id, category_id, name, slug, description, base_price_etb, origin_region, status)
+       VALUES ($1, $2, 'Draft Hidden Product', 'draft-hidden-product', 'Hidden', 500.00, 'Addis Ababa', 'draft')
+       RETURNING id`,
+      [artisanProfileId, categoryId]
+    );
+    const draftProdId = draftProdRes.rows[0].id;
+    await client.query(
+      `INSERT INTO public.product_images (product_id, storage_path, alt_text, display_order, is_primary)
+       VALUES ($1, $2, 'Draft image', 0, true)`,
+      [draftProdId, `${artisanUserId}/draft-img.jpg`]
+    );
+    const draftOptRes = await client.query<{ id: string }>(
+      `INSERT INTO public.product_options (product_id, name, is_required, display_order)
+       VALUES ($1, 'Color', true, 1) RETURNING id`,
+      [draftProdId]
+    );
+    const draftOptId = draftOptRes.rows[0].id;
+    const draftValRes = await client.query<{ id: string }>(
+      `INSERT INTO public.product_option_values (option_id, value, display_order)
+       VALUES ($1, 'Red', 1) RETURNING id`,
+      [draftOptId]
+    );
+    const draftValId = draftValRes.rows[0].id;
+    const draftVarRes = await client.query<{ id: string }>(
+      `INSERT INTO public.product_variants (product_id, title, price_etb, stock_quantity, is_default)
+       VALUES ($1, 'Red', 500.00, 3, false) RETURNING id`,
+      [draftProdId]
+    );
+    const draftVarId = draftVarRes.rows[0].id;
+    await client.query(
+      `INSERT INTO public.variant_option_values (variant_id, option_id, option_value_id)
+       VALUES ($1, $2, $3)`,
+      [draftVarId, draftOptId, draftValId]
+    );
+
+    const assertCatalogVisibilityForActor = async (
+      actorLabel: string,
+      applyActor: () => Promise<void>,
+      expectVisible: boolean
+    ) => {
+      await applyActor();
+      const pRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.products WHERE id = $1`,
+        [prod1Id]
+      );
+      const apRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.artisan_profiles WHERE id = $1`,
+        [artisanProfileId]
+      );
+      const imgRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.product_images WHERE product_id = $1`,
+        [prod1Id]
+      );
+      const optRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.product_options WHERE product_id = $1`,
+        [prod1Id]
+      );
+      const valRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.product_option_values WHERE option_id = $1`,
+        [sizeOptId]
+      );
+      const varRes = await client.query<{ id: string }>(
+        `SELECT id FROM public.product_variants WHERE product_id = $1`,
+        [prod1Id]
+      );
+      const vovRes = await client.query<{ variant_id: string }>(
+        `SELECT variant_id FROM public.variant_option_values WHERE variant_id = $1`,
+        [varMId]
+      );
+
+      if (expectVisible) {
+        assert.strictEqual(pRes.rows.length, 1, `${actorLabel}: expected published product visible`);
+        assert.strictEqual(apRes.rows.length, 1, `${actorLabel}: expected approved artisan visible`);
+        assert.strictEqual(imgRes.rows.length, 2, `${actorLabel}: expected product_images visible`);
+        assert.strictEqual(optRes.rows.length, 1, `${actorLabel}: expected product_options visible`);
+        assert.strictEqual(valRes.rows.length, 1, `${actorLabel}: expected product_option_values visible`);
+        assert.ok(varRes.rows.length >= 2, `${actorLabel}: expected product_variants visible`);
+        assert.strictEqual(vovRes.rows.length, 1, `${actorLabel}: expected variant_option_values visible`);
+      } else {
+        assert.strictEqual(pRes.rows.length, 0, `${actorLabel}: expected product hidden`);
+        assert.strictEqual(imgRes.rows.length, 0, `${actorLabel}: expected product_images hidden`);
+        assert.strictEqual(optRes.rows.length, 0, `${actorLabel}: expected product_options hidden`);
+        assert.strictEqual(valRes.rows.length, 0, `${actorLabel}: expected product_option_values hidden`);
+        assert.strictEqual(varRes.rows.length, 0, `${actorLabel}: expected product_variants hidden`);
+        assert.strictEqual(vovRes.rows.length, 0, `${actorLabel}: expected variant_option_values hidden`);
+      }
+
+      // Unpublished draft product and all its child rows must always be hidden from anon/customer
+      const dProd = await client.query(`SELECT id FROM public.products WHERE id = $1`, [draftProdId]);
+      const dImg = await client.query(`SELECT id FROM public.product_images WHERE product_id = $1`, [draftProdId]);
+      const dOpt = await client.query(`SELECT id FROM public.product_options WHERE product_id = $1`, [draftProdId]);
+      const dVal = await client.query(`SELECT id FROM public.product_option_values WHERE option_id = $1`, [draftOptId]);
+      const dVar = await client.query(`SELECT id FROM public.product_variants WHERE product_id = $1`, [draftProdId]);
+      const dVov = await client.query(`SELECT variant_id FROM public.variant_option_values WHERE variant_id = $1`, [draftVarId]);
+      assert.strictEqual(dProd.rows.length, 0, `${actorLabel}: draft product must be hidden`);
+      assert.strictEqual(dImg.rows.length, 0, `${actorLabel}: draft product_images must be hidden`);
+      assert.strictEqual(dOpt.rows.length, 0, `${actorLabel}: draft product_options must be hidden`);
+      assert.strictEqual(dVal.rows.length, 0, `${actorLabel}: draft product_option_values must be hidden`);
+      assert.strictEqual(dVar.rows.length, 0, `${actorLabel}: draft product_variants must be hidden`);
+      assert.strictEqual(dVov.rows.length, 0, `${actorLabel}: draft variant_option_values must be hidden`);
+      await resetActor(client);
+    };
+
+    // Direct SELECT on public.users as anon must still fail with permission denied
+    await setAnonActor(client);
+    await expectSqlError(client, 'anon direct SELECT on public.users rejected', () =>
+      client.query(`SELECT id FROM public.users LIMIT 1`)
+    );
+    await resetActor(client);
+
+    // Eligible published product visible to both anon and authenticated customer
+    await assertCatalogVisibilityForActor('anon-eligible', () => setAnonActor(client), true);
+    await assertCatalogVisibilityForActor('customer-eligible', () => setAuthActor(client, customerBId), true);
+
+    // Suspended / unapproved artisan hides product, artisan_profile, and all 5 child tables
+    await client.query('SAVEPOINT sp_catalog_rls');
+    await client.query(
+      `UPDATE public.artisan_profiles SET verification_status = 'suspended' WHERE id = $1`,
+      [artisanProfileId]
+    );
+    await assertCatalogVisibilityForActor('anon-suspended-artisan', () => setAnonActor(client), false);
+    await assertCatalogVisibilityForActor('customer-suspended-artisan', () => setAuthActor(client, customerBId), false);
+    await setAnonActor(client);
+    assert.strictEqual(
+      (await client.query(`SELECT id FROM public.artisan_profiles WHERE id = $1`, [artisanProfileId])).rows.length,
+      0,
+      'anon must not see suspended artisan profile'
+    );
+    await resetActor(client);
+    await client.query('ROLLBACK TO SAVEPOINT sp_catalog_rls');
+
+    // Suspended/deactivated owner user account hides product, artisan_profile, and all 5 child tables
+    await client.query(
+      `UPDATE public.users SET account_status = 'suspended' WHERE id = $1`,
+      [artisanUserId]
+    );
+    await assertCatalogVisibilityForActor('anon-suspended-user', () => setAnonActor(client), false);
+    await assertCatalogVisibilityForActor('customer-suspended-user', () => setAuthActor(client, customerBId), false);
+    await setAnonActor(client);
+    assert.strictEqual(
+      (await client.query(`SELECT id FROM public.artisan_profiles WHERE id = $1`, [artisanProfileId])).rows.length,
+      0,
+      'anon must not see artisan profile of suspended user'
+    );
+    await resetActor(client);
+    await client.query('ROLLBACK TO SAVEPOINT sp_catalog_rls');
+
+    // Ineligible user role ('customer') hides product and child tables
+    await client.query(
+      `UPDATE public.users SET role = 'customer' WHERE id = $1`,
+      [artisanUserId]
+    );
+    await assertCatalogVisibilityForActor('anon-ineligible-role', () => setAnonActor(client), false);
+    await assertCatalogVisibilityForActor('customer-ineligible-role', () => setAuthActor(client, customerBId), false);
+    await client.query('ROLLBACK TO SAVEPOINT sp_catalog_rls');
+
+    // Inactive category hides product and all 5 child tables
+    await client.query(
+      `UPDATE public.categories SET is_active = FALSE WHERE id = $1`,
+      [categoryId]
+    );
+    await assertCatalogVisibilityForActor('anon-inactive-category', () => setAnonActor(client), false);
+    await assertCatalogVisibilityForActor('customer-inactive-category', () => setAuthActor(client, customerBId), false);
+    await client.query('ROLLBACK TO SAVEPOINT sp_catalog_rls');
+    await client.query('RELEASE SAVEPOINT sp_catalog_rls');
+
+    pass('Public catalog RLS verified for anon and authenticated customer across products, profiles, and all 5 child tables');
 
     await client.query('ROLLBACK');
     console.log('\nAll database tests passed cleanly (test transaction rolled back; zero test rows persisted).');
