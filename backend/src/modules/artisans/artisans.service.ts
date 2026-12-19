@@ -220,3 +220,56 @@ export async function updateArtisanProfile(
 
   return updated;
 }
+export interface ArtisanReviewRecord {
+  id: string;
+  previous_status: string;
+  decision: string;
+  submission_round: number;
+  review_notes: string | null;
+  rejection_reasons: string[];
+  created_at: string;
+}
+
+export async function getMyArtisanReviews(
+  userId: string,
+  page: number,
+  limit: number
+): Promise<{ reviews: ArtisanReviewRecord[]; pagination: { page: number; limit: number; total: number; total_pages: number } }> {
+  return withAuthenticatedUser(userId, async (client) => {
+    const profileRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.artisan_profiles WHERE user_id = $1`,
+      [userId]
+    );
+    const profile = profileRes.rows[0];
+    if (!profile) {
+      throw new AppError(404, 'ARTISAN_PROFILE_NOT_FOUND', 'Artisan profile not found.');
+    }
+
+    const offset = (page - 1) * limit;
+
+    const countRes = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total FROM public.artisan_verification_reviews WHERE artisan_profile_id = $1`,
+      [profile.id]
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+
+    const rowsRes = await client.query<ArtisanReviewRecord>(
+      `SELECT id, previous_status, decision, submission_round, review_notes, rejection_reasons, created_at
+       FROM public.artisan_verification_reviews
+       WHERE artisan_profile_id = $1
+       ORDER BY created_at DESC, id DESC
+       LIMIT $2 OFFSET $3`,
+      [profile.id, limit, offset]
+    );
+
+    return {
+      reviews: rowsRes.rows,
+      pagination: {
+        page,
+        limit,
+        total,
+        total_pages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
+  });
+}

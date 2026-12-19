@@ -16,3 +16,10 @@ export function validateParams<T extends ZodTypeAny>(schema: T): RequestHandler 
     next();
   };
 }
+
+export function validateQuery<T extends ZodTypeAny>(schema: T): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    schema.parse(req.query);
+    next();
+  };
+}

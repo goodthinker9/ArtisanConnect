@@ -13,6 +13,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { UserRole } from '@/types/auth';
 
@@ -170,6 +171,35 @@ export default function ProfileScreen() {
                 />
               </View>
             </View>
+          ) : null}
+
+          {!artisanProfile && user.role === 'customer' ? (
+            <AuthButton
+              label="Become an Artisan"
+              onPress={() => router.push('/artisan/apply')}
+              icon="construct-outline"
+              accessibilityLabel="Become an artisan"
+            />
+          ) : null}
+
+          {artisanProfile ? (
+            <AuthButton
+              label="Manage Artisan Profile"
+              variant="secondary"
+              onPress={() => router.push('/artisan/profile')}
+              icon="create-outline"
+              accessibilityLabel="Manage artisan profile"
+            />
+          ) : null}
+
+          {artisanProfile ? (
+            <AuthButton
+              label="Verification Status"
+              variant="secondary"
+              onPress={() => router.push('/artisan/verification')}
+              icon="shield-checkmark-outline"
+              accessibilityLabel="View verification status"
+            />
           ) : null}
 
           <AuthButton

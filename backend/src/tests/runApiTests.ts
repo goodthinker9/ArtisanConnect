@@ -4,6 +4,7 @@ import { runPhase2aCategoriesTests } from './phase2aCategoriesApiTest';
 import { runPhase2bAdminArtisanVerificationsTests } from './phase2bAdminArtisanVerificationsApiTest';
 import { runPhase2bArtisanDocumentsTests } from './phase2bArtisanDocumentsApiTest';
 import { runPhase2bArtisanProfileTests } from './phase2bArtisanProfileApiTest';
+import { runPhase2bArtisanReviewsTests } from './phase2bArtisanReviewsApiTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -15,6 +16,8 @@ async function runAllApiTests(): Promise<void> {
     await runPhase2bArtisanProfileTests(false);
     console.log('\n=== Running Phase 2B Artisan Documents API Tests ===');
     await runPhase2bArtisanDocumentsTests(false);
+    console.log('\n=== Running Phase 2B Artisan Reviews API Tests ===');
+    await runPhase2bArtisanReviewsTests(false);
     console.log('\n=== Running Phase 2B Admin Artisan Verifications API Tests ===');
     await runPhase2bAdminArtisanVerificationsTests(false);
     console.log('\nALL API TEST SUITES PASSED.');

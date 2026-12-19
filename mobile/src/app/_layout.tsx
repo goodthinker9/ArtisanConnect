@@ -103,6 +103,11 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="product/[id]" />
         <Stack.Screen name="cart" />
+        <Stack.Screen name="artisan/apply" />
+        <Stack.Screen name="artisan/profile" />
+        <Stack.Screen name="artisan/documents" />
+        <Stack.Screen name="artisan/document-upload" />
+        <Stack.Screen name="artisan/verification" />
 
         <Stack.Protected
           guard={isAuthenticated}

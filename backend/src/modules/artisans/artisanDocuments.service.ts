@@ -22,6 +22,18 @@ export interface ArtisanDocumentRecord {
   updated_at: string;
 }
 
+export type ArtisanDocumentResponse = Omit<
+  ArtisanDocumentRecord,
+  'storage_bucket' | 'storage_path'
+>;
+
+export function toArtisanDocumentResponse(
+  document: ArtisanDocumentRecord
+): ArtisanDocumentResponse {
+  const { storage_bucket, storage_path, ...rest } = document;
+  return rest;
+}
+
 const DOCUMENT_COLUMNS = `id, artisan_profile_id, submission_round, document_type, storage_bucket, storage_path, file_name, mime_type, file_size_bytes, document_status, notes, uploaded_by, created_at, updated_at`;
 
 const ALLOWED_MIME_TYPES = new Set([

@@ -9,6 +9,7 @@ import {
   createArtisanDocumentDownloadUrl,
   getArtisanDocument,
   listArtisanDocuments,
+  toArtisanDocumentResponse,
 } from './artisanDocuments.service';
 
 const upload = multer({
@@ -77,7 +78,7 @@ export const postDocument = asyncHandler(async (req: Request, res: Response) => 
 
   const metadata = uploadDocumentMetadataSchema.parse(req.body);
   const document = await createArtisanDocument(req.user.id, file, metadata);
-  res.status(201).json({ data: { document } });
+  res.status(201).json({ data: { document: toArtisanDocumentResponse(document) } });
 });
 
 export const getDocuments = asyncHandler(async (req: Request, res: Response) => {
@@ -91,7 +92,9 @@ export const getDocuments = asyncHandler(async (req: Request, res: Response) => 
     parsedQuery.page,
     parsedQuery.limit
   );
-  res.status(200).json({ data: { documents, pagination } });
+  res.status(200).json({
+    data: { documents: documents.map(toArtisanDocumentResponse), pagination },
+  });
 });
 
 export const getDocumentById = asyncHandler(async (req: Request, res: Response) => {
@@ -101,7 +104,7 @@ export const getDocumentById = asyncHandler(async (req: Request, res: Response) 
 
   const documentId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const document = await getArtisanDocument(req.user.id, documentId);
-  res.status(200).json({ data: { document } });
+  res.status(200).json({ data: { document: toArtisanDocumentResponse(document) } });
 });
 
 export const getDocumentDownload = asyncHandler(async (req: Request, res: Response) => {
@@ -115,7 +118,7 @@ export const getDocumentDownload = asyncHandler(async (req: Request, res: Respon
     data: {
       signed_url: result.signedUrl,
       expires_in: result.expiresIn,
-      document: result.document,
+      document: toArtisanDocumentResponse(result.document),
     },
   });
 });

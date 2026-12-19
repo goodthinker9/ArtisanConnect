@@ -11,6 +11,7 @@ import React, {
 import { AppState, AppStateStatus, Platform } from 'react-native';
 
 import { ApiError, ApiNetworkError, fetchAuthMe } from '@/lib/api';
+import { getArtisanProfile } from '@/services/artisanApi';
 import { readOnboardingComplete, writeOnboardingComplete } from '@/lib/authStorage';
 import {
   getSupabaseClient,
@@ -111,12 +112,14 @@ interface AuthContextValue {
   hasCompletedOnboarding: boolean;
   user: AppUser | null;
   artisanProfile: ArtisanProfileSummary | null;
+  accessToken: string | null;
   completeOnboarding: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<AuthActionResult>;
   signUp: (input: SignUpInput) => Promise<SignUpResult>;
   resendConfirmationEmail: (email: string) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
   retryIdentityVerification: () => Promise<void>;
+  refreshArtisanProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -683,6 +686,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await startVerification(session);
   }, [session, setPhaseSafe, startVerification]);
 
+  const accessToken = session?.access_token ?? null;
+
+  const refreshArtisanProfile = useCallback(async () => {
+    if (!accessToken) return;
+    try {
+      const profile = await getArtisanProfile(accessToken);
+      setArtisanProfile({
+        id: profile.id,
+        business_name: profile.business_name,
+        slug: profile.slug,
+        craft_specialty: profile.craft_specialty,
+        verification_status: profile.verification_status,
+        is_accepting_orders: profile.is_accepting_orders,
+      });
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        (error.code === 'ARTISAN_PROFILE_NOT_FOUND' || error.status === 404)
+      ) {
+        setArtisanProfile(null);
+      }
+    }
+  }, [accessToken]);
+
   const isAuthenticated = phase === 'authenticated' && user !== null;
   const isBootstrapping = !bootstrapped || onboardingComplete === null;
 
@@ -695,14 +722,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       hasCompletedOnboarding: onboardingComplete === true,
       user,
       artisanProfile,
+      accessToken,
       completeOnboarding,
       signIn,
       signUp,
       resendConfirmationEmail,
       signOut,
       retryIdentityVerification,
+      refreshArtisanProfile,
     }),
     [
+      accessToken,
       artisanProfile,
       completeOnboarding,
       isAuthenticated,
@@ -711,6 +741,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       phase,
       resendConfirmationEmail,
       retryIdentityVerification,
+      refreshArtisanProfile,
       signIn,
       signOut,
       signUp,

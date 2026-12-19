@@ -1,16 +1,18 @@
 import { NextFunction, Request, Response, Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth';
-import { validateBody } from '../../middleware/validate';
+import { validateBody, validateQuery } from '../../middleware/validate';
 import { AppError } from '../../utils/errors';
 import {
   getMyArtisanProfile,
+  getMyArtisanReviewsHandler,
   patchMyArtisanProfile,
   postMyArtisanProfile,
 } from './artisans.controller';
 import {
   PROTECTED_ARTISAN_FIELDS,
   createArtisanProfileSchema,
+  listArtisanReviewsQuerySchema,
   updateArtisanProfileSchema,
 } from './artisans.schemas';
 
@@ -43,6 +45,7 @@ export const artisansRouter = Router();
 artisansRouter.use(requireAuth);
 
 artisansRouter.get('/me', getMyArtisanProfile);
+artisansRouter.get('/me/reviews', validateQuery(listArtisanReviewsQuerySchema), getMyArtisanReviewsHandler);
 artisansRouter.post(
   '/me',
   rejectProtectedArtisanFields,

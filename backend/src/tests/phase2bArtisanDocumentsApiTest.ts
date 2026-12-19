@@ -224,9 +224,8 @@ export async function runPhase2bArtisanDocumentsTests(
     const docAId = validUpload.json.data.document.id as string;
     assert.strictEqual(validUpload.json.data.document.document_type, 'national_id');
     assert.strictEqual(validUpload.json.data.document.document_status, 'submitted');
-    assert.strictEqual(validUpload.json.data.document.storage_bucket, 'artisan-verification-documents');
-    assert.ok(validUpload.json.data.document.storage_path.startsWith(`${customerA.id}/`));
-    uploadedPaths.push(validUpload.json.data.document.storage_path);
+    assert.strictEqual(validUpload.json.data.document.storage_bucket, undefined);
+    assert.strictEqual(validUpload.json.data.document.storage_path, undefined);
     pass('Valid document upload returns 201 with metadata');
 
     // GET list
@@ -286,7 +285,6 @@ export async function runPhase2bArtisanDocumentsTests(
       document_type: 'business_license',
     }, { name: 'license.pdf', type: 'application/pdf', data: tinyPdf });
     assert.strictEqual(validUpload2.status, 201);
-    uploadedPaths.push(validUpload2.json.data.document.storage_path);
 
     const page1 = await apiRequest(baseUrl, 'GET', '/api/v1/artisans/me/documents?page=1&limit=1', {
       token: customerA.accessToken,
@@ -303,8 +301,8 @@ export async function runPhase2bArtisanDocumentsTests(
     }, { name: '../evil.pdf', type: 'application/pdf', data: tinyPdf });
     // Should still succeed but sanitized path; filename sanitized. Check no traversal in path.
     if (unsafe.status === 201) {
-      assert.ok(!unsafe.json.data.document.storage_path.includes('..'));
-      uploadedPaths.push(unsafe.json.data.document.storage_path);
+      assert.strictEqual(unsafe.json.data.document.storage_bucket, undefined);
+      assert.strictEqual(unsafe.json.data.document.storage_path, undefined);
     }
     pass('Unsafe filename handled without traversal');
 
@@ -314,7 +312,6 @@ export async function runPhase2bArtisanDocumentsTests(
     }, { name: 'b.pdf', type: 'application/pdf', data: tinyPdf });
     assert.strictEqual(bUpload.status, 201);
     assert.strictEqual(bUpload.json.data.document.submission_round, 1);
-    uploadedPaths.push(bUpload.json.data.document.storage_path);
     pass('First submission uses round 1');
 
     // Concurrent uploads share same round
@@ -325,8 +322,6 @@ export async function runPhase2bArtisanDocumentsTests(
     assert.strictEqual(c1.status, 201);
     assert.strictEqual(c2.status, 201);
     assert.strictEqual(c1.json.data.document.submission_round, c2.json.data.document.submission_round);
-    uploadedPaths.push(c1.json.data.document.storage_path);
-    uploadedPaths.push(c2.json.data.document.storage_path);
     pass('Concurrent uploads share the same submission round');
 
     // Notes too long
@@ -349,7 +344,6 @@ export async function runPhase2bArtisanDocumentsTests(
     }, { name: 'rejected.pdf', type: 'application/pdf', data: tinyPdf });
     assert.strictEqual(rejectedRoundUpload.status, 201);
     assert.strictEqual(rejectedRoundUpload.json.data.document.submission_round, 2);
-    uploadedPaths.push(rejectedRoundUpload.json.data.document.storage_path);
     pass('Rejected profile upload uses a new submission round');
 
     // Exactly 10 MB accepted
@@ -359,7 +353,6 @@ export async function runPhase2bArtisanDocumentsTests(
       document_type: 'other',
     }, { name: 'tenmb.pdf', type: 'application/pdf', data: tenMb });
     assert.strictEqual(tenMbUpload.status, 201);
-    uploadedPaths.push(tenMbUpload.json.data.document.storage_path);
     pass('Exactly 10 MB file is accepted');
 
     // Malformed multipart request
@@ -529,15 +522,22 @@ export async function runPhase2bArtisanDocumentsTests(
     }
 
     console.log('\nAll Phase 2B Artisan Documents API tests passed cleanly!');
-  } finally {
-    // Cleanup storage objects
-    for (const p of uploadedPaths) {
-      await fetch(`${env.SUPABASE_URL}/storage/v1/object/${'artisan-verification-documents'}/${p}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` },
-      }).catch(() => {});
-    }
+  }   finally {
     for (const userId of createdUserIds) {
+      const pathsRes = await directClient
+        .query<{ storage_path: string }>(
+          `SELECT d.storage_path
+           FROM public.artisan_verification_documents d
+           WHERE d.uploaded_by = $1`,
+          [userId]
+        )
+        .catch(() => ({ rows: [] as { storage_path: string }[] }));
+      for (const row of pathsRes.rows) {
+        await fetch(`${env.SUPABASE_URL}/storage/v1/object/${'artisan-verification-documents'}/${row.storage_path}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` },
+        }).catch(() => {});
+      }
       await directClient
         .query('DELETE FROM public.artisan_verification_documents WHERE uploaded_by = $1', [userId])
         .catch(() => {});

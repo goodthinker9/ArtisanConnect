@@ -113,7 +113,13 @@ export async function apiRequest<T>(
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });
-  } catch {
+  } catch (error) {
+    if (__DEV__) {
+      console.warn('ArtisanConnect API network error', {
+        name: error instanceof Error ? error.name : String(error),
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     throw new ApiNetworkError('Could not reach the ArtisanConnect server.');
   } finally {
     clearTimeout(timeoutId);

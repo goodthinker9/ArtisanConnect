@@ -117,3 +117,10 @@ export const updateArtisanProfileSchema = z
 
 export type CreateArtisanProfileInput = z.infer<typeof createArtisanProfileSchema>;
 export type UpdateArtisanProfileInput = z.infer<typeof updateArtisanProfileSchema>;
+
+export const listArtisanReviewsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type ListArtisanReviewsQueryInput = z.infer<typeof listArtisanReviewsQuerySchema>;

@@ -125,7 +125,7 @@ export async function runPhase2bAdminArtisanVerificationsTests(closePool = false
     const selfProfileId = await createProfile(baseUrl, selfAdmin.accessToken, suffix, 'SelfAdmin');
     const selfDoc = await uploadDoc(baseUrl, selfAdmin.accessToken, { document_type: 'national_id' }, { name: 'self.pdf', type: 'application/pdf', data: tinyPdf });
     assert.strictEqual(selfDoc.status, 201);
-    uploadedPaths.push(selfDoc.json.data.document.storage_path);
+    assert.strictEqual(selfDoc.json.data.document.storage_path, undefined);
 
     // Rejection target
     const rejectUser = await createAndSignInSupabaseUser(`phase2b-reject-${suffix}@example.com`, 'Reject Artisan');
