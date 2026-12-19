@@ -114,6 +114,27 @@ Base path: `/api/v1/admin/artisans/verifications` (all endpoints require `admin`
 
 Allowed transitions: `pending→approved`, `pending→rejected`, `pending→suspended`, `approved→suspended`, `rejected→pending`, `suspended→pending`. Profile and role changes and audit records are committed in one transaction. Admins cannot review their own artisan profile.
 
+### Phase 2C Task 1 � Artisan Product Management API
+
+Base path: `/api/v1/artisans/me/products` (all endpoints require an approved, active artisan)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/` | Lists the authenticated artisan's products (paginated) |
+| `POST` | `/` | Creates a product in `draft` status |
+| `GET` | `/:id` | Retrieves one owned product with its default `Standard` variant |
+| `PATCH` | `/:id` | Updates an editable (`draft` or `rejected`) product |
+| `POST` | `/:id/submit` | Submits a `draft` or `rejected` product for review (`pending`) |
+| `PATCH` | `/:id/archive` | Archives an eligible (`draft`, `rejected`, or `published`) product |
+
+Product lifecycle: `draft -> pending`, `rejected -> pending`, `rejected -> editable`, `draft/rejected/published -> archived`. Artisans cannot publish directly. Pending products are not editable.
+
+Protected fields (rejected with `403`): `id`, `artisan_profile_id`, `status`, `rejection_reason`, `published_at`, `created_at`, `updated_at`.
+
+Validation: active category required; name min 2 chars; description required; price >= 0; origin region min 2 chars. Updating `base_price_etb` also updates the default `Standard` variant price. Stock and availability are preserved.
+
+---
+
 ---
 
 ## 5. Database & API Verification Tests

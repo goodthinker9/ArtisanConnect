@@ -215,6 +215,34 @@ async function runDatabaseTests(): Promise<void> {
       )
     );
 
+    // Unapproved artisan cannot insert or update products directly through RLS
+    const unapprovedDirectProductRes = await client.query<{ id: string }>(
+      `INSERT INTO public.products
+         (artisan_profile_id, category_id, name, slug, description, base_price_etb, origin_region, status)
+       VALUES ($1, $2, 'Unapproved Draft', 'unapproved-direct-draft', 'Test', 100, 'Addis Ababa', 'draft')
+       RETURNING id`,
+      [artisanProfileId, categoryId]
+    );
+    const unapprovedDirectProductId = unapprovedDirectProductRes.rows[0].id;
+
+    await setAuthActor(client, artisanUserId);
+    await expectSqlError(client, 'unapproved artisan cannot insert product', () =>
+      client.query(
+        `INSERT INTO public.products
+           (artisan_profile_id, category_id, name, slug, description, base_price_etb, origin_region, status)
+         VALUES ($1, $2, 'Blocked Draft', 'blocked-direct-draft', 'Test', 100, 'Addis Ababa', 'draft')`,
+        [artisanProfileId, categoryId]
+      )
+    );
+    const unapprovedUpdateRes = await client.query(
+      `UPDATE public.products SET description = 'Blocked update' WHERE id = $1`,
+      [unapprovedDirectProductId]
+    );
+    if ((unapprovedUpdateRes.rowCount ?? 0) !== 0) {
+      throw new Error('Expected RLS to reject unapproved artisan product update, but rows were updated.');
+    }
+    await resetActor(client);
+
     // Rejected artisan resubmits document in round 2 -> returns to pending
     await client.query(
       `INSERT INTO public.artisan_verification_documents
@@ -256,6 +284,38 @@ async function runDatabaseTests(): Promise<void> {
       )
     );
     pass('Verification workflow, resubmission, unapproved-publish block, and immutable review history verified');
+
+    // Approved artisan can insert and update own products directly through RLS
+    await setAuthActor(client, artisanUserId);
+    const approvedDirectProductRes = await client.query<{ id: string }>(
+      `INSERT INTO public.products
+         (artisan_profile_id, category_id, name, slug, description, base_price_etb, origin_region, status)
+       VALUES ($1, $2, 'Approved Direct Product', 'approved-direct-product', 'Test', 100, 'Addis Ababa', 'draft')
+       RETURNING id`,
+      [artisanProfileId, categoryId]
+    );
+    const approvedDirectProductId = approvedDirectProductRes.rows[0].id;
+    const approvedUpdateRes = await client.query(
+      `UPDATE public.products SET description = 'Approved direct update' WHERE id = $1`,
+      [approvedDirectProductId]
+    );
+    if ((approvedUpdateRes.rowCount ?? 0) !== 1) {
+      throw new Error('Expected approved artisan product update to affect 1 row.');
+    }
+    await resetActor(client);
+    pass('Approved artisan can insert and update own products through RLS');
+
+    // Admin can update an existing product through the admin RLS policy
+    await setAuthActor(client, adminId);
+    const adminProductUpdateRes = await client.query(
+      `UPDATE public.products SET description = 'Admin RLS update' WHERE id = $1`,
+      [approvedDirectProductId]
+    );
+    if ((adminProductUpdateRes.rowCount ?? 0) !== 1) {
+      throw new Error('Expected admin product update to affect exactly 1 row.');
+    }
+    await resetActor(client);
+    pass('Admin can update product through RLS');
 
     // 7. Negative price & negative stock rejected
     await expectSqlError(client, 'negative base_price_etb rejected', () =>

@@ -9,6 +9,7 @@ import { AppError } from './utils/errors';
 import { addressesRouter } from './modules/addresses/addresses.routes';
 import { artisanVerificationsRouter } from './modules/admin/artisanVerifications.routes';
 import { artisanDocumentsRouter } from './modules/artisans/artisanDocuments.routes';
+import { artisanProductsRouter } from './modules/artisans/artisanProducts.routes';
 import { artisansRouter } from './modules/artisans/artisans.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import {
@@ -79,6 +80,7 @@ export function createApp(): Express {
   app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/addresses', addressesRouter);
   app.use('/api/v1/artisans/me/documents', artisanDocumentsRouter);
+  app.use('/api/v1/artisans/me/products', artisanProductsRouter);
   app.use('/api/v1/artisans', artisansRouter);
   app.use('/api/v1/categories', categoriesPublicRouter);
   app.use('/api/v1/admin/categories', categoriesAdminRouter);
