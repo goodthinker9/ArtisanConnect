@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export const MAX_STOCK_QUANTITY = 1000000;
+
 export const PROTECTED_PRODUCT_FIELDS = new Set([
   'id',
   'artisan_profile_id',
@@ -24,10 +26,47 @@ export const productIdParamSchema = z.object({
   id: z.string().uuid('Product ID must be a valid UUID.'),
 });
 
+export const productImageIdParamSchema = z.object({
+  id: z.string().uuid('Product ID must be a valid UUID.'),
+  imageId: z.string().uuid('Image ID must be a valid UUID.'),
+});
+
+export const uploadProductImageMetadataSchema = z
+  .object({
+    alt_text: z.preprocess(
+      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+      z
+        .string()
+        .trim()
+        .min(1, 'Image alt text cannot be empty.')
+        .max(200, 'Image alt text cannot exceed 200 characters.')
+        .optional()
+    ),
+    is_primary: z.preprocess(
+      (value) => {
+        if (value === undefined || value === null || value === '') return undefined;
+        if (value === 'true') return true;
+        if (value === 'false') return false;
+        return value;
+      },
+      z.boolean().optional()
+    ),
+  })
+  .strict();
+
 export const listArtisanProductsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
+
+export const stockQuantitySchema = z
+  .number({
+    error: 'Stock quantity must be a whole number between 0 and 1,000,000.',
+  })
+  .finite('Stock quantity must be a valid number.')
+  .int('Stock quantity must be a whole number.')
+  .min(0, 'Stock quantity cannot be negative.')
+  .max(MAX_STOCK_QUANTITY, 'Stock quantity cannot exceed 1,000,000.');
 
 export const createProductSchema = z
   .object({
@@ -67,6 +106,7 @@ export const createProductSchema = z
       .max(80, 'Origin region cannot exceed 80 characters.'),
     specifications: z.array(z.string().trim().min(1).max(200)).max(50).default([]),
     is_handmade: z.boolean().optional().default(true),
+    stock_quantity: stockQuantitySchema.optional().default(0),
   })
   .strict();
 
@@ -109,12 +149,23 @@ export const updateProductSchema = z
       .optional(),
     specifications: z.array(z.string().trim().min(1).max(200)).max(50).optional(),
     is_handmade: z.boolean().optional(),
+    stock_quantity: stockQuantitySchema.optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'At least one product field must be provided for update.',
   });
 
+export const updateProductStockSchema = z
+  .object({
+    stock_quantity: stockQuantitySchema,
+  })
+  .strict();
+
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export type UpdateProductStockInput = z.infer<typeof updateProductStockSchema>;
 export type ListArtisanProductsQueryInput = z.infer<typeof listArtisanProductsQuerySchema>;
+export type UploadProductImageMetadataInput = z.infer<
+  typeof uploadProductImageMetadataSchema
+>;

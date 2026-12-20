@@ -20,6 +20,13 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
   let server: http.Server | null = null;
 
   const pass = (label: string) => console.log(`[PASS] ${label}`);
+  const pgQueryWarnings: string[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.message.includes('already executing a query')) {
+      pgQueryWarnings.push(warning.message);
+    }
+  };
+  process.on('warning', onWarning);
 
   try {
     const app = createApp();
@@ -85,10 +92,16 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
           description: 'Pending moderation product',
           base_price_etb: 100,
           origin_region: 'Addis Ababa',
+          stock_quantity: 5,
         },
       });
       assert.strictEqual(createRes.status, 201, JSON.stringify(createRes.json));
       const productId = createRes.json.data.product.id as string;
+      await directClient.query(
+        `INSERT INTO public.product_images (product_id, storage_bucket, storage_path, alt_text, display_order, is_primary)
+         VALUES ($1, 'product-images', $2, $3, 0, TRUE)`,
+        [productId, `test/${productId}/seed.jpg`, name]
+      );
       const submitRes = await apiRequest(baseUrl, 'POST', `/api/v1/artisans/me/products/${productId}/submit`, {
         token,
       });
@@ -274,6 +287,55 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
     assert.strictEqual(approveRejected.status, 409);
     pass('Approving a rejected product returns 409');
 
+    // 16b. Batched multi-product list isolation, empty children, and empty-page safety
+    const bareProductId = await createPendingProduct(
+      artisanUser.accessToken,
+      `Bare Product ${suffix}`
+    );
+
+    const batchedListRes = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/products?search=${encodeURIComponent(suffix)}&limit=20`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(batchedListRes.status, 200);
+    const listedProducts = batchedListRes.json.data.products as any[];
+    assert.ok(listedProducts.length >= 3, 'Expected at least 3 products in batched list');
+
+    const listedPublished = listedProducts.find((p) => p.id === productId);
+    const listedRejected = listedProducts.find((p) => p.id === rejectProductId);
+    const listedBare = listedProducts.find((p) => p.id === bareProductId);
+    assert.ok(listedPublished && listedRejected && listedBare);
+
+    assert.strictEqual(listedPublished.options.length, 1);
+    assert.strictEqual(listedPublished.options[0].values.length, 1);
+    assert.strictEqual(listedPublished.moderation_history.length, 1);
+    assert.strictEqual(listedPublished.moderation_history[0].decision, 'approved');
+    assert.strictEqual(listedPublished.images.length, 1);
+    assert.ok(listedPublished.default_variant);
+
+    assert.strictEqual(listedRejected.options.length, 0);
+    assert.strictEqual(listedRejected.moderation_history.length, 1);
+    assert.strictEqual(listedRejected.moderation_history[0].decision, 'rejected');
+    assert.strictEqual(listedRejected.images.length, 1);
+
+    assert.strictEqual(listedBare.options.length, 0);
+    assert.strictEqual(listedBare.moderation_history.length, 0);
+    assert.strictEqual(listedBare.images.length, 1);
+    assert.strictEqual(listedBare.images[0].alt_text, `Bare Product ${suffix}`);
+
+    const emptySearchRes = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/products?search=${encodeURIComponent(`no-match-${suffix}-xyz`)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(emptySearchRes.status, 200);
+    assert.deepStrictEqual(emptySearchRes.json.data.products, []);
+    assert.strictEqual(emptySearchRes.json.data.pagination.total, 0);
+    pass('Batched multi-product admin list isolates child records and handles empty pages');
+
     // 17. Self-review prevention
     const selfAdmin = await createAndSignInSupabaseUser(
       `phase2c-adminmod-self-${suffix}@example.com`,
@@ -428,8 +490,16 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
       pass('Transaction rolls back after simulated moderation failure');
     }
 
+    assert.strictEqual(
+      pgQueryWarnings.length,
+      0,
+      `Expected no pg concurrent query warnings, saw: ${pgQueryWarnings.join('; ')}`
+    );
+    pass('No pg concurrent client.query() warnings emitted');
+
     console.log('\\nAll Phase 2C Admin Product Moderation API tests passed cleanly!');
   } finally {
+    process.off('warning', onWarning);
     for (const userId of createdUserIds) {
       await directClient
         .query(

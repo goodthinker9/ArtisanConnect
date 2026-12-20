@@ -4,8 +4,17 @@ import { PoolClient } from 'pg';
 import { withAuthenticatedUser } from '../../config/db';
 import { AppError } from '../../utils/errors';
 import {
+  buildPublicStorageObjectUrl,
+  deleteObjectFromStorage,
+  detectFileMimeType,
+  sanitizeUploadFileName,
+  uploadObjectToStorage,
+} from '../../utils/storageUploads';
+import {
   CreateProductInput,
   UpdateProductInput,
+  UpdateProductStockInput,
+  UploadProductImageMetadataInput,
   slugifyProductName,
 } from './artisanProducts.schemas';
 
@@ -16,6 +25,17 @@ export interface ArtisanProductVariant {
   stock_quantity: number;
   is_default: boolean;
   is_available: boolean;
+}
+
+export interface ArtisanProductImage {
+  id: string;
+  image_url: string;
+  alt_text: string;
+  mime_type: string | null;
+  file_size_bytes: number | null;
+  display_order: number;
+  is_primary: boolean;
+  created_at: string;
 }
 
 export interface ArtisanProductRecord {
@@ -42,9 +62,20 @@ export interface ArtisanProductRecord {
     slug: string;
   };
   default_variant: ArtisanProductVariant | null;
+  images: ArtisanProductImage[];
 }
 
 const PRODUCT_COLUMNS = `p.id, p.artisan_profile_id, p.category_id, p.name, p.slug, p.description, p.base_price_etb, p.materials, p.craftsmanship, p.origin_region, p.specifications, p.is_handmade, p.status, p.rejection_reason, p.published_at, p.created_at, p.updated_at`;
+const PRODUCT_IMAGE_COLUMNS = `id, product_id, storage_bucket, storage_path, alt_text, mime_type, file_size_bytes, display_order, is_primary, created_at`;
+
+const PRODUCT_IMAGES_BUCKET = 'product-images';
+const MAX_PRODUCT_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_PRODUCT_IMAGES_PER_PRODUCT = 8;
+const ALLOWED_PRODUCT_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
 
 async function getApprovedArtisanProfileId(
   client: PoolClient,
@@ -139,30 +170,100 @@ async function getProductForOwner(
       slug: row.category_slug,
     },
     default_variant: null,
+    images: [],
   };
+}
+
+function mapProductImageRow(row: {
+  id: string;
+  storage_bucket: string;
+  storage_path: string;
+  alt_text: string;
+  mime_type: string | null;
+  file_size_bytes: string | number | null;
+  display_order: number;
+  is_primary: boolean;
+  created_at: string;
+}): ArtisanProductImage {
+  return {
+    id: row.id,
+    image_url: buildPublicStorageObjectUrl(row.storage_bucket, row.storage_path),
+    alt_text: row.alt_text,
+    mime_type: row.mime_type,
+    file_size_bytes: row.file_size_bytes === null ? null : Number(row.file_size_bytes),
+    display_order: row.display_order,
+    is_primary: row.is_primary,
+    created_at: row.created_at,
+  };
+}
+
+async function getDefaultVariantsByProductIds(
+  client: PoolClient,
+  productIds: string[]
+): Promise<Map<string, ArtisanProductVariant>> {
+  const byProduct = new Map<string, ArtisanProductVariant>();
+  if (productIds.length === 0) return byProduct;
+
+  const result = await client.query<any>(
+    `SELECT id, product_id, title, price_etb, stock_quantity, is_default, is_available
+     FROM public.product_variants
+     WHERE product_id = ANY($1::uuid[]) AND is_default = TRUE
+     ORDER BY created_at ASC, id ASC`,
+    [productIds]
+  );
+
+  for (const row of result.rows) {
+    if (!byProduct.has(row.product_id)) {
+      byProduct.set(row.product_id, {
+        id: row.id,
+        title: row.title,
+        price_etb: Number(row.price_etb),
+        stock_quantity: row.stock_quantity,
+        is_default: row.is_default,
+        is_available: row.is_available,
+      });
+    }
+  }
+  return byProduct;
+}
+
+async function getProductImagesByProductIds(
+  client: PoolClient,
+  productIds: string[]
+): Promise<Map<string, ArtisanProductImage[]>> {
+  const byProduct = new Map<string, ArtisanProductImage[]>();
+  if (productIds.length === 0) return byProduct;
+
+  const result = await client.query<any>(
+    `SELECT ${PRODUCT_IMAGE_COLUMNS}
+     FROM public.product_images
+     WHERE product_id = ANY($1::uuid[])
+     ORDER BY display_order ASC, created_at ASC, id ASC`,
+    [productIds]
+  );
+
+  for (const row of result.rows) {
+    const list = byProduct.get(row.product_id) ?? [];
+    list.push(mapProductImageRow(row));
+    byProduct.set(row.product_id, list);
+  }
+  return byProduct;
 }
 
 async function getDefaultVariant(
   client: PoolClient,
   productId: string
 ): Promise<ArtisanProductVariant | null> {
-  const result = await client.query<any>(
-    `SELECT id, title, price_etb, stock_quantity, is_default, is_available
-     FROM public.product_variants
-     WHERE product_id = $1 AND is_default = TRUE
-     LIMIT 1`,
-    [productId]
-  );
-  const row = result.rows[0];
-  if (!row) return null;
-  return {
-    id: row.id,
-    title: row.title,
-    price_etb: Number(row.price_etb),
-    stock_quantity: row.stock_quantity,
-    is_default: row.is_default,
-    is_available: row.is_available,
-  };
+  const map = await getDefaultVariantsByProductIds(client, [productId]);
+  return map.get(productId) ?? null;
+}
+
+async function listImagesForProduct(
+  client: PoolClient,
+  productId: string
+): Promise<ArtisanProductImage[]> {
+  const map = await getProductImagesByProductIds(client, [productId]);
+  return map.get(productId) ?? [];
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -224,34 +325,36 @@ export async function listArtisanProducts(
       [artisanProfileId, limit, offset]
     );
 
-    const products: ArtisanProductRecord[] = [];
-    for (const row of rowsRes.rows) {
-      products.push({
-        id: row.id,
-        artisan_profile_id: row.artisan_profile_id,
-        category_id: row.category_id,
-        name: row.name,
-        slug: row.slug,
-        description: row.description,
-        base_price_etb: Number(row.base_price_etb),
-        materials: row.materials ?? [],
-        craftsmanship: row.craftsmanship,
-        origin_region: row.origin_region,
-        specifications: row.specifications ?? [],
-        is_handmade: row.is_handmade,
-        status: row.status,
-        rejection_reason: row.rejection_reason,
-        published_at: row.published_at,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-        category: {
-          id: row.category_id,
-          name: row.category_name,
-          slug: row.category_slug,
-        },
-        default_variant: await getDefaultVariant(client, row.id),
-      });
-    }
+    const productIds = rowsRes.rows.map((row: any) => row.id as string);
+    const defaultVariantsByProduct = await getDefaultVariantsByProductIds(client, productIds);
+    const imagesByProduct = await getProductImagesByProductIds(client, productIds);
+
+    const products: ArtisanProductRecord[] = rowsRes.rows.map((row: any) => ({
+      id: row.id,
+      artisan_profile_id: row.artisan_profile_id,
+      category_id: row.category_id,
+      name: row.name,
+      slug: row.slug,
+      description: row.description,
+      base_price_etb: Number(row.base_price_etb),
+      materials: row.materials ?? [],
+      craftsmanship: row.craftsmanship,
+      origin_region: row.origin_region,
+      specifications: row.specifications ?? [],
+      is_handmade: row.is_handmade,
+      status: row.status,
+      rejection_reason: row.rejection_reason,
+      published_at: row.published_at,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      category: {
+        id: row.category_id,
+        name: row.category_name,
+        slug: row.category_slug,
+      },
+      default_variant: defaultVariantsByProduct.get(row.id) ?? null,
+      images: imagesByProduct.get(row.id) ?? [],
+    }));
 
     return {
       products,
@@ -320,6 +423,23 @@ export async function createArtisanProduct(
     }
 
     const row = result.rows[0];
+    if (input.stock_quantity !== undefined) {
+      const stockInitRes = await client.query<{ id: string }>(
+        `UPDATE public.product_variants
+         SET stock_quantity = $1
+         WHERE product_id = $2 AND is_default = TRUE
+         RETURNING id`,
+        [input.stock_quantity, row.id]
+      );
+      if (stockInitRes.rows.length === 0) {
+        throw new AppError(
+          500,
+          'DEFAULT_VARIANT_MISSING',
+          'Default product variant was not created.'
+        );
+      }
+    }
+
     const defaultVariant = await getDefaultVariant(client, row.id);
     const categoryRes = await client.query<{ name: string; slug: string }>(
       `SELECT name, slug FROM public.categories WHERE id = $1`,
@@ -350,6 +470,7 @@ export async function createArtisanProduct(
         slug: categoryRes.rows[0]?.slug ?? '',
       },
       default_variant: defaultVariant,
+      images: [],
     };
   });
 }
@@ -362,7 +483,8 @@ export async function getArtisanProduct(
     const artisanProfileId = await getApprovedArtisanProfileId(client, userId);
     const row = await getProductForOwner(client, productId, artisanProfileId);
     const defaultVariant = await getDefaultVariant(client, productId);
-    return { ...row, default_variant: defaultVariant };
+    const images = await listImagesForProduct(client, productId);
+    return { ...row, default_variant: defaultVariant, images };
   });
 }
 
@@ -413,34 +535,49 @@ export async function updateArtisanProduct(
       assign('specifications', JSON.stringify(input.specifications));
     if (input.is_handmade !== undefined) assign('is_handmade', input.is_handmade);
 
-    if (setClauses.length === 0) {
+    if (setClauses.length === 0 && input.stock_quantity === undefined) {
       throw new AppError(400, 'NO_UPDATABLE_FIELDS', 'No updatable product fields were provided.');
     }
 
-    values.push(productId);
-    const idParam = `$${values.length}`;
-    values.push(artisanProfileId);
-    const ownerParam = `$${values.length}`;
+    let row: any;
+    if (setClauses.length > 0) {
+      values.push(productId);
+      const idParam = `$${values.length}`;
+      values.push(artisanProfileId);
+      const ownerParam = `$${values.length}`;
 
-    let result: any;
-    try {
-      result = await client.query<any>(
-        `UPDATE public.products
-         SET ${setClauses.join(', ')}
-         WHERE id = ${idParam} AND artisan_profile_id = ${ownerParam}
-         RETURNING ${PRODUCT_COLUMNS.replace(/p\./g, '')}`,
-        values
-      );
-    } catch (err) {
-      if (isUniqueViolation(err)) {
-        throw new AppError(409, 'SLUG_CONFLICT', 'Product slug is already in use.');
+      let result: any;
+      try {
+        result = await client.query<any>(
+          `UPDATE public.products
+           SET ${setClauses.join(', ')}
+           WHERE id = ${idParam} AND artisan_profile_id = ${ownerParam}
+           RETURNING ${PRODUCT_COLUMNS.replace(/p\./g, '')}`,
+          values
+        );
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          throw new AppError(409, 'SLUG_CONFLICT', 'Product slug is already in use.');
+        }
+        throw err;
       }
-      throw err;
-    }
 
-    const row = result.rows[0];
-    if (!row) {
-      throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+      row = result.rows[0];
+      if (!row) {
+        throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+      }
+    } else {
+      const touchRes = await client.query<any>(
+        `UPDATE public.products
+         SET updated_at = timezone('utc', now())
+         WHERE id = $1 AND artisan_profile_id = $2
+         RETURNING ${PRODUCT_COLUMNS.replace(/p\./g, '')}`,
+        [productId, artisanProfileId]
+      );
+      row = touchRes.rows[0];
+      if (!row) {
+        throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+      }
     }
 
     if (input.base_price_etb !== undefined) {
@@ -452,11 +589,29 @@ export async function updateArtisanProduct(
       );
     }
 
+    if (input.stock_quantity !== undefined) {
+      const stockUpdateRes = await client.query<{ id: string }>(
+        `UPDATE public.product_variants
+         SET stock_quantity = $1
+         WHERE product_id = $2 AND is_default = TRUE
+         RETURNING id`,
+        [input.stock_quantity, productId]
+      );
+      if (stockUpdateRes.rows.length === 0) {
+        throw new AppError(
+          409,
+          'DEFAULT_VARIANT_MISSING',
+          'Default product variant could not be found for this product.'
+        );
+      }
+    }
+
     const categoryRes = await client.query<{ name: string; slug: string }>(
       `SELECT name, slug FROM public.categories WHERE id = $1`,
       [row.category_id]
     );
     const defaultVariant = await getDefaultVariant(client, row.id);
+    const images = await listImagesForProduct(client, row.id);
 
     return {
       id: row.id,
@@ -482,6 +637,64 @@ export async function updateArtisanProduct(
         slug: categoryRes.rows[0]?.slug ?? '',
       },
       default_variant: defaultVariant,
+      images,
+    };
+  });
+}
+
+export async function updateArtisanProductStock(
+  userId: string,
+  productId: string,
+  input: UpdateProductStockInput
+): Promise<ArtisanProductRecord> {
+  return withAuthenticatedUser(userId, async (client) => {
+    const artisanProfileId = await getApprovedArtisanProfileId(client, userId);
+    const existing = await getProductForOwner(client, productId, artisanProfileId, true);
+
+    if (!['draft', 'rejected', 'published'].includes(existing.status)) {
+      throw new AppError(
+        409,
+        'PRODUCT_NOT_EDITABLE',
+        'Stock cannot be updated while a product is pending moderation review or archived.'
+      );
+    }
+
+    const variantRes = await client.query<{
+      id: string;
+      title: string;
+      price_etb: string;
+      stock_quantity: number;
+      is_default: boolean;
+      is_available: boolean;
+    }>(
+      `UPDATE public.product_variants
+       SET stock_quantity = $1
+       WHERE product_id = $2 AND is_default = TRUE
+       RETURNING id, title, price_etb, stock_quantity, is_default, is_available`,
+      [input.stock_quantity, productId]
+    );
+
+    const updatedVariant = variantRes.rows[0];
+    if (!updatedVariant) {
+      throw new AppError(
+        409,
+        'DEFAULT_VARIANT_MISSING',
+        'Default product variant could not be found for this product.'
+      );
+    }
+
+    const images = await listImagesForProduct(client, productId);
+    return {
+      ...existing,
+      default_variant: {
+        id: updatedVariant.id,
+        title: updatedVariant.title,
+        price_etb: Number(updatedVariant.price_etb),
+        stock_quantity: updatedVariant.stock_quantity,
+        is_default: updatedVariant.is_default,
+        is_available: updatedVariant.is_available,
+      },
+      images,
     };
   });
 }
@@ -517,6 +730,29 @@ export async function submitArtisanProduct(
 
     await ensureActiveCategory(client, existing.category_id);
 
+    const imageCountRes = await client.query<{ image_count: number }>(
+      `SELECT COUNT(*)::int AS image_count
+       FROM public.product_images
+       WHERE product_id = $1`,
+      [productId]
+    );
+    if ((imageCountRes.rows[0]?.image_count ?? 0) < 1) {
+      throw new AppError(
+        400,
+        'PRODUCT_IMAGE_REQUIRED',
+        'At least one product image must be uploaded before submitting for review.'
+      );
+    }
+
+    const defaultVariantForSubmit = await getDefaultVariant(client, productId);
+    if (!defaultVariantForSubmit || defaultVariantForSubmit.stock_quantity < 1) {
+      throw new AppError(
+        400,
+        'PRODUCT_STOCK_REQUIRED',
+        'Add at least 1 unit of stock before submitting this product for review.'
+      );
+    }
+
     const result = await client.query<any>(
       `UPDATE public.products
        SET status = 'pending', rejection_reason = NULL
@@ -531,6 +767,7 @@ export async function submitArtisanProduct(
       [row.category_id]
     );
     const defaultVariant = await getDefaultVariant(client, row.id);
+    const images = await listImagesForProduct(client, row.id);
 
     return {
       id: row.id,
@@ -556,6 +793,7 @@ export async function submitArtisanProduct(
         slug: categoryRes.rows[0]?.slug ?? '',
       },
       default_variant: defaultVariant,
+      images,
     };
   });
 }
@@ -590,6 +828,7 @@ export async function archiveArtisanProduct(
       [row.category_id]
     );
     const defaultVariant = await getDefaultVariant(client, row.id);
+    const images = await listImagesForProduct(client, row.id);
 
     return {
       id: row.id,
@@ -615,6 +854,296 @@ export async function archiveArtisanProduct(
         slug: categoryRes.rows[0]?.slug ?? '',
       },
       default_variant: defaultVariant,
+      images,
     };
   });
+}
+
+export async function addArtisanProductImage(
+  userId: string,
+  productId: string,
+  file: { buffer: Buffer; mimetype: string; originalname: string; size: number },
+  metadata: UploadProductImageMetadataInput
+): Promise<{ image: ArtisanProductImage; images: ArtisanProductImage[] }> {
+  if (!file || !file.buffer || file.size === 0) {
+    throw new AppError(400, 'FILE_REQUIRED', 'An image file is required.');
+  }
+
+  if (file.size > MAX_PRODUCT_IMAGE_SIZE_BYTES) {
+    throw new AppError(400, 'FILE_TOO_LARGE', 'Product image exceeds the 5 MB size limit.');
+  }
+
+  if (!ALLOWED_PRODUCT_IMAGE_MIME_TYPES.has(file.mimetype)) {
+    throw new AppError(
+      400,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Only JPEG, PNG, and WebP images are supported.'
+    );
+  }
+
+  const detectedMime = detectFileMimeType(file.buffer);
+  if (!detectedMime || !ALLOWED_PRODUCT_IMAGE_MIME_TYPES.has(detectedMime)) {
+    throw new AppError(
+      400,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported or unrecognized image content.'
+    );
+  }
+
+  if (detectedMime !== file.mimetype) {
+    throw new AppError(
+      400,
+      'MIME_TYPE_MISMATCH',
+      'Declared MIME type does not match image content.'
+    );
+  }
+
+  const safeName = sanitizeUploadFileName(file.originalname);
+  const objectPath = `${userId}/${productId}/${crypto.randomUUID()}-${safeName}`;
+  if (objectPath.includes('..') || objectPath.includes('\\')) {
+    throw new AppError(400, 'INVALID_STORAGE_PATH', 'Unsafe storage path.');
+  }
+
+  return withAuthenticatedUser(userId, async (client) => {
+    const artisanProfileId = await getApprovedArtisanProfileId(client, userId);
+    const product = await getProductForOwner(client, productId, artisanProfileId, true);
+
+    if (product.status !== 'draft' && product.status !== 'rejected') {
+      throw new AppError(
+        409,
+        'PRODUCT_NOT_EDITABLE',
+        'Images can only be uploaded for draft or rejected products.'
+      );
+    }
+
+    const statsRes = await client.query<{
+      image_count: number;
+      max_display_order: number;
+      has_primary: boolean;
+    }>(
+      `SELECT COUNT(*)::int AS image_count,
+              COALESCE(MAX(display_order), -1)::int AS max_display_order,
+              COALESCE(BOOL_OR(is_primary), FALSE) AS has_primary
+       FROM public.product_images
+       WHERE product_id = $1`,
+      [productId]
+    );
+    const stats = statsRes.rows[0];
+    if ((stats?.image_count ?? 0) >= MAX_PRODUCT_IMAGES_PER_PRODUCT) {
+      throw new AppError(
+        409,
+        'MAX_PRODUCT_IMAGES_REACHED',
+        `A product can have at most ${MAX_PRODUCT_IMAGES_PER_PRODUCT} images.`
+      );
+    }
+
+    const hasPrimary = Boolean(stats?.has_primary);
+    const shouldBePrimary = !hasPrimary || metadata.is_primary === true;
+    const displayOrder = (stats?.max_display_order ?? -1) + 1;
+    const altText = (metadata.alt_text?.trim() || product.name).slice(0, 200);
+
+    try {
+      await uploadObjectToStorage(PRODUCT_IMAGES_BUCKET, objectPath, file.buffer, detectedMime);
+    } catch (err) {
+      console.error('Product image storage upload failed:', err instanceof Error ? err.message : err);
+      throw new AppError(
+        502,
+        'STORAGE_UPLOAD_FAILED',
+        'Failed to upload product image to storage.'
+      );
+    }
+
+    try {
+      if (shouldBePrimary && hasPrimary) {
+        await client.query(
+          `UPDATE public.product_images
+           SET is_primary = FALSE
+           WHERE product_id = $1 AND is_primary = TRUE`,
+          [productId]
+        );
+      }
+
+      const insertRes = await client.query<any>(
+        `INSERT INTO public.product_images (
+           product_id,
+           storage_bucket,
+           storage_path,
+           alt_text,
+           mime_type,
+           file_size_bytes,
+           display_order,
+           is_primary
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING ${PRODUCT_IMAGE_COLUMNS}`,
+        [
+          productId,
+          PRODUCT_IMAGES_BUCKET,
+          objectPath,
+          altText,
+          detectedMime,
+          file.size,
+          displayOrder,
+          shouldBePrimary,
+        ]
+      );
+
+      const image = mapProductImageRow(insertRes.rows[0]);
+      const images = await listImagesForProduct(client, productId);
+      return { image, images };
+    } catch (err) {
+      await deleteObjectFromStorage(
+        PRODUCT_IMAGES_BUCKET,
+        objectPath,
+        'Product image upload rollback cleanup'
+      );
+      if (err instanceof AppError) throw err;
+      const dbErr = err as { code?: string; constraint?: string; message?: string };
+      console.error('Database insert failed for product image:', {
+        code: dbErr?.code ?? null,
+        constraint: dbErr?.constraint ?? null,
+        message: dbErr?.message ?? null,
+      });
+      throw new AppError(500, 'DATABASE_ERROR', 'Failed to save product image metadata.');
+    }
+  });
+}
+
+export async function setPrimaryArtisanProductImage(
+  userId: string,
+  productId: string,
+  imageId: string
+): Promise<{ image: ArtisanProductImage; images: ArtisanProductImage[] }> {
+  return withAuthenticatedUser(userId, async (client) => {
+    const artisanProfileId = await getApprovedArtisanProfileId(client, userId);
+    const product = await getProductForOwner(client, productId, artisanProfileId, true);
+
+    if (product.status !== 'draft' && product.status !== 'rejected') {
+      throw new AppError(
+        409,
+        'PRODUCT_NOT_EDITABLE',
+        'Primary image can only be changed on draft or rejected products.'
+      );
+    }
+
+    const targetRes = await client.query<{ id: string }>(
+      `SELECT id
+       FROM public.product_images
+       WHERE id = $1 AND product_id = $2
+       FOR UPDATE`,
+      [imageId, productId]
+    );
+    if (!targetRes.rows[0]) {
+      throw new AppError(404, 'PRODUCT_IMAGE_NOT_FOUND', 'Product image not found.');
+    }
+
+    await client.query(
+      `UPDATE public.product_images
+       SET is_primary = FALSE
+       WHERE product_id = $1 AND is_primary = TRUE`,
+      [productId]
+    );
+
+    const updatedRes = await client.query<any>(
+      `UPDATE public.product_images
+       SET is_primary = TRUE
+       WHERE id = $1 AND product_id = $2
+       RETURNING ${PRODUCT_IMAGE_COLUMNS}`,
+      [imageId, productId]
+    );
+
+    const image = mapProductImageRow(updatedRes.rows[0]);
+    const images = await listImagesForProduct(client, productId);
+    return { image, images };
+  });
+}
+
+export async function deleteArtisanProductImage(
+  userId: string,
+  productId: string,
+  imageId: string
+): Promise<{
+  deleted_image_id: string;
+  promoted_primary_image_id: string | null;
+  images: ArtisanProductImage[];
+}> {
+  const txResult = await withAuthenticatedUser(userId, async (client) => {
+    const artisanProfileId = await getApprovedArtisanProfileId(client, userId);
+    const product = await getProductForOwner(client, productId, artisanProfileId, true);
+
+    if (product.status !== 'draft' && product.status !== 'rejected') {
+      throw new AppError(
+        409,
+        'PRODUCT_NOT_EDITABLE',
+        'Images can only be deleted from draft or rejected products.'
+      );
+    }
+
+    const targetRes = await client.query<{
+      id: string;
+      storage_bucket: string;
+      storage_path: string;
+      is_primary: boolean;
+    }>(
+      `SELECT id, storage_bucket, storage_path, is_primary
+       FROM public.product_images
+       WHERE id = $1 AND product_id = $2
+       FOR UPDATE`,
+      [imageId, productId]
+    );
+    const target = targetRes.rows[0];
+    if (!target) {
+      throw new AppError(404, 'PRODUCT_IMAGE_NOT_FOUND', 'Product image not found.');
+    }
+
+    await client.query(
+      `DELETE FROM public.product_images
+       WHERE id = $1 AND product_id = $2`,
+      [imageId, productId]
+    );
+
+    let promotedPrimaryImageId: string | null = null;
+    if (target.is_primary) {
+      const nextRes = await client.query<{ id: string }>(
+        `SELECT id
+         FROM public.product_images
+         WHERE product_id = $1
+         ORDER BY display_order ASC, created_at ASC, id ASC
+         LIMIT 1
+         FOR UPDATE`,
+        [productId]
+      );
+      const nextRow = nextRes.rows[0];
+      if (nextRow) {
+        await client.query(
+          `UPDATE public.product_images
+           SET is_primary = TRUE
+           WHERE id = $1`,
+          [nextRow.id]
+        );
+        promotedPrimaryImageId = nextRow.id;
+      }
+    }
+
+    const images = await listImagesForProduct(client, productId);
+    return {
+      deletedImageId: target.id,
+      storageBucket: target.storage_bucket,
+      storagePath: target.storage_path,
+      promotedPrimaryImageId,
+      images,
+    };
+  });
+
+  await deleteObjectFromStorage(
+    txResult.storageBucket,
+    txResult.storagePath,
+    `Product image deletion storage cleanup (product=${productId}, image=${imageId})`
+  );
+
+  return {
+    deleted_image_id: txResult.deletedImageId,
+    promoted_primary_image_id: txResult.promotedPrimaryImageId,
+    images: txResult.images,
+  };
 }

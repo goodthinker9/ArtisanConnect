@@ -3,6 +3,12 @@ import crypto from 'crypto';
 import { withAuthenticatedUser } from '../../config/db';
 import { env } from '../../config/env';
 import { AppError } from '../../utils/errors';
+import {
+  deleteObjectFromStorage,
+  detectFileMimeType,
+  sanitizeUploadFileName,
+  uploadObjectToStorage,
+} from '../../utils/storageUploads';
 import { UploadDocumentMetadataInput } from './artisanDocuments.schemas';
 
 export interface ArtisanDocumentRecord {
@@ -47,106 +53,16 @@ const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const STORAGE_BUCKET = 'artisan-verification-documents';
 const SIGNED_URL_EXPIRY_SECONDS = 60;
 
-function detectMimeType(buffer: Buffer): string | null {
-  if (buffer.length < 4) return null;
-
-  // JPEG: FF D8 FF
-  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47 &&
-    buffer[4] === 0x0d &&
-    buffer[5] === 0x0a &&
-    buffer[6] === 0x1a &&
-    buffer[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-  // PDF: %PDF
-  if (
-    buffer[0] === 0x25 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x44 &&
-    buffer[3] === 0x46
-  ) {
-    return 'application/pdf';
-  }
-  // WebP: RIFF....WEBP
-  if (
-    buffer.length >= 12 &&
-    buffer[0] === 0x52 &&
-    buffer[1] === 0x49 &&
-    buffer[2] === 0x46 &&
-    buffer[3] === 0x46 &&
-    buffer[8] === 0x57 &&
-    buffer[9] === 0x45 &&
-    buffer[10] === 0x42 &&
-    buffer[11] === 0x50
-  ) {
-    return 'image/webp';
-  }
-
-  return null;
-}
-
-function sanitizeFileName(name: string): string {
-  const base = name.split(/[\\/]/).pop() ?? 'file';
-  const cleaned = base.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const trimmed = cleaned.replace(/^\.+/, '').slice(0, 120);
-  if (!trimmed || trimmed === '.' || trimmed === '..') {
-    return 'file';
-  }
-  return trimmed;
-}
-
 async function uploadToStorage(
   objectPath: string,
   body: Buffer,
   mimeType: string
 ): Promise<void> {
-  const url = `${env.SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`,
-      'Content-Type': mimeType,
-      'x-upsert': 'false',
-    },
-    body: body as unknown as BodyInit,
-  });
-
-  if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`Storage upload failed (${response.status}): ${text}`);
-  }
+  await uploadObjectToStorage(STORAGE_BUCKET, objectPath, body, mimeType);
 }
 
 async function deleteFromStorage(objectPath: string): Promise<void> {
-  const url = `${env.SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${objectPath}`;
-  try {
-    const response = await fetch(url, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}`,
-      },
-    });
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      console.error(
-        `Storage cleanup failed for object path "${objectPath}" (status ${response.status}): ${text}`
-      );
-    }
-  } catch (err) {
-    console.error(
-      `Storage cleanup error for object path "${objectPath}":`,
-      err instanceof Error ? err.message : err
-    );
-  }
+  await deleteObjectFromStorage(STORAGE_BUCKET, objectPath, 'Document storage cleanup');
 }
 
 async function createSignedUrl(objectPath: string): Promise<{ signedUrl: string; expiresIn: number }> {
@@ -261,7 +177,7 @@ export async function createArtisanDocument(
     throw new AppError(400, 'UNSUPPORTED_MEDIA_TYPE', 'Unsupported file type.');
   }
 
-  const detectedMime = detectMimeType(file.buffer);
+  const detectedMime = detectFileMimeType(file.buffer);
   if (!detectedMime || !ALLOWED_MIME_TYPES.has(detectedMime)) {
     throw new AppError(400, 'UNSUPPORTED_MEDIA_TYPE', 'Unsupported or unrecognized file content.');
   }
@@ -270,7 +186,7 @@ export async function createArtisanDocument(
     throw new AppError(400, 'MIME_TYPE_MISMATCH', 'Declared MIME type does not match file content.');
   }
 
-  const safeName = sanitizeFileName(file.originalname);
+  const safeName = sanitizeUploadFileName(file.originalname);
   const objectPath = `${userId}/${crypto.randomUUID()}-${safeName}`;
 
   // Reject traversal in the generated path (defensive).

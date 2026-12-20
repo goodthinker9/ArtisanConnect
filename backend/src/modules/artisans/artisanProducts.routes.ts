@@ -5,18 +5,26 @@ import { validateBody, validateParams, validateQuery } from '../../middleware/va
 import { AppError } from '../../utils/errors';
 import {
   archiveArtisanProductHandler,
+  deleteArtisanProductImageHandler,
   getArtisanProductById,
   getArtisanProducts,
   patchArtisanProduct,
+  patchArtisanProductStock,
+  patchPrimaryArtisanProductImage,
   postArtisanProduct,
+  postArtisanProductImage,
   submitArtisanProductHandler,
+  uploadProductImageMiddleware,
 } from './artisanProducts.controller';
 import {
   PROTECTED_PRODUCT_FIELDS,
   createProductSchema,
   listArtisanProductsQuerySchema,
   productIdParamSchema,
+  productImageIdParamSchema,
   updateProductSchema,
+  updateProductStockSchema,
+  uploadProductImageMetadataSchema,
 } from './artisanProducts.schemas';
 
 function rejectProtectedProductFields(
@@ -66,6 +74,14 @@ artisanProductsRouter.patch(
   patchArtisanProduct
 );
 
+artisanProductsRouter.patch(
+  '/:id/stock',
+  validateParams(productIdParamSchema),
+  rejectProtectedProductFields,
+  validateBody(updateProductStockSchema),
+  patchArtisanProductStock
+);
+
 artisanProductsRouter.post(
   '/:id/submit',
   validateParams(productIdParamSchema),
@@ -77,3 +93,37 @@ artisanProductsRouter.patch(
   validateParams(productIdParamSchema),
   archiveArtisanProductHandler
 );
+
+artisanProductsRouter.post(
+  '/:id/images',
+  validateParams(productIdParamSchema),
+  uploadProductImageMiddleware,
+  validateBody(uploadProductImageMetadataSchema),
+  postArtisanProductImage
+);
+
+artisanProductsRouter.patch(
+  '/:id/images/:imageId/primary',
+  validateParams(productImageIdParamSchema),
+  patchPrimaryArtisanProductImage
+);
+
+artisanProductsRouter.delete(
+  '/:id/images/:imageId',
+  validateParams(productImageIdParamSchema),
+  deleteArtisanProductImageHandler
+);
+
+artisanProductsRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      error: {
+        code: err.code,
+        message: err.message,
+        ...(err.details !== undefined ? { details: err.details } : {}),
+      },
+    });
+    return;
+  }
+  next(err);
+});

@@ -177,85 +177,103 @@ async function loadArtisanProfileForUpdate(
   );
 }
 
-async function getDefaultVariant(
+async function getVariantsByProductIds(
   client: PoolClient,
-  productId: string
-): Promise<ProductModerationVariant | null> {
-  const result = await client.query<any>(
-    `SELECT id, title, price_etb, stock_quantity, is_default, is_available
-     FROM public.product_variants
-     WHERE product_id = $1 AND is_default = TRUE
-     LIMIT 1`,
-    [productId]
-  );
-  const row = result.rows[0];
-  if (!row) return null;
-  return {
-    id: row.id,
-    title: row.title,
-    price_etb: Number(row.price_etb),
-    stock_quantity: row.stock_quantity,
-    is_default: row.is_default,
-    is_available: row.is_available,
-  };
-}
+  productIds: string[]
+): Promise<{
+  variantsByProduct: Map<string, ProductModerationVariant[]>;
+  defaultVariantByProduct: Map<string, ProductModerationVariant>;
+}> {
+  const variantsByProduct = new Map<string, ProductModerationVariant[]>();
+  const defaultVariantByProduct = new Map<string, ProductModerationVariant>();
+  if (productIds.length === 0) {
+    return { variantsByProduct, defaultVariantByProduct };
+  }
 
-async function getVariants(
-  client: PoolClient,
-  productId: string
-): Promise<ProductModerationVariant[]> {
   const result = await client.query<any>(
-    `SELECT id, title, price_etb, stock_quantity, is_default, is_available
+    `SELECT id, product_id, title, price_etb, stock_quantity, is_default, is_available
      FROM public.product_variants
-     WHERE product_id = $1
+     WHERE product_id = ANY($1::uuid[])
      ORDER BY is_default DESC, created_at ASC, id ASC`,
-    [productId]
+    [productIds]
   );
-  return result.rows.map((row: any) => ({
-    id: row.id,
-    title: row.title,
-    price_etb: Number(row.price_etb),
-    stock_quantity: row.stock_quantity,
-    is_default: row.is_default,
-    is_available: row.is_available,
-  }));
+
+  for (const row of result.rows) {
+    const variant: ProductModerationVariant = {
+      id: row.id,
+      title: row.title,
+      price_etb: Number(row.price_etb),
+      stock_quantity: row.stock_quantity,
+      is_default: row.is_default,
+      is_available: row.is_available,
+    };
+    const list = variantsByProduct.get(row.product_id) ?? [];
+    list.push(variant);
+    variantsByProduct.set(row.product_id, list);
+
+    if (variant.is_default && !defaultVariantByProduct.has(row.product_id)) {
+      defaultVariantByProduct.set(row.product_id, variant);
+    }
+  }
+
+  return { variantsByProduct, defaultVariantByProduct };
 }
 
-async function getImages(
+async function getImagesByProductIds(
   client: PoolClient,
-  productId: string
-): Promise<ProductModerationImage[]> {
+  productIds: string[]
+): Promise<Map<string, ProductModerationImage[]>> {
+  const imagesByProduct = new Map<string, ProductModerationImage[]>();
+  if (productIds.length === 0) {
+    return imagesByProduct;
+  }
+
   const result = await client.query<any>(
-    `SELECT id, storage_bucket, storage_path, alt_text, mime_type, file_size_bytes, display_order, is_primary, created_at
+    `SELECT id, product_id, storage_bucket, storage_path, alt_text, mime_type, file_size_bytes, display_order, is_primary, created_at
      FROM public.product_images
-     WHERE product_id = $1
+     WHERE product_id = ANY($1::uuid[])
      ORDER BY display_order ASC, created_at ASC, id ASC`,
-    [productId]
+    [productIds]
   );
-  return result.rows.map((row: any) => ({
-    id: row.id,
-    image_url: `${env.SUPABASE_URL}/storage/v1/object/public/${row.storage_bucket}/${row.storage_path}`,
-    alt_text: row.alt_text,
-    mime_type: row.mime_type,
-    file_size_bytes: row.file_size_bytes === null ? null : Number(row.file_size_bytes),
-    display_order: row.display_order,
-    is_primary: row.is_primary,
-    created_at: row.created_at,
-  }));
+
+  for (const row of result.rows) {
+    const image: ProductModerationImage = {
+      id: row.id,
+      image_url: `${env.SUPABASE_URL}/storage/v1/object/public/${row.storage_bucket}/${row.storage_path}`,
+      alt_text: row.alt_text,
+      mime_type: row.mime_type,
+      file_size_bytes: row.file_size_bytes === null ? null : Number(row.file_size_bytes),
+      display_order: row.display_order,
+      is_primary: row.is_primary,
+      created_at: row.created_at,
+    };
+    const list = imagesByProduct.get(row.product_id) ?? [];
+    list.push(image);
+    imagesByProduct.set(row.product_id, list);
+  }
+
+  return imagesByProduct;
 }
 
-async function getOptions(
+async function getOptionsByProductIds(
   client: PoolClient,
-  productId: string
-): Promise<ProductModerationOption[]> {
+  productIds: string[]
+): Promise<Map<string, ProductModerationOption[]>> {
+  const optionsByProduct = new Map<string, ProductModerationOption[]>();
+  if (productIds.length === 0) {
+    return optionsByProduct;
+  }
+
   const optionsRes = await client.query<any>(
     `SELECT id, product_id, name, is_required, display_order, created_at
      FROM public.product_options
-     WHERE product_id = $1
+     WHERE product_id = ANY($1::uuid[])
      ORDER BY display_order ASC, created_at ASC, id ASC`,
-    [productId]
+    [productIds]
   );
-  if (optionsRes.rows.length === 0) return [];
+  if (optionsRes.rows.length === 0) {
+    return optionsByProduct;
+  }
 
   const optionIds = optionsRes.rows.map((row: any) => row.id);
   const valuesRes = await client.query<any>(
@@ -280,38 +298,58 @@ async function getOptions(
     valuesByOption.set(row.option_id, list);
   }
 
-  return optionsRes.rows.map((row: any) => ({
-    id: row.id,
-    product_id: row.product_id,
-    name: row.name,
-    is_required: row.is_required,
-    display_order: row.display_order,
-    created_at: row.created_at,
-    values: valuesByOption.get(row.id) ?? [],
-  }));
+  for (const row of optionsRes.rows) {
+    const option: ProductModerationOption = {
+      id: row.id,
+      product_id: row.product_id,
+      name: row.name,
+      is_required: row.is_required,
+      display_order: row.display_order,
+      created_at: row.created_at,
+      values: valuesByOption.get(row.id) ?? [],
+    };
+    const list = optionsByProduct.get(row.product_id) ?? [];
+    list.push(option);
+    optionsByProduct.set(row.product_id, list);
+  }
+
+  return optionsByProduct;
 }
 
-async function getModerationHistory(
+async function getModerationHistoryByProductIds(
   client: PoolClient,
-  productId: string
-): Promise<ProductModerationHistory[]> {
+  productIds: string[]
+): Promise<Map<string, ProductModerationHistory[]>> {
+  const historyByProduct = new Map<string, ProductModerationHistory[]>();
+  if (productIds.length === 0) {
+    return historyByProduct;
+  }
+
   const result = await client.query<any>(
     `SELECT id, product_id, reviewer_id, previous_status, decision, review_notes, rejection_reason, created_at
      FROM public.product_moderation_reviews
-     WHERE product_id = $1
+     WHERE product_id = ANY($1::uuid[])
      ORDER BY created_at DESC, id DESC`,
-    [productId]
+    [productIds]
   );
-  return result.rows.map((row: any) => ({
-    id: row.id,
-    product_id: row.product_id,
-    reviewer_id: row.reviewer_id,
-    previous_status: row.previous_status,
-    decision: row.decision,
-    review_notes: row.review_notes,
-    rejection_reason: row.rejection_reason,
-    created_at: row.created_at,
-  }));
+
+  for (const row of result.rows) {
+    const entry: ProductModerationHistory = {
+      id: row.id,
+      product_id: row.product_id,
+      reviewer_id: row.reviewer_id,
+      previous_status: row.previous_status,
+      decision: row.decision,
+      review_notes: row.review_notes,
+      rejection_reason: row.rejection_reason,
+      created_at: row.created_at,
+    };
+    const list = historyByProduct.get(row.product_id) ?? [];
+    list.push(entry);
+    historyByProduct.set(row.product_id, list);
+  }
+
+  return historyByProduct;
 }
 
 async function getAdminProductByIdInternal(
@@ -339,13 +377,14 @@ async function getAdminProductByIdInternal(
     throw new AppError(404, 'PRODUCT_NOT_FOUND', 'Product not found.');
   }
 
-  const [defaultVariant, variants, images, options, history] = await Promise.all([
-    getDefaultVariant(client, productId),
-    getVariants(client, productId),
-    getImages(client, productId),
-    getOptions(client, productId),
-    getModerationHistory(client, productId),
-  ]);
+  // Execute child queries sequentially because pg PoolClient executes one query per connection.
+  const { variantsByProduct, defaultVariantByProduct } = await getVariantsByProductIds(
+    client,
+    [productId]
+  );
+  const imagesByProduct = await getImagesByProductIds(client, [productId]);
+  const optionsByProduct = await getOptionsByProductIds(client, [productId]);
+  const historyByProduct = await getModerationHistoryByProductIds(client, [productId]);
 
   return {
     id: row.id,
@@ -384,11 +423,11 @@ async function getAdminProductByIdInternal(
         account_status: row.owner_account_status,
       },
     },
-    default_variant: defaultVariant,
-    images,
-    options,
-    variants,
-    moderation_history: history,
+    default_variant: defaultVariantByProduct.get(productId) ?? null,
+    images: imagesByProduct.get(productId) ?? [],
+    options: optionsByProduct.get(productId) ?? [],
+    variants: variantsByProduct.get(productId) ?? [],
+    moderation_history: historyByProduct.get(productId) ?? [],
   };
 }
 
@@ -460,69 +499,60 @@ export async function listAdminProducts(
         listParams
       );
 
-      const products: AdminProductRecord[] = [];
-      for (const row of rowsRes.rows) {
-        const defaultVariant = await getDefaultVariant(client, row.id);
-        products.push({
-          id: row.id,
-          artisan_profile_id: row.artisan_profile_id,
-          category_id: row.category_id,
-          name: row.name,
-          slug: row.slug,
-          description: row.description,
-          base_price_etb: Number(row.base_price_etb),
-          materials: row.materials ?? [],
-          craftsmanship: row.craftsmanship,
-          origin_region: row.origin_region,
-          specifications: row.specifications ?? [],
-          is_handmade: row.is_handmade,
-          status: row.status,
-          rejection_reason: row.rejection_reason,
-          published_at: row.published_at,
-          created_at: row.created_at,
-          updated_at: row.updated_at,
-          category: {
-            id: row.category_id,
-            name: row.category_name,
-            slug: row.category_slug,
-          },
-          artisan: {
-            id: row.artisan_id,
-            user_id: row.artisan_user_id,
-            business_name: row.artisan_business_name,
-            slug: row.artisan_slug,
-            verification_status: row.artisan_verification_status,
-            owner: {
-              id: row.owner_id,
-              full_name: row.owner_full_name,
-              email: row.owner_email,
-              role: row.owner_role,
-              account_status: row.owner_account_status,
-            },
-          },
-          default_variant: defaultVariant,
-          images: [],
-          options: [],
-          variants: [],
-          moderation_history: [],
-        });
-      }
+      const productIds = rowsRes.rows.map((row: any) => row.id as string);
 
-      // Load child data in parallel for the returned page.
-      await Promise.all(
-        products.map(async (product) => {
-          const [images, variants, options, history] = await Promise.all([
-            getImages(client, product.id),
-            getVariants(client, product.id),
-            getOptions(client, product.id),
-            getModerationHistory(client, product.id),
-          ]);
-          product.images = images;
-          product.variants = variants;
-          product.options = options;
-          product.moderation_history = history;
-        })
+      // Batch-load all child records sequentially on the single PoolClient.
+      const { variantsByProduct, defaultVariantByProduct } = await getVariantsByProductIds(
+        client,
+        productIds
       );
+      const imagesByProduct = await getImagesByProductIds(client, productIds);
+      const optionsByProduct = await getOptionsByProductIds(client, productIds);
+      const historyByProduct = await getModerationHistoryByProductIds(client, productIds);
+
+      const products: AdminProductRecord[] = rowsRes.rows.map((row: any) => ({
+        id: row.id,
+        artisan_profile_id: row.artisan_profile_id,
+        category_id: row.category_id,
+        name: row.name,
+        slug: row.slug,
+        description: row.description,
+        base_price_etb: Number(row.base_price_etb),
+        materials: row.materials ?? [],
+        craftsmanship: row.craftsmanship,
+        origin_region: row.origin_region,
+        specifications: row.specifications ?? [],
+        is_handmade: row.is_handmade,
+        status: row.status,
+        rejection_reason: row.rejection_reason,
+        published_at: row.published_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        category: {
+          id: row.category_id,
+          name: row.category_name,
+          slug: row.category_slug,
+        },
+        artisan: {
+          id: row.artisan_id,
+          user_id: row.artisan_user_id,
+          business_name: row.artisan_business_name,
+          slug: row.artisan_slug,
+          verification_status: row.artisan_verification_status,
+          owner: {
+            id: row.owner_id,
+            full_name: row.owner_full_name,
+            email: row.owner_email,
+            role: row.owner_role,
+            account_status: row.owner_account_status,
+          },
+        },
+        default_variant: defaultVariantByProduct.get(row.id) ?? null,
+        images: imagesByProduct.get(row.id) ?? [],
+        options: optionsByProduct.get(row.id) ?? [],
+        variants: variantsByProduct.get(row.id) ?? [],
+        moderation_history: historyByProduct.get(row.id) ?? [],
+      }));
 
       return {
         products,
