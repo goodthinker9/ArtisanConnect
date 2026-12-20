@@ -13,8 +13,9 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
 import { UserRole } from '@/types/auth';
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -106,6 +107,7 @@ export default function ProfileScreen() {
 
   const displayName = getDisplayName(user.full_name, user.email);
   const roleLabel = ROLE_LABELS[user.role] ?? user.role;
+  const canManageShop = isEligibleArtisanShopUser(user, artisanProfile);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -182,6 +184,15 @@ export default function ProfileScreen() {
             />
           ) : null}
 
+          {canManageShop ? (
+            <AuthButton
+              label="Manage Shop & Products"
+              onPress={() => router.push('/artisan/products' as Href)}
+              icon="storefront-outline"
+              accessibilityLabel="Manage shop and products"
+            />
+          ) : null}
+
           {artisanProfile ? (
             <AuthButton
               label="Manage Artisan Profile"
@@ -201,6 +212,14 @@ export default function ProfileScreen() {
               accessibilityLabel="View verification status"
             />
           ) : null}
+
+          <AuthButton
+            label="Saved Delivery Addresses"
+            variant="secondary"
+            onPress={() => router.push('/addresses')}
+            icon="location-outline"
+            accessibilityLabel="Manage saved delivery addresses"
+          />
 
           <AuthButton
             label="Sign Out"

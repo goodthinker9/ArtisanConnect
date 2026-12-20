@@ -1,24 +1,159 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CatalogProductCardItem } from '@/components/home/ProductCard';
 import { ProductGrid } from '@/components/home/ProductGrid';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/FavoritesContext';
-import { ALL_SAMPLE_PRODUCTS, ProductItem } from '@/data/homeData';
+import {
+  ApiError,
+  formatCatalogError,
+  getPublicProduct,
+  isValidUuid,
+} from '@/services/productsApi';
+import { PublicProductDetail } from '@/types/product';
+
+function toCardFromDetail(product: PublicProductDetail): CatalogProductCardItem {
+  const sortedImages = [...product.images].sort(
+    (a, b) => a.display_order - b.display_order
+  );
+  const primary =
+    sortedImages.find((img) => img.is_primary) ?? sortedImages[0] ?? null;
+  const variant = product.default_variant ?? product.variants[0] ?? null;
+  const inStock = product.variants.some(
+    (v) => v.is_available && v.stock_quantity > 0
+  );
+
+  return {
+    id: product.id,
+    name: product.name,
+    artisanName: product.artisan.business_name,
+    priceEtb: variant ? variant.price_etb : product.base_price_etb,
+    image: primary?.image_url ?? null,
+    imageAlt: primary?.alt_text ?? product.name,
+    inStock,
+  };
+}
 
 export default function WishlistScreen() {
   const { favoriteIds, isFavorite, toggleFavorite } = useFavorites();
 
-  const savedProducts = useMemo(
-    () => ALL_SAMPLE_PRODUCTS.filter((item) => favoriteIds.includes(item.id)),
+  const [products, setProducts] = useState<PublicProductDetail[]>([]);
+  const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const loadFavorites = useCallback(
+    async (options?: { isRefresh?: boolean }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const seq = ++requestSeqRef.current;
+
+      if (favoriteIds.length === 0) {
+        if (mountedRef.current) {
+          setProducts([]);
+          setUnavailableIds([]);
+          setError(null);
+          setLoading(false);
+          setRefreshing(false);
+        }
+        return;
+      }
+
+      if (options?.isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+
+      const validIds = favoriteIds.filter((id) => isValidUuid(id));
+      const invalidIds = favoriteIds.filter((id) => !isValidUuid(id));
+
+      try {
+        const results = await Promise.allSettled(
+          validIds.map((id) => getPublicProduct(id, controller.signal))
+        );
+
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          seq !== requestSeqRef.current
+        ) {
+          return;
+        }
+
+        const loaded: PublicProductDetail[] = [];
+        const missing: string[] = [...invalidIds];
+        let firstFailure: string | null = null;
+
+        results.forEach((res, idx) => {
+          if (res.status === 'fulfilled') {
+            loaded.push(res.value);
+          } else {
+            const reason = res.reason;
+            if (reason instanceof ApiError && reason.status === 404) {
+              missing.push(validIds[idx]);
+            } else if (!firstFailure) {
+              firstFailure = formatCatalogError(reason);
+            }
+          }
+        });
+
+        setProducts(loaded);
+        setUnavailableIds(missing);
+        setError(firstFailure);
+      } finally {
+        if (mountedRef.current && seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
     [favoriteIds]
   );
 
-  const handlePressProduct = (product: ProductItem) => {
+  useFocusEffect(
+    useCallback(() => {
+      void loadFavorites();
+      return () => {
+        abortRef.current?.abort();
+      };
+    }, [loadFavorites])
+  );
+
+  const cardItems = useMemo<CatalogProductCardItem[]>(
+    () => products.map(toCardFromDetail),
+    [products]
+  );
+
+  const handlePressProduct = (product: CatalogProductCardItem) => {
     router.push({
       pathname: '/product/[id]',
       params: { id: product.id },
@@ -30,28 +165,30 @@ export default function WishlistScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Wishlist</Text>
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>Local Preview</Text>
+          <Text style={styles.badgeText}>
+            {favoriteIds.length} {favoriteIds.length === 1 ? 'Saved' : 'Saved'}
+          </Text>
         </View>
       </View>
       <TibebAccentStrip />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadFavorites({ isRefresh: true })}
+            tintColor={Palette.terracotta}
+          />
+        }>
         <View style={styles.innerColumn}>
-          {savedProducts.length > 0 ? (
-            <ProductGrid
-              title="Saved Crafts"
-              subtitle="Stored locally on this device during preview"
-              products={savedProducts}
-              isFavorite={isFavorite}
-              onToggleFavorite={toggleFavorite}
-              onPressProduct={handlePressProduct}
-            />
-          ) : (
+          {favoriteIds.length === 0 ? (
             <View style={styles.emptyCard}>
               <Ionicons name="heart-outline" size={32} color={Palette.terracotta} />
               <Text style={styles.emptyTitle}>No saved crafts yet</Text>
               <Text style={styles.emptyBody}>
-                Tap the heart icon on any sample product on the Home screen to preview it here.
+                Tap the heart icon on any craft on Home or Explore to save it to your
+                wishlist.
               </Text>
               <Pressable
                 onPress={() => router.navigate('/')}
@@ -61,6 +198,66 @@ export default function WishlistScreen() {
                 <Text style={styles.ctaText}>Browse Home</Text>
               </Pressable>
             </View>
+          ) : loading && products.length === 0 && unavailableIds.length === 0 ? (
+            <View style={styles.emptyCard}>
+              <ActivityIndicator size="large" color={Palette.terracotta} />
+              <Text style={styles.emptyTitle}>Loading Saved Crafts...</Text>
+              <Text style={styles.emptyBody}>
+                Checking live product availability for your wishlist items.
+              </Text>
+            </View>
+          ) : (
+            <>
+              {error ? (
+                <View style={styles.noticeBanner}>
+                  <Text style={styles.noticeText}>{error}</Text>
+                  <Pressable onPress={() => void loadFavorites()}>
+                    <Text style={styles.noticeAction}>Retry</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {cardItems.length > 0 ? (
+                <ProductGrid
+                  title="Saved Crafts"
+                  subtitle="Live product details from the catalog"
+                  products={cardItems}
+                  isFavorite={isFavorite}
+                  onToggleFavorite={toggleFavorite}
+                  onPressProduct={handlePressProduct}
+                />
+              ) : null}
+
+              {unavailableIds.length > 0 ? (
+                <View style={styles.unavailableCard}>
+                  <Text style={styles.unavailableTitle}>
+                    Unavailable Saved Items ({unavailableIds.length})
+                  </Text>
+                  <Text style={styles.unavailableBody}>
+                    {unavailableIds.length === 1
+                      ? 'One saved craft is no longer published or available in the marketplace.'
+                      : `${unavailableIds.length} saved crafts are no longer published or available in the marketplace.`}
+                  </Text>
+                  <View style={styles.unavailableList}>
+                    {unavailableIds.map((id) => (
+                      <View key={id} style={styles.unavailableRow}>
+                        <Text style={styles.unavailableId} numberOfLines={1}>
+                          Product unavailable
+                        </Text>
+                        <Pressable
+                          onPress={() => toggleFavorite(id)}
+                          style={({ pressed }) => [
+                            styles.removeButton,
+                            pressed && styles.pressed,
+                          ]}>
+                          <Text style={styles.removeButtonText}>Remove</Text>
+                        </Pressable>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+            </>
           )}
         </View>
       </ScrollView>
@@ -86,7 +283,7 @@ const styles = StyleSheet.create({
     color: Palette.charcoal,
   },
   badge: {
-    backgroundColor: Palette.terracottaSoft,
+    backgroundColor: Palette.forestGreenSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radius.pill,
@@ -94,7 +291,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 11,
-    color: Palette.terracotta,
+    color: Palette.forestGreen,
   },
   scrollContent: {
     alignItems: 'center',
@@ -138,6 +335,82 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 13.5,
     color: Palette.surface,
+  },
+  noticeBanner: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    backgroundColor: Palette.terracottaSoft,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.terracotta,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  noticeText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12.5,
+    color: Palette.terracottaDark,
+  },
+  noticeAction: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 12.5,
+    color: Palette.terracotta,
+  },
+  unavailableCard: {
+    margin: Spacing.lg,
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  unavailableTitle: {
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 16,
+    color: Palette.charcoal,
+  },
+  unavailableBody: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: Palette.textSecondary,
+  },
+  unavailableList: {
+    gap: Spacing.xs,
+    marginTop: Spacing.xs,
+  },
+  unavailableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Palette.warmIvory,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  unavailableId: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 13,
+    color: Palette.textSecondary,
+  },
+  removeButton: {
+    backgroundColor: Palette.terracottaSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+  },
+  removeButtonText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 12,
+    color: Palette.terracotta,
   },
   pressed: {
     opacity: 0.85,
