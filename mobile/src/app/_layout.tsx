@@ -10,6 +10,7 @@ import {
 } from '@expo-google-fonts/playfair-display';
 import {
   DefaultTheme,
+  Href,
   router,
   Stack,
   ThemeProvider,
@@ -29,6 +30,7 @@ import { Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
+import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -49,23 +51,42 @@ const ArtisanConnectNavTheme = {
 };
 
 // Only safe internal routes can be used as a post-sign-in return target.
-const AUTH_RETURN_TARGETS: Record<string, '/checkout'> = {
-  '/checkout': '/checkout',
-};
+const ORDER_DETAIL_PATH_REGEX =
+  /^\/order\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function resolveSafeAuthReturnTarget(rawRedirect: string | undefined): Href | null {
+  if (!rawRedirect) return null;
+  if (rawRedirect === '/checkout') return '/checkout';
+  if (rawRedirect === '/orders') return '/orders';
+  if (rawRedirect === '/addresses') return '/addresses';
+  const orderMatch = ORDER_DETAIL_PATH_REGEX.exec(rawRedirect);
+  if (orderMatch) {
+    return { pathname: '/order/[id]', params: { id: orderMatch[1] } };
+  }
+  return null;
+}
 
 function RootNavigator() {
-  const { isBootstrapping, phase, hasCompletedOnboarding, isAuthenticated } = useAuth();
+  const {
+    isBootstrapping,
+    phase,
+    hasCompletedOnboarding,
+    isAuthenticated,
+    user,
+    artisanProfile,
+  } = useAuth();
   const pathname = usePathname();
   const params = useGlobalSearchParams<{ redirect?: string | string[] }>();
   const redirectParam = Array.isArray(params.redirect) ? params.redirect[0] : params.redirect;
-  const pendingReturnRef = useRef<'/checkout' | null>(null);
+  const pendingReturnRef = useRef<Href | null>(null);
 
   // Remember a safe return target while on the auth screens, and use it after
   // the user is verified. The target is cleared when the user leaves auth.
   useEffect(() => {
     if (!isAuthenticated) {
-      if (redirectParam && AUTH_RETURN_TARGETS[redirectParam]) {
-        pendingReturnRef.current = AUTH_RETURN_TARGETS[redirectParam];
+      const safeTarget = resolveSafeAuthReturnTarget(redirectParam);
+      if (safeTarget) {
+        pendingReturnRef.current = safeTarget;
       } else if (!pathname.startsWith('/login') && !pathname.startsWith('/sign-up')) {
         pendingReturnRef.current = null;
       }
@@ -92,6 +113,7 @@ function RootNavigator() {
   const isSuspended = phase === 'suspended';
   const mainRoutesAvailable = hasCompletedOnboarding && !isSuspended;
   const authRoutesAvailable = hasCompletedOnboarding && phase === 'unauthenticated';
+  const isShopEligible = isAuthenticated && isEligibleArtisanShopUser(user, artisanProfile);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -114,7 +136,27 @@ function RootNavigator() {
           redirectTo={{ name: '(auth)', params: { redirect: '/checkout' } }}>
           <Stack.Screen name="checkout" />
           <Stack.Screen name="payment" />
+        </Stack.Protected>
+
+        <Stack.Protected
+          guard={isAuthenticated}
+          redirectTo={{ name: '(auth)', params: { redirect: '/orders' } }}>
           <Stack.Screen name="order/[id]" />
+        </Stack.Protected>
+
+        <Stack.Protected
+          guard={isAuthenticated}
+          redirectTo={{ name: '(auth)', params: { redirect: '/addresses' } }}>
+          <Stack.Screen name="addresses" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={isAuthenticated} redirectTo="/login">
+          <Stack.Protected guard={isShopEligible} redirectTo="/profile">
+            <Stack.Screen name="artisan/products/index" />
+            <Stack.Screen name="artisan/products/new" />
+            <Stack.Screen name="artisan/products/[id]" />
+            <Stack.Screen name="artisan/products/[id]/edit" />
+          </Stack.Protected>
         </Stack.Protected>
       </Stack.Protected>
 
