@@ -1,0 +1,781 @@
+import assert from 'assert';
+import crypto from 'crypto';
+import http from 'http';
+import { AddressInfo } from 'net';
+
+import { createDirectClient } from '../../database/scripts/dbClient';
+import { createApp } from '../app';
+import { pool } from '../config/db';
+import {
+  apiRequest,
+  createAndSignInSupabaseUser,
+  deleteSupabaseUser,
+} from './testHelpers';
+
+const ALLOWED_PAYMENT_KEYS = [
+  'id',
+  'provider',
+  'tx_ref',
+  'provider_reference',
+  'amount_etb',
+  'currency',
+  'payment_status',
+  'is_server_verified',
+  'verified_at',
+  'failure_reason',
+  'created_at',
+  'updated_at',
+].sort();
+
+const ALLOWED_QUEUE_ORDER_KEYS = [
+  'id',
+  'order_reference',
+  'customer_id',
+  'customer_full_name',
+  'customer_email',
+  'order_status',
+  'subtotal_etb',
+  'delivery_fee_etb',
+  'total_etb',
+  'total_quantity',
+  'currency',
+  'delivery_status',
+  'placed_at',
+  'created_at',
+  'updated_at',
+].sort();
+
+const ALLOWED_DETAIL_ORDER_KEYS = [
+  'id',
+  'order_reference',
+  'customer_id',
+  'customer',
+  'order_status',
+  'subtotal_etb',
+  'delivery_fee_etb',
+  'total_etb',
+  'total_quantity',
+  'currency',
+  'cancellation_reason',
+  'cancelled_at',
+  'placed_at',
+  'created_at',
+  'updated_at',
+].sort();
+
+export async function runPhase3AdminOrdersTests(closePool = false): Promise<void> {
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const createdUserIds: string[] = [];
+  const createdOrderIds: string[] = [];
+  const createdCategoryIds: string[] = [];
+  const directClient = createDirectClient();
+  let server: http.Server | null = null;
+
+  const pass = (label: string) => console.log(`[PASS] ${label}`);
+  const pgQueryWarnings: string[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.message.includes('already executing a query')) {
+      pgQueryWarnings.push(warning.message);
+    }
+  };
+  process.on('warning', onWarning);
+
+  try {
+    const app = createApp();
+    server = await new Promise<http.Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const port = (server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    await directClient.connect();
+
+    // Seed an active category
+    const catRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.categories (name, slug, is_active, display_order)
+       VALUES ($1, $2, TRUE, 999)
+       RETURNING id`,
+      [`Orders Test Category ${suffix}`, `orders-test-cat-${suffix}`]
+    );
+    const categoryId = catRes.rows[0].id;
+    createdCategoryIds.push(categoryId);
+
+    // Create test actors
+    const adminUser = await createAndSignInSupabaseUser(
+      `phase3-orders-admin-${suffix}@example.com`,
+      `Orders Admin ${suffix}`
+    );
+    createdUserIds.push(adminUser.id);
+    await directClient.query(`UPDATE public.users SET role = 'admin' WHERE id = $1`, [
+      adminUser.id,
+    ]);
+
+    const customerOne = await createAndSignInSupabaseUser(
+      `phase3-orders-cust1-${suffix}@example.com`,
+      `Abebe Customer ${suffix}`
+    );
+    createdUserIds.push(customerOne.id);
+    await directClient.query(
+      `UPDATE public.users SET phone_number = '+251911000111' WHERE id = $1`,
+      [customerOne.id]
+    );
+
+    const customerTwo = await createAndSignInSupabaseUser(
+      `phase3-orders-cust2-${suffix}@example.com`,
+      `Makeda Buyer ${suffix}`
+    );
+    createdUserIds.push(customerTwo.id);
+
+    const artisanUser = await createAndSignInSupabaseUser(
+      `phase3-orders-artisan-${suffix}@example.com`,
+      `Artisan Seller ${suffix}`
+    );
+    createdUserIds.push(artisanUser.id);
+
+    const artisanProfileRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.artisan_profiles (
+         user_id, business_name, slug, craft_specialty, region, city, verification_status, verified_at
+       )
+       VALUES ($1, $2, $3, 'Handloom Weaving', 'Addis Ababa', 'Bole', 'approved', timezone('utc', now()))
+       RETURNING id`,
+      [artisanUser.id, `Tibeb Loom ${suffix}`, `tibeb-loom-${suffix}`]
+    );
+    const artisanProfileId = artisanProfileRes.rows[0].id;
+    await directClient.query(`UPDATE public.users SET role = 'artisan' WHERE id = $1`, [
+      artisanUser.id,
+    ]);
+
+    const productRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.products (
+         artisan_profile_id, category_id, name, slug, description, base_price_etb,
+         origin_region, status, published_at
+       )
+       VALUES ($1, $2, $3, $4, 'Handwoven shawl', 1250.00, 'Addis Ababa', 'published', timezone('utc', now()))
+       RETURNING id`,
+      [artisanProfileId, categoryId, `Live Product ${suffix}`, `live-product-${suffix}`]
+    );
+    const productId = productRes.rows[0].id;
+
+    const variantRes = await directClient.query<{ id: string }>(
+      `UPDATE public.product_variants
+       SET sku = $2, price_etb = 1250.00, stock_quantity = 25, is_available = TRUE
+       WHERE product_id = $1 AND is_default = TRUE
+       RETURNING id`,
+      [productId, `SKU-${suffix}`]
+    );
+    const variantId = variantRes.rows[0].id;
+
+    const addressRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.addresses (
+         user_id, label, recipient_name, phone_number, region, city, street_address, delivery_instructions, is_default
+       )
+       VALUES ($1, 'Home', 'Original Recipient', '+251911223344', 'Addis Ababa', 'Bole', 'Street 12 House 4', 'Call before arrival', TRUE)
+       RETURNING id`,
+      [customerOne.id]
+    );
+    const sourceAddressId = addressRes.rows[0].id;
+
+    // Seed 6 orders across all 6 order statuses
+    const orderSpecs: Array<{
+      ref: string;
+      status: string;
+      customerId: string;
+      minutesAgo: number;
+      cancellationReason?: string;
+    }> = [
+      { ref: `AC-${suffix}-01`, status: 'pending', customerId: customerOne.id, minutesAgo: 1 },
+      { ref: `AC-${suffix}-02`, status: 'confirmed', customerId: customerOne.id, minutesAgo: 2 },
+      { ref: `AC-${suffix}-03`, status: 'processing', customerId: customerOne.id, minutesAgo: 3 },
+      { ref: `AC-${suffix}-04`, status: 'shipped', customerId: customerTwo.id, minutesAgo: 4 },
+      { ref: `AC-${suffix}-05`, status: 'delivered', customerId: customerTwo.id, minutesAgo: 5 },
+      {
+        ref: `AC-${suffix}-06`,
+        status: 'cancelled',
+        customerId: customerTwo.id,
+        minutesAgo: 6,
+        cancellationReason: 'Customer changed delivery schedule',
+      },
+    ];
+
+    for (const spec of orderSpecs) {
+      const orderInsert = await directClient.query<{ id: string }>(
+        `INSERT INTO public.orders (
+           order_reference, customer_id, order_status,
+           subtotal_etb, delivery_fee_etb, total_etb, total_quantity, currency,
+           cancellation_reason, cancelled_at, placed_at
+         )
+         VALUES (
+           $1, $2, $3,
+           2500.00, 150.00, 2650.00, 2, 'ETB',
+           $4,
+           CASE WHEN $3 = 'cancelled' THEN timezone('utc', now()) ELSE NULL END,
+           timezone('utc', now()) - ($5 || ' minutes')::interval
+         )
+         RETURNING id`,
+        [
+          spec.ref,
+          spec.customerId,
+          spec.status,
+          spec.cancellationReason ?? null,
+          String(spec.minutesAgo),
+        ]
+      );
+      const oid = orderInsert.rows[0].id;
+      createdOrderIds.push(oid);
+
+      await directClient.query(
+        `INSERT INTO public.order_items (
+           order_id, product_id, product_variant_id, artisan_profile_id,
+           product_name_snapshot, artisan_name_snapshot, variant_title_snapshot,
+           selected_variations_snapshot, quantity, unit_price_etb, line_total_etb
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'Snapshot Variant', $7::jsonb, 2, 1250.00, 2500.00)`,
+        [
+          oid,
+          productId,
+          variantId,
+          artisanProfileId,
+          `Snapshot Shawl ${suffix}`,
+          `Snapshot Artisan ${suffix}`,
+          JSON.stringify({ Color: 'Ivory & Gold' }),
+        ]
+      );
+
+      await directClient.query(
+        `INSERT INTO public.order_addresses (
+           order_id, source_address_id, recipient_name, phone_number,
+           region, city, street_address, delivery_instructions
+         )
+         VALUES ($1, $2, 'Snapshot Recipient', '+251911223344', 'Addis Ababa', 'Bole', 'Snapshot Street 12', 'Call gate guard')`,
+        [oid, sourceAddressId]
+      );
+    }
+
+    const pendingOrderId = createdOrderIds[0]; // AC-${suffix}-01
+    const confirmedOrderId = createdOrderIds[1]; // AC-${suffix}-02 (intentionally no delivery row)
+    const processingOrderId = createdOrderIds[2]; // AC-${suffix}-03
+
+    // Mutate live product, variant price, and customer saved address AFTER order creation
+    // to prove order details always read immutable order snapshots.
+    await directClient.query(`UPDATE public.products SET name = $1 WHERE id = $2`, [
+      `Mutated Live Product ${suffix}`,
+      productId,
+    ]);
+    await directClient.query(`UPDATE public.product_variants SET price_etb = 9999.00 WHERE id = $1`, [
+      variantId,
+    ]);
+    await directClient.query(
+      `UPDATE public.addresses SET street_address = 'Mutated Live Address 999' WHERE id = $1`,
+      [sourceAddressId]
+    );
+
+    // Seed 2 payment attempts on pendingOrderId with secret sentinels inside raw_verification_payload
+    const secretSentinelA = `CHAPA_SECRET_KEY_${suffix}`;
+    const secretSentinelB = `Bearer_INTERNAL_GATEWAY_${suffix}`;
+    await directClient.query(
+      `INSERT INTO public.payments (
+         order_id, customer_id, provider, tx_ref, provider_reference,
+         amount_etb, currency, payment_status, is_server_verified, verified_at,
+         failure_reason, raw_verification_payload, created_at
+       )
+       VALUES
+         (
+           $1, $2, 'chapa', $3, NULL,
+           2650.00, 'ETB', 'failed', FALSE, NULL,
+           'Gateway timeout', $5::jsonb, timezone('utc', now()) - interval '2 minutes'
+         ),
+         (
+           $1, $2, 'chapa', $4, $6,
+           2650.00, 'ETB', 'succeeded', TRUE, timezone('utc', now()) - interval '1 minute',
+           NULL, $7::jsonb, timezone('utc', now()) - interval '1 minute'
+         )`,
+      [
+        pendingOrderId,
+        customerOne.id,
+        `tx-fail-${suffix}`,
+        `tx-ok-${suffix}`,
+        JSON.stringify({
+          gateway_secret: secretSentinelA,
+          authorization_header: secretSentinelB,
+        }),
+        `CHAPA-REF-${suffix}`,
+        JSON.stringify({
+          api_key: secretSentinelA,
+          webhook_token: secretSentinelB,
+        }),
+      ]
+    );
+
+    // Seed delivery + out-of-order tracking events on pendingOrderId
+    const deliveryInsert = await directClient.query<{ id: string }>(
+      `INSERT INTO public.deliveries (
+         order_id, delivery_partner, tracking_number, delivery_status,
+         estimated_fee_etb, dispatched_at, notes
+       )
+       VALUES (
+         $1, 'Addis Express', $2, 'in_transit',
+         150.00, timezone('utc', now()) - interval '30 minutes', 'Fragile woven package'
+       )
+       RETURNING id`,
+      [pendingOrderId, `TRK-${suffix}-01`]
+    );
+    const pendingDeliveryId = deliveryInsert.rows[0].id;
+
+    // Insert later event first, earlier event second to verify ORDER BY occurred_at ASC
+    await directClient.query(
+      `INSERT INTO public.delivery_tracking_events (
+         delivery_id, event_status, location, description, recorded_by, occurred_at
+       )
+       VALUES
+         ($1, 'in_transit', 'Bole Dispatch Hub', 'Departed central hub', $2, timezone('utc', now()) - interval '10 minutes'),
+         ($1, 'assigned', 'Addis Ababa Studio', 'Courier assigned to order', $2, timezone('utc', now()) - interval '25 minutes')`,
+      [pendingDeliveryId, adminUser.id]
+    );
+
+    // Seed delivery on processingOrderId without tracking events
+    await directClient.query(
+      `INSERT INTO public.deliveries (order_id, delivery_partner, tracking_number, delivery_status)
+       VALUES ($1, 'Regional Courier', $2, 'assigned')`,
+      [processingOrderId, `TRK-${suffix}-03`]
+    );
+
+    // Snapshot DB timestamps & counts before API reads for data-integrity assertions (tests 29-31)
+    const beforeSnapshot = await directClient.query<{
+      orders_count: string;
+      payments_count: string;
+      deliveries_count: string;
+      pending_order_updated: string;
+    }>(
+      `SELECT
+         (SELECT COUNT(*)::text FROM public.orders WHERE id = ANY($1::uuid[])) AS orders_count,
+         (SELECT COUNT(*)::text FROM public.payments WHERE order_id = $2) AS payments_count,
+         (SELECT COUNT(*)::text FROM public.deliveries WHERE order_id = ANY($1::uuid[])) AS deliveries_count,
+         (SELECT updated_at::text FROM public.orders WHERE id = $2) AS pending_order_updated`,
+      [createdOrderIds, pendingOrderId]
+    );
+
+    // =========================================================
+    // 1-6. Authorization Tests
+    // =========================================================
+    const unauthQueue = await apiRequest(baseUrl, 'GET', '/api/v1/admin/orders');
+    assert.strictEqual(unauthQueue.status, 401);
+    pass('1. Unauthenticated queue request rejected with 401');
+
+    const custQueue = await apiRequest(baseUrl, 'GET', '/api/v1/admin/orders', {
+      token: customerOne.accessToken,
+    });
+    assert.strictEqual(custQueue.status, 403);
+    pass('2. Customer cannot access order queue (403)');
+
+    const artisanQueue = await apiRequest(baseUrl, 'GET', '/api/v1/admin/orders', {
+      token: artisanUser.accessToken,
+    });
+    assert.strictEqual(artisanQueue.status, 403);
+    pass('3. Artisan cannot access order queue (403)');
+
+    const custDetail = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${pendingOrderId}`,
+      { token: customerOne.accessToken }
+    );
+    assert.strictEqual(custDetail.status, 403);
+    pass('4. Customer cannot access order details (403)');
+
+    const artisanDetail = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${pendingOrderId}`,
+      { token: artisanUser.accessToken }
+    );
+    assert.strictEqual(artisanDetail.status, 403);
+    pass('5. Artisan cannot access order details (403)');
+
+    const adminQueue = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(suffix)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(adminQueue.status, 200, JSON.stringify(adminQueue.json));
+    const adminDetail = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${pendingOrderId}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(adminDetail.status, 200, JSON.stringify(adminDetail.json));
+    pass('6. Active admin accesses both queue and detail endpoints (200)');
+
+    // =========================================================
+    // 7-16. Orders Queue Tests
+    // =========================================================
+    const queueOrders = adminQueue.json.data.orders as Array<Record<string, any>>;
+    assert.strictEqual(queueOrders.length, 6);
+    assert.deepStrictEqual(Object.keys(queueOrders[0]).sort(), ALLOWED_QUEUE_ORDER_KEYS);
+    assert.strictEqual(typeof queueOrders[0].subtotal_etb, 'number');
+    assert.strictEqual(typeof queueOrders[0].delivery_fee_etb, 'number');
+    assert.strictEqual(typeof queueOrders[0].total_etb, 'number');
+    const pendingSummary = queueOrders.find((o) => o.id === pendingOrderId)!;
+    const confirmedSummary = queueOrders.find((o) => o.id === confirmedOrderId)!;
+    assert.strictEqual(pendingSummary.delivery_status, 'in_transit');
+    assert.strictEqual(confirmedSummary.delivery_status, null);
+    assert.strictEqual(pendingSummary.phone_number, undefined);
+    pass('7. Queue returns valid, minimal order summaries with optional delivery_status');
+
+    const page1 = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(suffix)}&page=1&limit=2`,
+      { token: adminUser.accessToken }
+    );
+    const page2 = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(suffix)}&page=2&limit=2`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(page1.status, 200);
+    assert.strictEqual(page2.status, 200);
+    assert.strictEqual(page1.json.data.orders.length, 2);
+    assert.strictEqual(page2.json.data.orders.length, 2);
+    const p1Ids = new Set(page1.json.data.orders.map((o: any) => o.id));
+    for (const o of page2.json.data.orders) {
+      assert.ok(!p1Ids.has(o.id), 'Pagination pages must not overlap');
+    }
+    pass('8. Pagination slices results without duplicates across pages');
+
+    assert.deepStrictEqual(page1.json.data.pagination, {
+      page: 1,
+      limit: 2,
+      total: 6,
+      total_pages: 3,
+    });
+    pass('9. Pagination total and total_pages are accurate');
+
+    for (const spec of orderSpecs) {
+      const statusRes = await apiRequest(
+        baseUrl,
+        'GET',
+        `/api/v1/admin/orders?status=${spec.status}&search=${encodeURIComponent(suffix)}`,
+        { token: adminUser.accessToken }
+      );
+      assert.strictEqual(statusRes.status, 200);
+      assert.strictEqual(statusRes.json.data.orders.length, 1);
+      assert.strictEqual(statusRes.json.data.orders[0].order_status, spec.status);
+      assert.strictEqual(statusRes.json.data.orders[0].order_reference, spec.ref);
+    }
+    pass('10. Status filtering works for all 6 order statuses');
+
+    const byRef = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(`AC-${suffix}-04`)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(byRef.status, 200);
+    assert.strictEqual(byRef.json.data.orders.length, 1);
+    assert.strictEqual(byRef.json.data.orders[0].order_reference, `AC-${suffix}-04`);
+    pass('11. Search by order_reference works');
+
+    const byName = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(`Makeda Buyer ${suffix}`)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(byName.status, 200);
+    assert.strictEqual(byName.json.data.orders.length, 3);
+    assert.ok(
+      byName.json.data.orders.every((o: any) => o.customer_id === customerTwo.id)
+    );
+    pass('12. Search by customer full_name works');
+
+    const byEmail = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(`phase3-orders-cust1-${suffix}`)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(byEmail.status, 200);
+    assert.strictEqual(byEmail.json.data.orders.length, 3);
+    assert.ok(
+      byEmail.json.data.orders.every((o: any) => o.customer_id === customerOne.id)
+    );
+    pass('13. Search by customer email works');
+
+    const emptySearch = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent(`nonexistent-order-${suffix}`)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(emptySearch.status, 200);
+    assert.deepStrictEqual(emptySearch.json.data, {
+      orders: [],
+      pagination: {
+        page: 1,
+        limit: 20,
+        total: 0,
+        total_pages: 0,
+      },
+    });
+    pass('14. Empty search results return empty list and zeroed pagination');
+
+    for (const invalidPath of [
+      '/api/v1/admin/orders?page=0',
+      '/api/v1/admin/orders?page=-1',
+      '/api/v1/admin/orders?page=abc',
+      '/api/v1/admin/orders?page=1.5',
+      '/api/v1/admin/orders?limit=0',
+      '/api/v1/admin/orders?limit=101',
+      '/api/v1/admin/orders?limit=xyz',
+      '/api/v1/admin/orders?status=unknown_status',
+      '/api/v1/admin/orders?status=',
+    ]) {
+      const badRes = await apiRequest(baseUrl, 'GET', invalidPath, {
+        token: adminUser.accessToken,
+      });
+      assert.strictEqual(badRes.status, 400, `Expected 400 for ${invalidPath}, got ${badRes.status}`);
+    }
+    pass('15. Invalid page, limit, and status query params are rejected with 400');
+
+    const sqliSearch = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent("' OR 1=1 -- %_ ; DROP TABLE orders; --")}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(sqliSearch.status, 200);
+    assert.strictEqual(sqliSearch.json.data.orders.length, 0);
+
+    // Confirm literal % wildcard escaping does not match everything
+    const wildcardSearch = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?search=${encodeURIComponent('%')}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(wildcardSearch.status, 200);
+    assert.strictEqual(
+      wildcardSearch.json.data.orders.filter((o: any) => createdOrderIds.includes(o.id)).length,
+      0
+    );
+    pass('16. SQL injection payloads and literal LIKE wildcards are safely handled');
+
+    // =========================================================
+    // 17-28. Order Details & Payment Privacy Tests
+    // =========================================================
+    const detailData = adminDetail.json.data;
+    assert.deepStrictEqual(
+      Object.keys(detailData).sort(),
+      ['address', 'delivery', 'items', 'order', 'payments', 'tracking_events'].sort()
+    );
+    assert.deepStrictEqual(Object.keys(detailData.order).sort(), ALLOWED_DETAIL_ORDER_KEYS);
+    assert.strictEqual(detailData.order.id, pendingOrderId);
+    assert.strictEqual(detailData.order.order_reference, `AC-${suffix}-01`);
+    assert.strictEqual(detailData.order.total_etb, 2650);
+    assert.deepStrictEqual(detailData.order.customer, {
+      id: customerOne.id,
+      full_name: `Abebe Customer ${suffix}`,
+      email: `phase3-orders-cust1-${suffix}@example.com`,
+      phone_number: '+251911000111',
+    });
+    pass('17. Order detail returns accurate order and scoped customer info');
+
+    assert.strictEqual(detailData.items.length, 1);
+    assert.strictEqual(detailData.items[0].product_name_snapshot, `Snapshot Shawl ${suffix}`);
+    assert.strictEqual(detailData.items[0].artisan_name_snapshot, `Snapshot Artisan ${suffix}`);
+    assert.strictEqual(detailData.items[0].variant_title_snapshot, 'Snapshot Variant');
+    assert.deepStrictEqual(detailData.items[0].selected_variations_snapshot, {
+      Color: 'Ivory & Gold',
+    });
+    assert.strictEqual(detailData.items[0].unit_price_etb, 1250);
+    assert.strictEqual(detailData.items[0].line_total_etb, 2500);
+    pass('18. Order item snapshots remain immutable despite live product/price edits');
+
+    assert.deepStrictEqual(detailData.address, {
+      recipient_name: 'Snapshot Recipient',
+      phone_number: '+251911223344',
+      region: 'Addis Ababa',
+      city: 'Bole',
+      street_address: 'Snapshot Street 12',
+      delivery_instructions: 'Call gate guard',
+    });
+    pass('19. Delivery address reads from immutable order_addresses snapshot');
+
+    assert.strictEqual(detailData.payments.length, 2);
+    const paymentStatuses = detailData.payments.map((p: any) => p.payment_status).sort();
+    assert.deepStrictEqual(paymentStatuses, ['failed', 'succeeded']);
+    pass('20. Multiple payment attempts are returned for the order');
+
+    assert.ok(detailData.delivery);
+    assert.strictEqual(detailData.delivery.delivery_partner, 'Addis Express');
+    assert.strictEqual(detailData.delivery.tracking_number, `TRK-${suffix}-01`);
+    assert.strictEqual(detailData.delivery.delivery_status, 'in_transit');
+    assert.strictEqual(detailData.delivery.estimated_fee_etb, 150);
+    pass('21. Delivery information is returned when present');
+
+    assert.strictEqual(detailData.tracking_events.length, 2);
+    assert.strictEqual(detailData.tracking_events[0].event_status, 'assigned');
+    assert.strictEqual(detailData.tracking_events[1].event_status, 'in_transit');
+    pass('22. Delivery tracking events are ordered by occurred_at ASC');
+
+    const noDeliveryRes = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${confirmedOrderId}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(noDeliveryRes.status, 200);
+    assert.strictEqual(noDeliveryRes.json.data.delivery, null);
+    assert.deepStrictEqual(noDeliveryRes.json.data.tracking_events, []);
+    pass('23. Missing optional delivery data returns null and empty tracking_events');
+
+    const invalidUuidRes = await apiRequest(
+      baseUrl,
+      'GET',
+      '/api/v1/admin/orders/not-a-uuid',
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(invalidUuidRes.status, 400);
+    pass('24. Invalid order UUID is rejected with 400');
+
+    const missingOrderRes = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${crypto.randomUUID()}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(missingOrderRes.status, 404);
+    assert.strictEqual(missingOrderRes.json.error.code, 'ORDER_NOT_FOUND');
+    pass('25. Nonexistent order UUID returns 404 ORDER_NOT_FOUND');
+
+    const serializedQueue = JSON.stringify(adminQueue.json);
+    const serializedDetail = JSON.stringify(adminDetail.json);
+    assert.ok(!serializedQueue.includes('raw_verification_payload'));
+    assert.ok(!serializedDetail.includes('raw_verification_payload'));
+    assert.ok(!serializedDetail.includes(secretSentinelA));
+    assert.ok(!serializedDetail.includes(secretSentinelB));
+    pass('26-27. Responses never contain raw_verification_payload or gateway secrets');
+
+    for (const payment of detailData.payments as Array<Record<string, unknown>>) {
+      assert.deepStrictEqual(Object.keys(payment).sort(), ALLOWED_PAYMENT_KEYS);
+    }
+    pass('28. Payment fields strictly match the explicit allowlist');
+
+    // =========================================================
+    // 29-31. Data Integrity (Read-only verification)
+    // =========================================================
+    const afterSnapshot = await directClient.query<{
+      orders_count: string;
+      payments_count: string;
+      deliveries_count: string;
+      pending_order_updated: string;
+    }>(
+      `SELECT
+         (SELECT COUNT(*)::text FROM public.orders WHERE id = ANY($1::uuid[])) AS orders_count,
+         (SELECT COUNT(*)::text FROM public.payments WHERE order_id = $2) AS payments_count,
+         (SELECT COUNT(*)::text FROM public.deliveries WHERE order_id = ANY($1::uuid[])) AS deliveries_count,
+         (SELECT updated_at::text FROM public.orders WHERE id = $2) AS pending_order_updated`,
+      [createdOrderIds, pendingOrderId]
+    );
+    assert.deepStrictEqual(afterSnapshot.rows[0], beforeSnapshot.rows[0]);
+    pass('29-31. Read endpoints do not mutate order, payment, or delivery records');
+
+    assert.strictEqual(
+      pgQueryWarnings.length,
+      0,
+      `Expected no pg concurrent query warnings, saw: ${pgQueryWarnings.join('; ')}`
+    );
+    pass('No pg concurrent client.query() warnings emitted');
+
+    console.log('\nAll Phase 3 Admin Orders API tests passed cleanly!');
+  } finally {
+    process.off('warning', onWarning);
+    if (createdOrderIds.length > 0) {
+      await directClient
+        .query(
+          `DELETE FROM public.delivery_tracking_events
+           WHERE delivery_id IN (SELECT id FROM public.deliveries WHERE order_id = ANY($1::uuid[]))`,
+          [createdOrderIds]
+        )
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.deliveries WHERE order_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.payments WHERE order_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.order_addresses WHERE order_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.order_items WHERE order_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.orders WHERE id = ANY($1::uuid[])`, [createdOrderIds])
+        .catch(() => {});
+    }
+
+    for (const userId of createdUserIds) {
+      await directClient
+        .query(`DELETE FROM public.addresses WHERE user_id = $1`, [userId])
+        .catch(() => {});
+      await directClient
+        .query(
+          `DELETE FROM public.product_variants
+           WHERE product_id IN (
+             SELECT id FROM public.products
+             WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = $1)
+           )`,
+          [userId]
+        )
+        .catch(() => {});
+      await directClient
+        .query(
+          `DELETE FROM public.products
+           WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = $1)`,
+          [userId]
+        )
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.artisan_profiles WHERE user_id = $1`, [userId])
+        .catch(() => {});
+      await directClient
+        .query(`DELETE FROM public.users WHERE id = $1`, [userId])
+        .catch(() => {});
+      await deleteSupabaseUser(userId);
+    }
+
+    if (createdCategoryIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.categories WHERE id = ANY($1::uuid[])`, [
+          createdCategoryIds,
+        ])
+        .catch(() => {});
+    }
+
+    await directClient.end().catch(() => {});
+    if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+    if (closePool) await pool.end().catch(() => {});
+  }
+}
+
+if (require.main === module) {
+  runPhase3AdminOrdersTests(true).catch((err) => {
+    console.error(
+      'Phase 3 Admin Orders API test suite failed:',
+      err instanceof Error ? err.message : err
+    );
+    process.exit(1);
+  });
+}
