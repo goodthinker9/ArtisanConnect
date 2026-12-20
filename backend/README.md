@@ -157,6 +157,18 @@ Base path: `/api/v1/products` (public, executes through `anon` RLS via `withAnon
 
 Only `published` products owned by `approved`, `active` artisans/admins in `is_active = TRUE` categories are visible. Private/internal fields (`storage_path`, `storage_bucket`, `rejection_reason`, moderation history, verification status, user contact info, and `sku`) are never exposed.
 
+### Phase 3 — Customer Orders API
+
+Base path: `/api/v1/orders` (all endpoints require an active `customer` account)
+
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `POST` | `/` | Creates an order atomically from the customer's active cart using either `address_id` or inline `delivery_address` (with optional `idempotency_key`), returning full order details (`201 Created`) |
+| `GET` | `/` | Lists the authenticated customer's order history (filters: `status`, `search`, `page`, `limit`) |
+| `GET` | `/:id` | Retrieves one owned order with item, address, payment, delivery, and tracking snapshots (`404` if missing or not owned) |
+
+Order totals, prices, item images, and delivery snapshots are computed server-side inside `create_customer_order_from_cart()` with RLS enforcement and row-level variant locking. Sensitive internal fields (`payments.raw_verification_payload`, `orders.idempotency_request_hash`, unverified `provider_reference`, internal `deliveries.notes`, and `recorded_by`) are never exposed.
+
 ---
 
 ---
