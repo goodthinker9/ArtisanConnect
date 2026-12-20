@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,51 +13,193 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProductArtisanCard } from '@/components/product/ProductArtisanCard';
+import {
+  ProductArtisanCard,
+  ProductArtisanCardData,
+} from '@/components/product/ProductArtisanCard';
 import { ProductDetailsHeader } from '@/components/product/ProductDetailsHeader';
 import { ProductDetailsSpecs } from '@/components/product/ProductDetailsSpecs';
-import { ProductImageGallery } from '@/components/product/ProductImageGallery';
+import {
+  CatalogGalleryImage,
+  ProductImageGallery,
+} from '@/components/product/ProductImageGallery';
 import { ProductQuantitySelector } from '@/components/product/ProductQuantitySelector';
 import { ProductVariationSelector } from '@/components/product/ProductVariationSelector';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
-import { SelectedVariations, useCart } from '@/context/CartContext';
-import { useFavorites } from '@/context/FavoritesContext';
+import { useAuth } from '@/context/AuthContext';
 import {
-  ArtisanItem,
-  formatEtbPrice,
-  getArtisanById,
-  getCategoryLabel,
-  getProductById,
-} from '@/data/homeData';
+  CartProductVariationGroup,
+  SelectedVariations,
+  useCart,
+} from '@/context/CartContext';
+import { useFavorites } from '@/context/FavoritesContext';
+import { formatEtbPrice } from '@/data/homeData';
+import {
+  ApiError,
+  formatCatalogError,
+  getPublicProduct,
+  isValidUuid,
+} from '@/services/productsApi';
+import { MAX_CART_ITEM_QUANTITY } from '@/types/cart';
+import { PublicProductDetail, PublicProductDetailVariant } from '@/types/product';
 
 interface FeedbackState {
   tone: 'success' | 'info' | 'error';
   message: string;
 }
 
+function resolveInitialOptionSelections(
+  product: PublicProductDetail
+): SelectedVariations {
+  const initial: SelectedVariations = {};
+  const defaultVariant = product.default_variant ?? product.variants[0] ?? null;
+  if (!defaultVariant || product.options.length === 0) {
+    return initial;
+  }
+
+  const defaultValueSet = new Set(defaultVariant.option_value_ids);
+  for (const option of product.options) {
+    const matched = option.values.find((val) => defaultValueSet.has(val.id));
+    if (matched) {
+      initial[option.id] = matched.id;
+    }
+  }
+  return initial;
+}
+
+function findMatchingVariant(
+  product: PublicProductDetail,
+  selectedOptionIds: SelectedVariations
+): PublicProductDetailVariant | null {
+  if (product.variants.length === 0) {
+    return null;
+  }
+
+  if (product.options.length === 0) {
+    return product.default_variant ?? product.variants[0] ?? null;
+  }
+
+  const selectedIds = product.options
+    .map((opt) => selectedOptionIds[opt.id])
+    .filter((id): id is string => Boolean(id));
+
+  const missingRequired = product.options.some(
+    (opt) => opt.is_required && !selectedOptionIds[opt.id]
+  );
+  if (missingRequired) {
+    return null;
+  }
+
+  const selectedSet = new Set(selectedIds);
+  const match = product.variants.find((variant) => {
+    if (variant.option_value_ids.length !== selectedSet.size) {
+      return false;
+    }
+    return variant.option_value_ids.every((id) => selectedSet.has(id));
+  });
+
+  return match ?? null;
+}
+
 export default function ProductDetailsScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
-  const productId = Array.isArray(id) ? id[0] : id ?? '';
+  const productId = (Array.isArray(id) ? id[0] : id ?? '').trim();
 
-  // Remount the screen when the product changes so local selection, quantity,
-  // and feedback state start fresh without an effect-driven state reset.
   return <ProductDetailsContent key={productId} productId={productId} />;
 }
 
 function ProductDetailsContent({ productId }: { productId: string }) {
-  const product = useMemo(() => getProductById(productId), [productId]);
-  const artisan = useMemo(
-    () => (product ? getArtisanById(product.artisanId) : undefined),
-    [product]
-  );
-
   const insets = useSafeAreaInsets();
+  const { isAuthenticated, user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
-  const { totalQuantity, addToCart } = useCart();
+  const { totalQuantity, addToCart, getVariantQuantityInCart } = useCart();
+
+  const [product, setProduct] = useState<PublicProductDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [selectedVariations, setSelectedVariations] = useState<SelectedVariations>({});
   const [quantity, setQuantity] = useState(1);
+  const [addingToCart, setAddingToCart] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState | null>(null);
+
+  const mountedRef = useRef(true);
+  const addingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const loadProduct = useCallback(
+    async (options?: { isRefresh?: boolean }) => {
+      if (!isValidUuid(productId)) {
+        if (mountedRef.current) {
+          setProduct(null);
+          setNotFound(true);
+          setError('Invalid product identifier.');
+          setLoading(false);
+          setRefreshing(false);
+        }
+        return;
+      }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const seq = ++requestSeqRef.current;
+
+      if (options?.isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError(null);
+      setNotFound(false);
+
+      try {
+        const fetched = await getPublicProduct(productId, controller.signal);
+        if (!mountedRef.current || seq !== requestSeqRef.current) {
+          return;
+        }
+        setProduct(fetched);
+        setSelectedVariations(resolveInitialOptionSelections(fetched));
+        setQuantity(1);
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          !mountedRef.current ||
+          seq !== requestSeqRef.current
+        ) {
+          return;
+        }
+        setProduct(null);
+        if (err instanceof ApiError && err.status === 404) {
+          setNotFound(true);
+          setError('This product is no longer published or does not exist.');
+        } else {
+          setError(formatCatalogError(err));
+        }
+      } finally {
+        if (mountedRef.current && seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [productId]
+  );
+
+  useEffect(() => {
+    void loadProduct();
+  }, [loadProduct]);
 
   const handleGoBack = () => {
     if (router.canGoBack()) {
@@ -69,7 +213,67 @@ function ProductDetailsContent({ productId }: { productId: string }) {
     router.push('/cart');
   };
 
-  if (!product) {
+  const sortedImages = useMemo<CatalogGalleryImage[]>(() => {
+    if (!product) return [];
+    return [...product.images]
+      .sort((a, b) => a.display_order - b.display_order)
+      .map((img) => ({
+        id: img.id,
+        source: img.image_url,
+        alt: img.alt_text || product.name,
+      }));
+  }, [product]);
+
+  const sortedOptions = useMemo(() => {
+    if (!product) return [];
+    return [...product.options]
+      .sort((a, b) => a.display_order - b.display_order)
+      .map((opt) => ({
+        ...opt,
+        values: [...opt.values].sort((a, b) => a.display_order - b.display_order),
+      }));
+  }, [product]);
+
+  const variationGroups = useMemo<CartProductVariationGroup[]>(() => {
+    if (!product) return [];
+    return sortedOptions.map((opt) => ({
+      id: opt.id,
+      name: opt.name,
+      required: opt.is_required,
+      options: opt.values.map((val) => {
+        const hasAvailableVariant = product.variants.some(
+          (variant) =>
+            variant.is_available &&
+            variant.stock_quantity > 0 &&
+            variant.option_value_ids.includes(val.id)
+        );
+        return {
+          id: val.id,
+          label: val.value,
+          available: hasAvailableVariant,
+        };
+      }),
+    }));
+  }, [product, sortedOptions]);
+
+  const selectedVariant = useMemo(() => {
+    if (!product) return null;
+    return findMatchingVariant(product, selectedVariations);
+  }, [product, selectedVariations]);
+
+  useEffect(() => {
+    if (!selectedVariant) {
+      setQuantity(1);
+      return;
+    }
+    setQuantity((prev) => {
+      const cap = Math.min(selectedVariant.stock_quantity, MAX_CART_ITEM_QUANTITY);
+      if (cap <= 0) return 1;
+      return Math.min(Math.max(1, prev), cap);
+    });
+  }, [selectedVariant]);
+
+  if (loading && !product) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <ProductDetailsHeader
@@ -82,43 +286,124 @@ function ProductDetailsContent({ productId }: { productId: string }) {
 
         <View style={styles.notFoundWrapper}>
           <View style={styles.notFoundCard}>
-            <Ionicons name="search-outline" size={34} color={Palette.terracotta} />
-            <Text style={styles.notFoundTitle}>Craft Not Found</Text>
+            <ActivityIndicator size="large" color={Palette.terracotta} />
+            <Text style={styles.notFoundTitle}>Loading Craft Details</Text>
             <Text style={styles.notFoundText}>
-              We could not find a sample craft matching this product identifier.
+              Fetching product details, images, and available variants...
             </Text>
-            <Pressable
-              onPress={() => router.replace('/')}
-              style={({ pressed }) => [styles.returnButton, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Return to Home screen">
-              <Text style={styles.returnButtonText}>Return to Home</Text>
-            </Pressable>
           </View>
         </View>
       </SafeAreaView>
     );
   }
 
-  const isOutOfStock = product.stockQuantity <= 0;
-  const variationGroups = product.variationGroups ?? [];
-  const missingRequiredGroups = variationGroups.filter(
-    (group) => group.required && !selectedVariations[group.id]
-  );
-  const canAddToCart = !isOutOfStock && missingRequiredGroups.length === 0;
-  const favorite = isFavorite(product.id);
-  const categoryLabel = getCategoryLabel(product.categoryId);
+  if (notFound || (error && !product) || !product) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <ProductDetailsHeader
+          onPressBack={handleGoBack}
+          isFavorite={false}
+          onToggleFavorite={() => {}}
+          cartCount={totalQuantity}
+          onPressCart={handlePressCart}
+        />
 
-  const handleSelectVariation = (groupId: string, optionLabel: string) => {
+        <View style={styles.notFoundWrapper}>
+          <View style={styles.notFoundCard}>
+            <Ionicons
+              name={notFound ? 'search-outline' : 'cloud-offline-outline'}
+              size={34}
+              color={Palette.terracotta}
+            />
+            <Text style={styles.notFoundTitle}>
+              {notFound ? 'Craft Not Found' : 'Could Not Load Product'}
+            </Text>
+            <Text style={styles.notFoundText}>
+              {error ?? 'We could not find a published craft matching this identifier.'}
+            </Text>
+            <View style={styles.errorActions}>
+              {!notFound && isValidUuid(productId) ? (
+                <Pressable
+                  onPress={() => void loadProduct()}
+                  style={({ pressed }) => [styles.returnButton, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading product">
+                  <Text style={styles.returnButtonText}>Retry</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => router.replace('/')}
+                style={({ pressed }) => [
+                  notFound ? styles.returnButton : styles.secondaryButton,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Return to Home screen">
+                <Text
+                  style={
+                    notFound ? styles.returnButtonText : styles.secondaryButtonText
+                  }>
+                  Return to Home
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const missingRequiredGroups = sortedOptions.filter(
+    (opt) => opt.is_required && !selectedVariations[opt.id]
+  );
+  const effectiveStock = selectedVariant ? selectedVariant.stock_quantity : 0;
+  const maxAddQuantity = Math.min(effectiveStock, MAX_CART_ITEM_QUANTITY);
+  const isVariantAvailable = Boolean(
+    selectedVariant && selectedVariant.is_available && selectedVariant.stock_quantity > 0
+  );
+  const isOutOfStock = selectedVariant !== null && effectiveStock <= 0;
+  const isVariantDisabled =
+    selectedVariant !== null && !selectedVariant.is_available;
+  const isArtisanAcceptingOrders = product.artisan.is_accepting_orders;
+  const isGuest = !isAuthenticated || !user;
+  const isCustomer = isAuthenticated && user?.role === 'customer';
+  const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
+  const variantReadyForPurchase =
+    missingRequiredGroups.length === 0 &&
+    selectedVariant !== null &&
+    isVariantAvailable &&
+    isArtisanAcceptingOrders;
+  const canPressPrimaryAction =
+    !addingToCart && variantReadyForPurchase && (isCustomer || isGuest);
+  const inCartQuantity = selectedVariant
+    ? getVariantQuantityInCart(selectedVariant.id)
+    : 0;
+
+  const displayedPrice = selectedVariant
+    ? selectedVariant.price_etb
+    : product.base_price_etb;
+  const favorite = isFavorite(product.id);
+
+  const artisanCardData: ProductArtisanCardData = {
+    id: product.artisan.id,
+    businessName: product.artisan.business_name,
+    craftSpecialty: product.artisan.craft_specialty,
+    location: `${product.artisan.city}, ${product.artisan.region}`,
+    bio: product.artisan.bio,
+    portrait: product.artisan.profile_image_url,
+    isAcceptingOrders: product.artisan.is_accepting_orders,
+  };
+
+  const handleSelectVariation = (optionId: string, optionValueId: string) => {
     setSelectedVariations((prev) => ({
       ...prev,
-      [groupId]: optionLabel,
+      [optionId]: optionValueId,
     }));
     setFeedback(null);
   };
 
   const handleIncrement = () => {
-    setQuantity((prev) => Math.min(product.stockQuantity, prev + 1));
+    setQuantity((prev) => Math.min(Math.max(1, maxAddQuantity), prev + 1));
     setFeedback(null);
   };
 
@@ -127,30 +412,91 @@ function ProductDetailsContent({ productId }: { productId: string }) {
     setFeedback(null);
   };
 
-  const handlePressArtisanProfile = (selectedArtisan: ArtisanItem) => {
+  const handlePressArtisanInfo = (selectedArtisan: ProductArtisanCardData) => {
     setFeedback({
       tone: 'info',
-      message: `${selectedArtisan.name} — Artisan Profile screen is planned for an upcoming phase.`,
+      message: selectedArtisan.bio
+        ? `${selectedArtisan.businessName}: ${selectedArtisan.bio}`
+        : `${selectedArtisan.businessName} — ${selectedArtisan.craftSpecialty} (${selectedArtisan.location}).`,
     });
   };
 
-  const handleAddToCart = () => {
-    const result = addToCart({
-      product,
-      selectedVariations,
-      quantity,
-    });
-    setFeedback({
-      tone: result.ok ? 'success' : 'error',
-      message: result.message,
-    });
+  const handleAddToCart = async () => {
+    if (addingRef.current || addingToCart) return;
+
+    if (isGuest) {
+      router.push('/login');
+      return;
+    }
+
+    if (isNonCustomerRole) {
+      setFeedback({
+        tone: 'info',
+        message: 'Shopping cart actions require a customer account.',
+      });
+      return;
+    }
+
+    if (!isArtisanAcceptingOrders) {
+      setFeedback({
+        tone: 'error',
+        message: 'This artisan is not currently accepting orders.',
+      });
+      return;
+    }
+
+    if (!selectedVariant) {
+      setFeedback({
+        tone: 'error',
+        message: 'Please select an available variant combination.',
+      });
+      return;
+    }
+
+    addingRef.current = true;
+    setAddingToCart(true);
+    setFeedback(null);
+
+    try {
+      const result = await addToCart({
+        product_variant_id: selectedVariant.id,
+        quantity,
+      });
+
+      if (!mountedRef.current) return;
+      setFeedback({
+        tone: result.ok ? 'success' : 'error',
+        message: result.message,
+      });
+    } finally {
+      addingRef.current = false;
+      if (mountedRef.current) {
+        setAddingToCart(false);
+      }
+    }
   };
 
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 10);
 
+  let ctaLabel = 'Add to Cart';
+  if (missingRequiredGroups.length > 0) {
+    ctaLabel = 'Select Required Options';
+  } else if (!selectedVariant || isVariantDisabled) {
+    ctaLabel = 'Variant Unavailable';
+  } else if (isOutOfStock) {
+    ctaLabel = 'Out of Stock';
+  } else if (!isArtisanAcceptingOrders) {
+    ctaLabel = 'Workshop Paused';
+  } else if (isGuest) {
+    ctaLabel = 'Sign In to Add to Cart';
+  } else if (isNonCustomerRole) {
+    ctaLabel = 'Customer Account Required';
+  } else if (addingToCart) {
+    ctaLabel = 'Adding to Cart...';
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* A. Header */}
       <ProductDetailsHeader
         onPressBack={handleGoBack}
         isFavorite={favorite}
@@ -162,19 +508,24 @@ function ProductDetailsContent({ productId }: { productId: string }) {
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadProduct({ isRefresh: true })}
+            tintColor={Palette.terracotta}
+          />
+        }>
         <View style={styles.innerColumn}>
-          {/* B. Product image gallery */}
-          <ProductImageGallery images={product.images} productName={product.name} />
+          <ProductImageGallery images={sortedImages} productName={product.name} />
 
-          {/* C. Product information */}
           <View style={styles.infoSection}>
             <View style={styles.badgesRow}>
               <View style={styles.categoryPill}>
-                <Text style={styles.categoryPillText}>{categoryLabel}</Text>
+                <Text style={styles.categoryPillText}>{product.category.name}</Text>
               </View>
 
-              {product.isHandmade ? (
+              {product.is_handmade ? (
                 <View style={styles.handmadePill}>
                   <Ionicons
                     name="sparkles-outline"
@@ -189,66 +540,97 @@ function ProductDetailsContent({ productId }: { productId: string }) {
             <Text style={styles.productName}>{product.name}</Text>
 
             <View style={styles.priceRow}>
-              <Text style={styles.price}>{formatEtbPrice(product.priceEtb)}</Text>
+              <Text style={styles.price}>{formatEtbPrice(displayedPrice)}</Text>
               <View
                 style={[
                   styles.stockBadge,
-                  isOutOfStock ? styles.stockBadgeOut : styles.stockBadgeIn,
+                  isVariantAvailable ? styles.stockBadgeIn : styles.stockBadgeOut,
                 ]}>
                 <Text
                   style={[
                     styles.stockBadgeText,
-                    isOutOfStock ? styles.stockBadgeTextOut : styles.stockBadgeTextIn,
+                    isVariantAvailable
+                      ? styles.stockBadgeTextIn
+                      : styles.stockBadgeTextOut,
                   ]}>
-                  {isOutOfStock ? 'Out of stock' : 'In stock'}
+                  {!selectedVariant
+                    ? missingRequiredGroups.length > 0
+                      ? 'Select options'
+                      : 'Unavailable'
+                    : isVariantDisabled
+                      ? 'Unavailable'
+                      : isOutOfStock
+                        ? 'Out of stock'
+                        : `${effectiveStock} in stock`}
                 </Text>
               </View>
             </View>
+
+            {selectedVariant && selectedVariant.title !== 'Standard' ? (
+              <Text style={styles.variantSubtitle}>
+                Selected variant: {selectedVariant.title}
+              </Text>
+            ) : null}
 
             <Text style={styles.summaryDescription}>{product.description}</Text>
 
             <View style={styles.metaStrip}>
               <View style={styles.metaItem}>
                 <Ionicons name="person-outline" size={14} color={Palette.textSecondary} />
-                <Text style={styles.metaText}>{product.artisanName}</Text>
+                <Text style={styles.metaText}>{product.artisan.business_name}</Text>
               </View>
               <View style={styles.metaItem}>
                 <Ionicons name="location-outline" size={14} color={Palette.textSecondary} />
-                <Text style={styles.metaText}>{product.region}</Text>
+                <Text style={styles.metaText}>{product.origin_region}</Text>
               </View>
             </View>
+
+            {!product.artisan.is_accepting_orders ? (
+              <View style={styles.pausedBanner}>
+                <Ionicons
+                  name="pause-circle-outline"
+                  size={16}
+                  color={Palette.terracottaDark}
+                />
+                <Text style={styles.pausedBannerText}>
+                  This workshop currently has new orders paused.
+                </Text>
+              </View>
+            ) : null}
           </View>
 
-          {/* D. Artisan information */}
-          {artisan ? (
-            <ProductArtisanCard
-              artisan={artisan}
-              onPressViewProfile={handlePressArtisanProfile}
-            />
-          ) : null}
+          <ProductArtisanCard
+            artisan={artisanCardData}
+            onPressViewProfile={handlePressArtisanInfo}
+          />
 
-          {/* E. Product variations */}
           <ProductVariationSelector
             groups={variationGroups}
             selectedVariations={selectedVariations}
             onSelectOption={handleSelectVariation}
-            disabled={isOutOfStock}
+            disabled={product.variants.length === 0}
           />
 
-          {/* F. Quantity selector */}
           <ProductQuantitySelector
             quantity={quantity}
-            stockQuantity={product.stockQuantity}
+            stockQuantity={isVariantAvailable ? effectiveStock : 0}
             onIncrement={handleIncrement}
             onDecrement={handleDecrement}
+            disabled={addingToCart}
           />
 
-          {/* G. Product description and details */}
-          <ProductDetailsSpecs product={product} />
+          <ProductDetailsSpecs
+            product={{
+              description: product.description,
+              materials: product.materials,
+              craftsmanship: product.craftsmanship,
+              origin: product.origin_region,
+              specifications: product.specifications,
+            }}
+          />
         </View>
       </ScrollView>
 
-      {/* H. Fixed bottom purchase area */}
       <View style={[styles.bottomBarWrapper, { paddingBottom: bottomPadding }]}>
         <View style={styles.bottomBarInner}>
           {feedback ? (
@@ -278,40 +660,52 @@ function ProductDetailsContent({ productId }: { productId: string }) {
               />
               <Text style={styles.feedbackText}>{feedback.message}</Text>
             </View>
-          ) : !isOutOfStock && missingRequiredGroups.length > 0 ? (
+          ) : missingRequiredGroups.length > 0 ? (
             <Text style={styles.helperHint}>
               Select required options:{' '}
               {missingRequiredGroups.map((group) => group.name).join(', ')}
             </Text>
+          ) : isNonCustomerRole ? (
+            <Text style={styles.helperHint}>
+              Shopping cart actions require a customer account.
+            </Text>
+          ) : isGuest && variantReadyForPurchase ? (
+            <Text style={styles.helperHint}>
+              Sign in with a customer account to save items in your cart.
+            </Text>
+          ) : inCartQuantity > 0 ? (
+            <Text style={styles.helperHint}>
+              Already in cart: {inCartQuantity}
+            </Text>
           ) : null}
 
           <Pressable
-            disabled={!canAddToCart}
-            onPress={handleAddToCart}
+            disabled={!canPressPrimaryAction}
+            onPress={() => void handleAddToCart()}
             style={({ pressed }) => [
               styles.addToCartButton,
-              !canAddToCart && styles.addToCartButtonDisabled,
-              pressed && canAddToCart && styles.pressed,
+              !canPressPrimaryAction && styles.addToCartButtonDisabled,
+              pressed && canPressPrimaryAction && styles.pressed,
             ]}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !canAddToCart }}
-            accessibilityLabel={
-              isOutOfStock
-                ? 'Out of stock'
-                : canAddToCart
-                  ? `Add ${product.name} to cart`
-                  : `Add to cart disabled, select ${missingRequiredGroups
-                      .map((g) => g.name)
-                      .join(' and ')}`
-            }>
-            <Ionicons
-              name={isOutOfStock ? 'close-circle-outline' : 'bag-add-outline'}
-              size={20}
-              color={Palette.surface}
-            />
-            <Text style={styles.addToCartText}>
-              {isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
-            </Text>
+            accessibilityState={{ disabled: !canPressPrimaryAction, busy: addingToCart }}
+            accessibilityLabel={ctaLabel}>
+            {addingToCart ? (
+              <ActivityIndicator size="small" color={Palette.surface} />
+            ) : (
+              <Ionicons
+                name={
+                  isGuest && variantReadyForPurchase
+                    ? 'log-in-outline'
+                    : canPressPrimaryAction
+                      ? 'bag-add-outline'
+                      : 'close-circle-outline'
+                }
+                size={20}
+                color={Palette.surface}
+              />
+            )}
+            <Text style={styles.addToCartText}>{ctaLabel}</Text>
           </Pressable>
         </View>
       </View>
@@ -358,7 +752,7 @@ const styles = StyleSheet.create({
   handmadePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     backgroundColor: Palette.forestGreenSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -372,7 +766,7 @@ const styles = StyleSheet.create({
   productName: {
     fontFamily: FontFamilies.headingBold,
     fontSize: 24,
-    lineHeight: 30,
+    lineHeight: 31,
     color: Palette.charcoal,
     marginTop: 2,
   },
@@ -380,12 +774,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.sm,
+    gap: Spacing.md,
   },
   price: {
     fontFamily: FontFamilies.bodyBold,
-    fontSize: 20,
+    fontSize: 22,
     color: Palette.forestGreen,
+  },
+  variantSubtitle: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
+    color: Palette.textSecondary,
   },
   stockBadge: {
     paddingHorizontal: 10,
@@ -400,7 +799,7 @@ const styles = StyleSheet.create({
   },
   stockBadgeText: {
     fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 11.5,
+    fontSize: 12,
   },
   stockBadgeTextIn: {
     color: Palette.forestGreen,
@@ -424,12 +823,28 @@ const styles = StyleSheet.create({
   metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   metaText: {
     fontFamily: FontFamilies.bodyMedium,
     fontSize: 12.5,
-    color: Palette.charcoal,
+    color: Palette.textSecondary,
+  },
+  pausedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    backgroundColor: Palette.terracottaSoft,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    marginTop: 4,
+  },
+  pausedBannerText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
+    color: Palette.terracottaDark,
   },
   bottomBarWrapper: {
     backgroundColor: Palette.surface,
@@ -453,18 +868,18 @@ const styles = StyleSheet.create({
   feedbackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: Radius.md,
     borderWidth: 1,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 9,
   },
   feedbackSuccess: {
     backgroundColor: Palette.forestGreenSoft,
     borderColor: Palette.forestGreen,
   },
   feedbackError: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderColor: Palette.error,
   },
   feedbackInfo: {
@@ -475,7 +890,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FontFamilies.bodyMedium,
     fontSize: 12.5,
-    lineHeight: 17,
     color: Palette.charcoal,
   },
   addToCartButton: {
@@ -485,12 +899,12 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     backgroundColor: Palette.terracotta,
     borderRadius: Radius.pill,
-    minHeight: 50,
+    minHeight: 52,
+    width: '100%',
     paddingHorizontal: Spacing.xl,
   },
   addToCartButtonDisabled: {
     backgroundColor: Palette.textMuted,
-    opacity: 0.75,
   },
   addToCartText: {
     fontFamily: FontFamilies.bodySemiBold,
@@ -501,11 +915,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: Spacing.lg,
+    padding: Spacing.xl,
   },
   notFoundCard: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 400,
     backgroundColor: Palette.surface,
     borderRadius: Radius.xl,
     borderWidth: 1,
@@ -518,7 +932,7 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.headingBold,
     fontSize: 20,
     color: Palette.charcoal,
-    marginTop: Spacing.xs,
+    textAlign: 'center',
   },
   notFoundText: {
     fontFamily: FontFamilies.bodyRegular,
@@ -527,6 +941,12 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     textAlign: 'center',
     marginBottom: Spacing.sm,
+  },
+  errorActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
   },
   returnButton: {
     backgroundColor: Palette.terracotta,
@@ -538,6 +958,19 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 14,
     color: Palette.surface,
+  },
+  secondaryButton: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: 11,
+    borderRadius: Radius.pill,
+  },
+  secondaryButtonText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14,
+    color: Palette.charcoal,
   },
   pressed: {
     opacity: 0.85,

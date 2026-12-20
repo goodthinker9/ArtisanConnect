@@ -2,13 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { SelectedVariations } from '@/context/CartContext';
-import { ProductVariationGroup } from '@/data/homeData';
+import { CartProductVariationGroup, SelectedVariations } from '@/context/CartContext';
 
 interface ProductVariationSelectorProps {
-  groups: ProductVariationGroup[];
+  groups: CartProductVariationGroup[];
   selectedVariations: SelectedVariations;
-  onSelectOption: (groupId: string, optionLabel: string) => void;
+  onSelectOption: (groupId: string, optionId: string) => void;
   disabled?: boolean;
 }
 
@@ -25,7 +24,11 @@ export function ProductVariationSelector({
   return (
     <View style={styles.section}>
       {groups.map((group) => {
-        const selectedLabel = selectedVariations[group.id];
+        const selectedOptionId = selectedVariations[group.id];
+        const selectedOption = group.options.find(
+          (opt) => opt.id === selectedOptionId || opt.label === selectedOptionId
+        );
+        const selectedLabel = selectedOption?.label ?? '';
         const needsSelection = group.required && !selectedLabel;
 
         return (
@@ -51,14 +54,15 @@ export function ProductVariationSelector({
 
             <View style={styles.optionsWrap}>
               {group.options.map((option) => {
-                const isSelected = selectedLabel === option.label;
+                const isSelected =
+                  selectedOptionId === option.id || selectedOptionId === option.label;
                 const isOptionDisabled = disabled || !option.available;
 
                 return (
                   <Pressable
                     key={option.id}
                     disabled={isOptionDisabled}
-                    onPress={() => onSelectOption(group.id, option.label)}
+                    onPress={() => onSelectOption(group.id, option.id)}
                     style={({ pressed }) => [
                       styles.optionChip,
                       isSelected && styles.optionChipSelected,

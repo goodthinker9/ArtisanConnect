@@ -1,14 +1,107 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { ProductItem } from '@/data/homeData';
+
+export interface CatalogProductSpecs {
+  description: string;
+  materials: unknown[];
+  craftsmanship: string | null;
+  origin: string;
+  specifications: unknown[];
+}
+
+interface NormalizedSpecRow {
+  key: string;
+  label: string;
+  value: string;
+}
+
+function normalizeMaterials(raw: unknown[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) result.push(trimmed);
+    } else if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const rec = item as Record<string, unknown>;
+      const val =
+        typeof rec.name === 'string'
+          ? rec.name
+          : typeof rec.label === 'string'
+            ? rec.label
+            : typeof rec.value === 'string'
+              ? rec.value
+              : '';
+      if (val.trim()) result.push(val.trim());
+    }
+  }
+  return result;
+}
+
+function normalizeSpecifications(raw: unknown[]): NormalizedSpecRow[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: NormalizedSpecRow[] = [];
+
+  raw.forEach((item, index) => {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) {
+        rows.push({ key: `spec-${index}`, label: `Detail ${index + 1}`, value: trimmed });
+      }
+      return;
+    }
+
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const rec = item as Record<string, unknown>;
+      const labelRaw = rec.label ?? rec.name ?? rec.key;
+      const valueRaw = rec.value;
+      if (
+        typeof labelRaw === 'string' &&
+        labelRaw.trim() &&
+        valueRaw !== undefined &&
+        valueRaw !== null
+      ) {
+        rows.push({
+          key: `spec-${index}-${labelRaw.trim()}`,
+          label: labelRaw.trim(),
+          value: String(valueRaw).trim(),
+        });
+        return;
+      }
+
+      const entries = Object.entries(rec).filter(
+        ([, val]) => val !== undefined && val !== null && String(val).trim() !== ''
+      );
+      if (entries.length > 0) {
+        const [firstKey, firstVal] = entries[0];
+        rows.push({
+          key: `spec-${index}-${firstKey}`,
+          label: firstKey,
+          value: String(firstVal).trim(),
+        });
+      }
+    }
+  });
+
+  return rows;
+}
 
 interface ProductDetailsSpecsProps {
-  product: ProductItem;
+  product: CatalogProductSpecs;
 }
 
 export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
+  const materials = useMemo(
+    () => normalizeMaterials(product.materials),
+    [product.materials]
+  );
+  const specifications = useMemo(
+    () => normalizeSpecifications(product.specifications),
+    [product.specifications]
+  );
+
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Craft Details & Specifications</Text>
@@ -19,24 +112,30 @@ export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
           <Text style={styles.blockText}>{product.description}</Text>
         </View>
 
-        <View style={styles.divider} />
-
-        <View style={styles.block}>
-          <Text style={styles.blockLabel}>Materials</Text>
-          {product.materials.map((material) => (
-            <View key={material} style={styles.bulletRow}>
-              <View style={styles.bulletDot} />
-              <Text style={styles.blockText}>{material}</Text>
+        {materials.length > 0 ? (
+          <>
+            <View style={styles.divider} />
+            <View style={styles.block}>
+              <Text style={styles.blockLabel}>Materials</Text>
+              {materials.map((material, idx) => (
+                <View key={`${idx}-${material}`} style={styles.bulletRow}>
+                  <View style={styles.bulletDot} />
+                  <Text style={styles.blockText}>{material}</Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
+          </>
+        ) : null}
 
-        <View style={styles.divider} />
-
-        <View style={styles.block}>
-          <Text style={styles.blockLabel}>Craftsmanship</Text>
-          <Text style={styles.blockText}>{product.craftsmanship}</Text>
-        </View>
+        {product.craftsmanship ? (
+          <>
+            <View style={styles.divider} />
+            <View style={styles.block}>
+              <Text style={styles.blockLabel}>Craftsmanship</Text>
+              <Text style={styles.blockText}>{product.craftsmanship}</Text>
+            </View>
+          </>
+        ) : null}
 
         <View style={styles.divider} />
 
@@ -45,14 +144,14 @@ export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
           <Text style={styles.blockText}>{product.origin}</Text>
         </View>
 
-        {product.specifications.length > 0 ? (
+        {specifications.length > 0 ? (
           <>
             <View style={styles.divider} />
             <View style={styles.block}>
               <Text style={styles.blockLabel}>Specifications</Text>
               <View style={styles.specList}>
-                {product.specifications.map((spec) => (
-                  <View key={spec.label} style={styles.specRow}>
+                {specifications.map((spec) => (
+                  <View key={spec.key} style={styles.specRow}>
                     <Text style={styles.specLabel}>{spec.label}</Text>
                     <Text style={styles.specValue}>{spec.value}</Text>
                   </View>

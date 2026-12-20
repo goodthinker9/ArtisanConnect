@@ -1,17 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
+import { ImageSource } from 'expo-image';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { formatEtbPrice, ProductItem } from '@/data/homeData';
+import { formatEtbPrice } from '@/data/homeData';
 
 import { SafeImage } from './SafeImage';
 
+export interface CatalogProductCardItem {
+  id: string;
+  name: string;
+  artisanName: string;
+  priceEtb: number;
+  image: ImageSource | string | null;
+  imageAlt: string;
+  inStock?: boolean;
+}
+
 interface ProductCardProps {
-  product: ProductItem;
+  product: CatalogProductCardItem;
   isFavorite: boolean;
   onToggleFavorite: (productId: string) => void;
-  onPressProduct: (product: ProductItem) => void;
+  onPressProduct: (product: CatalogProductCardItem) => void;
 }
 
 export function ProductCard({
@@ -20,6 +31,8 @@ export function ProductCard({
   onToggleFavorite,
   onPressProduct,
 }: ProductCardProps) {
+  const isOutOfStock = product.inStock === false;
+
   return (
     <View style={styles.card}>
       <View style={styles.imageWrapper}>
@@ -29,12 +42,18 @@ export function ProductCard({
           accessibilityRole="button"
           accessibilityLabel={`View ${product.name}`}>
           <SafeImage
-            source={product.image}
+            source={product.image ?? ''}
             alt={product.imageAlt}
             style={styles.image}
             fallbackLabel={product.name}
           />
         </Pressable>
+
+        {isOutOfStock ? (
+          <View style={styles.stockBadge} pointerEvents="none">
+            <Text style={styles.stockBadgeText}>Out of Stock</Text>
+          </View>
+        ) : null}
 
         <Pressable
           onPress={() => onToggleFavorite(product.id)}
@@ -94,6 +113,20 @@ const styles = StyleSheet.create({
   image: {
     width: '100%',
     height: '100%',
+  },
+  stockBadge: {
+    position: 'absolute',
+    bottom: Spacing.sm,
+    left: Spacing.sm,
+    backgroundColor: 'rgba(41, 40, 36, 0.82)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+  },
+  stockBadgeText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 10,
+    color: Palette.surface,
   },
   favoriteButton: {
     position: 'absolute',

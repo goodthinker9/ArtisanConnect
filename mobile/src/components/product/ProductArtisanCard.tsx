@@ -1,14 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
+import { ImageSource } from 'expo-image';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { ArtisanItem } from '@/data/homeData';
+
+export interface ProductArtisanCardData {
+  id: string;
+  businessName: string;
+  craftSpecialty: string;
+  location: string;
+  bio?: string | null;
+  portrait: ImageSource | string | null;
+  isAcceptingOrders?: boolean;
+}
 
 interface ProductArtisanCardProps {
-  artisan: ArtisanItem;
-  onPressViewProfile: (artisan: ArtisanItem) => void;
+  artisan: ProductArtisanCardData;
+  onPressViewProfile?: (artisan: ProductArtisanCardData) => void;
 }
 
 export function ProductArtisanCard({
@@ -21,24 +31,40 @@ export function ProductArtisanCard({
 
       <View style={styles.card}>
         <SafeImage
-          source={artisan.portrait}
-          alt={artisan.portraitAlt}
+          source={artisan.portrait ?? ''}
+          alt={artisan.businessName}
           style={styles.portrait}
-          fallbackLabel={artisan.name}
+          fallbackLabel={artisan.businessName}
         />
 
         <View style={styles.info}>
           <View style={styles.topRow}>
             <Text style={styles.name} numberOfLines={1}>
-              {artisan.name}
+              {artisan.businessName}
             </Text>
-            <View style={styles.sampleBadge}>
-              <Text style={styles.sampleBadgeText}>Sample</Text>
-            </View>
+            {artisan.isAcceptingOrders !== undefined ? (
+              <View
+                style={[
+                  styles.statusBadge,
+                  artisan.isAcceptingOrders
+                    ? styles.statusBadgeActive
+                    : styles.statusBadgePaused,
+                ]}>
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    artisan.isAcceptingOrders
+                      ? styles.statusBadgeTextActive
+                      : styles.statusBadgeTextPaused,
+                  ]}>
+                  {artisan.isAcceptingOrders ? 'Accepting Orders' : 'Paused Orders'}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           <Text style={styles.specialty} numberOfLines={1}>
-            {artisan.specialty}
+            {artisan.craftSpecialty}
           </Text>
 
           <View style={styles.locationRow}>
@@ -48,14 +74,16 @@ export function ProductArtisanCard({
             </Text>
           </View>
 
-          <Pressable
-            onPress={() => onPressViewProfile(artisan)}
-            style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel={`View artisan profile for ${artisan.name}`}>
-            <Text style={styles.profileButtonText}>View Artisan Profile</Text>
-            <Ionicons name="arrow-forward" size={14} color={Palette.forestGreen} />
-          </Pressable>
+          {onPressViewProfile ? (
+            <Pressable
+              onPress={() => onPressViewProfile(artisan)}
+              style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`View artisan details for ${artisan.businessName}`}>
+              <Text style={styles.profileButtonText}>About This Workshop</Text>
+              <Ionicons name="arrow-forward" size={14} color={Palette.forestGreen} />
+            </Pressable>
+          ) : null}
         </View>
       </View>
     </View>
@@ -106,15 +134,25 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Palette.charcoal,
   },
-  sampleBadge: {
-    backgroundColor: Palette.terracottaSoft,
+  statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: Radius.pill,
   },
-  sampleBadgeText: {
+  statusBadgeActive: {
+    backgroundColor: Palette.forestGreenSoft,
+  },
+  statusBadgePaused: {
+    backgroundColor: Palette.terracottaSoft,
+  },
+  statusBadgeText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 10,
+  },
+  statusBadgeTextActive: {
+    color: Palette.forestGreen,
+  },
+  statusBadgeTextPaused: {
     color: Palette.terracotta,
   },
   specialty: {

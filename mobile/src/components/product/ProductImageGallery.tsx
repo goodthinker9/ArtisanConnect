@@ -1,3 +1,4 @@
+import { ImageSource } from 'expo-image';
 import React, { ComponentRef, useRef, useState } from 'react';
 import {
   LayoutChangeEvent,
@@ -13,10 +14,15 @@ import {
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
-import { ProductGalleryImage } from '@/data/homeData';
+
+export interface CatalogGalleryImage {
+  id: string;
+  source: ImageSource | string;
+  alt: string;
+}
 
 interface ProductImageGalleryProps {
-  images: ProductGalleryImage[];
+  images: CatalogGalleryImage[];
   productName: string;
 }
 
@@ -49,7 +55,20 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
     scrollRef.current?.scrollTo({ x: index * containerWidth, animated: true });
   };
 
-  const slides = images.length > 0 ? images : [];
+  if (images.length === 0) {
+    return (
+      <View style={styles.container} onLayout={handleLayout}>
+        <View style={[styles.slide, { width: containerWidth, height: containerWidth }]}>
+          <SafeImage
+            source=""
+            alt={`${productName} image unavailable`}
+            style={styles.image}
+            fallbackLabel={productName}
+          />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container} onLayout={handleLayout}>
@@ -61,7 +80,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
         onMomentumScrollEnd={handleScrollEnd}
         scrollEventThrottle={16}
         style={{ width: containerWidth, height: containerWidth }}>
-        {slides.map((item) => (
+        {images.map((item) => (
           <View
             key={item.id}
             style={[styles.slide, { width: containerWidth, height: containerWidth }]}>
@@ -76,16 +95,16 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
         ))}
       </ScrollView>
 
-      {slides.length > 1 ? (
+      {images.length > 1 ? (
         <>
           <View style={styles.counterPill} pointerEvents="none">
             <Text style={styles.counterText}>
-              {activeIndex + 1} / {slides.length}
+              {activeIndex + 1} / {images.length}
             </Text>
           </View>
 
           <View style={styles.dotsRow}>
-            {slides.map((item, idx) => {
+            {images.map((item, idx) => {
               const isActive = idx === activeIndex;
               return (
                 <Pressable
@@ -95,7 +114,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
                   style={[styles.dot, isActive && styles.dotActive]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`View image ${idx + 1} of ${slides.length}`}
+                  accessibilityLabel={`View image ${idx + 1} of ${images.length}`}
                 />
               );
             })}

@@ -3,12 +3,14 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { MAX_CART_ITEM_QUANTITY } from '@/types/cart';
 
 interface ProductQuantitySelectorProps {
   quantity: number;
   stockQuantity: number;
   onIncrement: () => void;
   onDecrement: () => void;
+  disabled?: boolean;
 }
 
 export function ProductQuantitySelector({
@@ -16,17 +18,23 @@ export function ProductQuantitySelector({
   stockQuantity,
   onIncrement,
   onDecrement,
+  disabled = false,
 }: ProductQuantitySelectorProps) {
   const isOutOfStock = stockQuantity <= 0;
-  const canDecrement = !isOutOfStock && quantity > 1;
-  const canIncrement = !isOutOfStock && quantity < stockQuantity;
+  const maxSelectable = Math.min(stockQuantity, MAX_CART_ITEM_QUANTITY);
+  const canDecrement = !disabled && !isOutOfStock && quantity > 1;
+  const canIncrement = !disabled && !isOutOfStock && quantity < maxSelectable;
 
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>Quantity</Text>
         <Text style={[styles.stockText, isOutOfStock && styles.outOfStockText]}>
-          {isOutOfStock ? 'Out of stock' : `${stockQuantity} available`}
+          {isOutOfStock
+            ? 'Out of stock'
+            : stockQuantity > MAX_CART_ITEM_QUANTITY
+              ? `${stockQuantity} available (max ${MAX_CART_ITEM_QUANTITY} per item)`
+              : `${stockQuantity} available`}
         </Text>
       </View>
 
@@ -34,8 +42,7 @@ export function ProductQuantitySelector({
         <View style={styles.outOfStockBanner}>
           <Ionicons name="alert-circle-outline" size={18} color={Palette.terracotta} />
           <Text style={styles.outOfStockMessage}>
-            This handcrafted sample item is currently out of stock and cannot be added to
-            your cart.
+            This item is currently out of stock and cannot be added to your cart.
           </Text>
         </View>
       ) : (

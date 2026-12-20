@@ -28,7 +28,7 @@ export function HomeHeader({
             onPress={onPressCart}
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel={`Shopping cart, ${cartCount} sample items`}>
+            accessibilityLabel={`Shopping cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}`}>
             <Ionicons name="bag-outline" size={22} color={Palette.charcoal} />
             {cartCount > 0 ? (
               <View style={styles.badge}>

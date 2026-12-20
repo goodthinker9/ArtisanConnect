@@ -2,17 +2,17 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { ProductItem } from '@/data/homeData';
 
-import { ProductCard } from './ProductCard';
+import { CatalogProductCardItem, ProductCard } from './ProductCard';
 
 interface ProductGridProps {
   title: string;
   subtitle?: string;
-  products: ProductItem[];
+  badgeLabel?: string;
+  products: CatalogProductCardItem[];
   isFavorite: (productId: string) => boolean;
   onToggleFavorite: (productId: string) => void;
-  onPressProduct: (product: ProductItem) => void;
+  onPressProduct: (product: CatalogProductCardItem) => void;
   emptyMessage?: string;
   onResetFilters?: () => void;
 }
@@ -20,6 +20,7 @@ interface ProductGridProps {
 export function ProductGrid({
   title,
   subtitle,
+  badgeLabel,
   products,
   isFavorite,
   onToggleFavorite,
@@ -35,15 +36,17 @@ export function ProductGrid({
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
 
-        <View style={styles.samplePill}>
-          <Text style={styles.samplePillText}>Sample Data</Text>
-        </View>
+        {badgeLabel ? (
+          <View style={styles.badgePill}>
+            <Text style={styles.badgePillText}>{badgeLabel}</Text>
+          </View>
+        ) : null}
       </View>
 
       {products.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyText}>
-            {emptyMessage ?? 'No matching sample crafts found.'}
+            {emptyMessage ?? 'No matching products found.'}
           </Text>
           {onResetFilters ? (
             <Pressable
@@ -51,7 +54,7 @@ export function ProductGrid({
               style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Clear active filters">
-              <Text style={styles.resetButtonText}>Show all crafts</Text>
+              <Text style={styles.resetButtonText}>Show all products</Text>
             </Pressable>
           ) : null}
         </View>
@@ -100,13 +103,13 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     marginTop: 2,
   },
-  samplePill: {
+  badgePill: {
     backgroundColor: Palette.forestGreenSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radius.pill,
   },
-  samplePillText: {
+  badgePillText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 11,
     color: Palette.forestGreen,
@@ -122,7 +125,7 @@ const styles = StyleSheet.create({
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: Spacing.lg,
+    padding: Spacing.xl,
     alignItems: 'center',
     gap: Spacing.md,
   },
@@ -133,17 +136,17 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   resetButton: {
-    backgroundColor: Palette.terracottaSoft,
+    backgroundColor: Palette.terracotta,
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm,
+    paddingVertical: 9,
     borderRadius: Radius.pill,
   },
   resetButtonText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 13,
-    color: Palette.terracotta,
+    color: Palette.surface,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
 });

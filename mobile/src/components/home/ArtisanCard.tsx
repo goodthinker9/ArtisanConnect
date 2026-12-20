@@ -1,15 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
+import { ImageSource } from 'expo-image';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { ArtisanItem } from '@/data/homeData';
 
 import { SafeImage } from './SafeImage';
 
+export interface CatalogArtisanCardItem {
+  id: string;
+  name: string;
+  specialty: string;
+  location: string;
+  portrait: ImageSource | string | null;
+  portraitAlt: string;
+}
+
 interface ArtisanCardProps {
-  artisan: ArtisanItem;
-  onPressArtisan: (artisan: ArtisanItem) => void;
+  artisan: CatalogArtisanCardItem;
+  onPressArtisan: (artisan: CatalogArtisanCardItem) => void;
 }
 
 export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
@@ -21,7 +30,7 @@ export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
       accessibilityLabel={`${artisan.name}, ${artisan.specialty}, ${artisan.location}`}>
       <View style={styles.portraitContainer}>
         <SafeImage
-          source={artisan.portrait}
+          source={artisan.portrait ?? ''}
           alt={artisan.portraitAlt}
           style={styles.portrait}
           fallbackLabel={artisan.name}

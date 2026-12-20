@@ -3,12 +3,26 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { CategoryId, CategoryItem } from '@/data/homeData';
+
+export interface CatalogCategoryItem {
+  id: string;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}
+
+export function resolveCategoryIcon(
+  iconName: string | null | undefined
+): keyof typeof Ionicons.glyphMap {
+  if (iconName && iconName in Ionicons.glyphMap) {
+    return iconName as keyof typeof Ionicons.glyphMap;
+  }
+  return 'pricetag-outline';
+}
 
 interface CategoryListProps {
-  categories: CategoryItem[];
-  selectedCategoryId: CategoryId | null;
-  onSelectCategory: (categoryId: CategoryId) => void;
+  categories: CatalogCategoryItem[];
+  selectedCategoryId: string | null;
+  onSelectCategory: (categoryId: string) => void;
 }
 
 export function CategoryList({
@@ -16,6 +30,10 @@ export function CategoryList({
   selectedCategoryId,
   onSelectCategory,
 }: CategoryListProps) {
+  if (categories.length === 0) {
+    return null;
+  }
+
   return (
     <View style={styles.section}>
       <ScrollView
