@@ -1,18 +1,81 @@
-import { router } from 'expo-router';
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GuestSignInPanel } from '@/components/auth/GuestSignInPanel';
 import { CartHeader } from '@/components/cart/CartHeader';
 import { CartItemCard } from '@/components/cart/CartItemCard';
 import { CartOrderSummary } from '@/components/cart/CartOrderSummary';
 import { EmptyCartState } from '@/components/cart/EmptyCartState';
-import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import {
+  CardShadow,
+  FontFamilies,
+  MaxContentWidth,
+  Palette,
+  Radius,
+  Spacing,
+} from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 
+interface FeedbackBannerState {
+  tone: 'error' | 'success';
+  message: string;
+}
+
 export default function CartScreen() {
-  const { items, totalQuantity, subtotalEtb, updateItemQuantity, removeItem } = useCart();
-  const [notice, setNotice] = useState<string | null>(null);
+  const { isAuthenticated, user } = useAuth();
+  const {
+    items,
+    totalQuantity,
+    availableItemCount,
+    unavailableItemCount,
+    hasUnavailableItems,
+    subtotalEtb,
+    loading,
+    refreshing,
+    error,
+    clearingCart,
+    isItemPending,
+    refreshCart,
+    updateItemQuantity,
+    removeItem,
+    clearCart,
+  } = useCart();
+
+  const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
+  const [confirmClearWeb, setConfirmClearWeb] = useState(false);
+  const firstFocusSkippedRef = useRef(false);
+
+  const isGuest = !isAuthenticated || !user;
+  const isCustomer = isAuthenticated && user?.role === 'customer';
+  const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
+
+  // Keep live availability and stock synced whenever the customer returns to Cart.
+  useFocusEffect(
+    useCallback(() => {
+      if (!isCustomer) {
+        return;
+      }
+      if (!firstFocusSkippedRef.current) {
+        firstFocusSkippedRef.current = true;
+        return;
+      }
+      void refreshCart({ silent: true });
+    }, [isCustomer, refreshCart])
+  );
 
   const handleGoBack = () => {
     if (router.canGoBack()) {
@@ -29,19 +92,58 @@ export default function CartScreen() {
     });
   };
 
-  const handleIncrement = (cartKey: string, currentQty: number) => {
-    const res = updateItemQuantity(cartKey, currentQty + 1);
-    setNotice(res.ok ? null : res.message);
+  const handleIncrement = async (itemId: string, currentQty: number) => {
+    setConfirmClearWeb(false);
+    const res = await updateItemQuantity(itemId, currentQty + 1);
+    setFeedback(res.ok ? null : { tone: 'error', message: res.message });
   };
 
-  const handleDecrement = (cartKey: string, currentQty: number) => {
-    const res = updateItemQuantity(cartKey, currentQty - 1);
-    setNotice(res.ok ? null : res.message);
+  const handleDecrement = async (itemId: string, currentQty: number) => {
+    setConfirmClearWeb(false);
+    const res = await updateItemQuantity(itemId, currentQty - 1);
+    setFeedback(res.ok ? null : { tone: 'error', message: res.message });
   };
 
-  const handleRemove = (cartKey: string) => {
-    setNotice(null);
-    removeItem(cartKey);
+  const handleRemove = async (itemId: string) => {
+    setConfirmClearWeb(false);
+    const res = await removeItem(itemId);
+    setFeedback({
+      tone: res.ok ? 'success' : 'error',
+      message: res.message,
+    });
+  };
+
+  const executeClearCart = async () => {
+    setConfirmClearWeb(false);
+    const res = await clearCart();
+    setFeedback({
+      tone: res.ok ? 'success' : 'error',
+      message: res.message,
+    });
+  };
+
+  const handlePressClearCart = () => {
+    if (clearingCart || items.length === 0) return;
+
+    if (Platform.OS === 'web') {
+      setConfirmClearWeb(true);
+      return;
+    }
+
+    Alert.alert(
+      'Clear Shopping Cart?',
+      'All items in your shopping cart will be removed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear Cart',
+          style: 'destructive',
+          onPress: () => {
+            void executeClearCart();
+          },
+        },
+      ]
+    );
   };
 
   const handleExplore = () => {
@@ -49,36 +151,217 @@ export default function CartScreen() {
   };
 
   const handleCheckout = () => {
+    if (hasUnavailableItems || availableItemCount <= 0) {
+      setFeedback({
+        tone: 'error',
+        message: 'Remove unavailable items before proceeding to checkout.',
+      });
+      return;
+    }
     router.push('/checkout');
   };
 
+  if (isGuest) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.centeredScrollContent}
+          showsVerticalScrollIndicator={false}>
+          <GuestSignInPanel
+            icon="bag-outline"
+            title="Sign In to View Your Cart"
+            description="Your shopping cart is saved to your customer account. Sign in or create an account to add crafts and continue to checkout."
+          />
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  if (isNonCustomerRole) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
+        <View style={styles.centerWrapper}>
+          <View style={styles.statusCard}>
+            <View style={styles.iconCircleInfo}>
+              <Ionicons name="person-circle-outline" size={32} color={Palette.forestGreen} />
+            </View>
+            <Text style={styles.statusTitle}>Customer Account Required</Text>
+            <Text style={styles.statusText}>
+              Shopping cart and checkout features are available for customer accounts only.
+            </Text>
+            <Pressable
+              onPress={handleExplore}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Explore Products">
+              <Text style={styles.primaryButtonText}>Browse Catalog</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (loading && items.length === 0) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
+        <View style={styles.centerWrapper}>
+          <View style={styles.statusCard}>
+            <ActivityIndicator size="large" color={Palette.terracotta} />
+            <Text style={styles.statusTitle}>Loading Shopping Cart</Text>
+            <Text style={styles.statusText}>
+              Syncing your saved items, current stock, and ETB pricing...
+            </Text>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error && items.length === 0) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
+        <View style={styles.centerWrapper}>
+          <View style={styles.statusCard}>
+            <View style={styles.iconCircleError}>
+              <Ionicons name="cloud-offline-outline" size={32} color={Palette.error} />
+            </View>
+            <Text style={styles.statusTitle}>Could Not Load Cart</Text>
+            <Text style={styles.statusText}>{error}</Text>
+            <Pressable
+              onPress={() => void refreshCart()}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading cart">
+              <Text style={styles.primaryButtonText}>Retry</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <CartHeader totalQuantity={totalQuantity} onPressBack={handleGoBack} />
+      <CartHeader
+        totalQuantity={totalQuantity}
+        onPressBack={handleGoBack}
+        showClear={items.length > 0}
+        clearing={clearingCart}
+        onPressClear={handlePressClearCart}
+      />
 
       {items.length === 0 ? (
-        <EmptyCartState onPressExplore={handleExplore} />
+        <ScrollView
+          style={styles.scrollView}
+          contentContainerStyle={styles.emptyScrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void refreshCart()}
+              tintColor={Palette.terracotta}
+            />
+          }>
+          {feedback ? (
+            <View style={styles.emptyFeedbackWrap}>
+              <View
+                style={[
+                  styles.noticeBanner,
+                  feedback.tone === 'success' && styles.successBanner,
+                ]}>
+                <Text
+                  style={[
+                    styles.noticeText,
+                    feedback.tone === 'success' && styles.successText,
+                  ]}>
+                  {feedback.message}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+          <EmptyCartState onPressExplore={handleExplore} />
+        </ScrollView>
       ) : (
         <>
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}>
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void refreshCart()}
+                tintColor={Palette.terracotta}
+              />
+            }>
             <View style={styles.innerColumn}>
-              {notice ? (
+              {confirmClearWeb ? (
+                <View style={styles.confirmClearBox}>
+                  <Text style={styles.confirmClearText}>
+                    Clear all items from your shopping cart?
+                  </Text>
+                  <View style={styles.confirmClearActions}>
+                    <Pressable
+                      disabled={clearingCart}
+                      onPress={() => setConfirmClearWeb(false)}
+                      style={({ pressed }) => [
+                        styles.confirmCancelButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text style={styles.confirmCancelText}>Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={clearingCart}
+                      onPress={() => void executeClearCart()}
+                      style={({ pressed }) => [
+                        styles.confirmDangerButton,
+                        pressed && styles.pressed,
+                      ]}>
+                      <Text style={styles.confirmDangerText}>
+                        {clearingCart ? 'Clearing...' : 'Clear Cart'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {error ? (
                 <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeText}>{notice}</Text>
+                  <Text style={styles.noticeText}>{error}</Text>
+                </View>
+              ) : null}
+
+              {feedback ? (
+                <View
+                  style={[
+                    styles.noticeBanner,
+                    feedback.tone === 'success' && styles.successBanner,
+                  ]}>
+                  <Text
+                    style={[
+                      styles.noticeText,
+                      feedback.tone === 'success' && styles.successText,
+                    ]}>
+                    {feedback.message}
+                  </Text>
                 </View>
               ) : null}
 
               {items.map((item) => (
                 <CartItemCard
-                  key={item.cartKey}
+                  key={item.id}
                   item={item}
+                  pending={isItemPending(item.id)}
+                  disabled={clearingCart}
                   onPressProduct={handlePressProduct}
-                  onIncrement={handleIncrement}
-                  onDecrement={handleDecrement}
-                  onRemove={handleRemove}
+                  onIncrement={(id, qty) => void handleIncrement(id, qty)}
+                  onDecrement={(id, qty) => void handleDecrement(id, qty)}
+                  onRemove={(id) => void handleRemove(id)}
                 />
               ))}
             </View>
@@ -86,7 +369,11 @@ export default function CartScreen() {
 
           <CartOrderSummary
             totalQuantity={totalQuantity}
+            availableItemCount={availableItemCount}
+            unavailableItemCount={unavailableItemCount}
+            hasUnavailableItems={hasUnavailableItems}
             subtotalEtb={subtotalEtb}
+            busy={clearingCart}
             onPressCheckout={handleCheckout}
           />
         </>
@@ -103,6 +390,22 @@ const styles = StyleSheet.create({
   scrollView: {
     flex: 1,
   },
+  centeredScrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  emptyScrollContent: {
+    flexGrow: 1,
+  },
+  emptyFeedbackWrap: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: MaxContentWidth,
+  },
   scrollContent: {
     alignItems: 'center',
     padding: Spacing.lg,
@@ -113,17 +416,133 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     gap: Spacing.md,
   },
-  noticeBanner: {
-    backgroundColor: Palette.terracottaSoft,
+  centerWrapper: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  statusCard: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.terracotta,
+    borderColor: Palette.border,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    gap: Spacing.sm,
+    ...CardShadow,
+  },
+  iconCircleInfo: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Palette.forestGreenSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.xs,
+  },
+  iconCircleError: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#FBEAEA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.xs,
+  },
+  statusTitle: {
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 20,
+    color: Palette.charcoal,
+    textAlign: 'center',
+  },
+  statusText: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Palette.textSecondary,
+    textAlign: 'center',
+    marginBottom: Spacing.xs,
+  },
+  primaryButton: {
+    backgroundColor: Palette.terracotta,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: 12,
+    minWidth: 150,
+    alignItems: 'center',
+  },
+  primaryButtonText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14.5,
+    color: Palette.surface,
+  },
+  noticeBanner: {
+    backgroundColor: '#FBEAEA',
+    borderWidth: 1,
+    borderColor: Palette.error,
     borderRadius: Radius.md,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },
+  successBanner: {
+    backgroundColor: Palette.forestGreenSoft,
+    borderColor: Palette.forestGreen,
+  },
   noticeText: {
     fontFamily: FontFamilies.bodyMedium,
     fontSize: 12.5,
-    color: Palette.terracottaDark,
+    color: Palette.error,
+  },
+  successText: {
+    color: Palette.forestGreenDark,
+  },
+  confirmClearBox: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: '#E5B4B4',
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+    ...CardShadow,
+  },
+  confirmClearText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 13.5,
+    color: Palette.charcoal,
+  },
+  confirmClearActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+  },
+  confirmCancelButton: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    backgroundColor: Palette.warmIvory,
+  },
+  confirmCancelText: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 13,
+    color: Palette.charcoal,
+  },
+  confirmDangerButton: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    backgroundColor: Palette.error,
+  },
+  confirmDangerText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 13,
+    color: Palette.surface,
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

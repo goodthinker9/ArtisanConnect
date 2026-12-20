@@ -8,22 +8,33 @@ import { formatEtbPrice } from '@/data/homeData';
 
 interface CartOrderSummaryProps {
   totalQuantity: number;
+  availableItemCount: number;
+  unavailableItemCount: number;
+  hasUnavailableItems: boolean;
   subtotalEtb: number;
+  busy?: boolean;
   onPressCheckout: () => void;
 }
 
 export function CartOrderSummary({
   totalQuantity,
+  availableItemCount,
+  unavailableItemCount,
+  hasUnavailableItems,
   subtotalEtb,
+  busy = false,
   onPressCheckout,
 }: CartOrderSummaryProps) {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 12);
 
+  const checkoutDisabled =
+    busy || hasUnavailableItems || availableItemCount <= 0;
+
   return (
     <View style={[styles.wrapper, { paddingBottom: bottomPadding }]}>
       <View style={styles.inner}>
-        <Text style={styles.sectionTitle}>Order Summary</Text>
+        <Text style={styles.sectionTitle}>Cart Summary</Text>
 
         <View style={styles.row}>
           <Text style={styles.label}>Total Quantity</Text>
@@ -32,28 +43,50 @@ export function CartOrderSummary({
           </Text>
         </View>
 
-        <View style={styles.row}>
-          <Text style={styles.label}>Subtotal</Text>
-          <Text style={styles.value}>{formatEtbPrice(subtotalEtb)}</Text>
-        </View>
+        {hasUnavailableItems ? (
+          <View style={styles.row}>
+            <Text style={styles.warningLabel}>Unavailable Items</Text>
+            <Text style={styles.warningValue}>{unavailableItemCount}</Text>
+          </View>
+        ) : null}
 
         <View style={styles.divider} />
 
         <View style={styles.row}>
-          <Text style={styles.totalLabel}>Total Amount</Text>
+          <Text style={styles.totalLabel}>
+            {hasUnavailableItems ? 'Subtotal (Purchasable)' : 'Subtotal'}
+          </Text>
           <Text style={styles.totalValue}>{formatEtbPrice(subtotalEtb)}</Text>
         </View>
 
-        <Text style={styles.note}>
-          Delivery fees and taxes are not included in this preview.
-        </Text>
+        {hasUnavailableItems ? (
+          <View style={styles.blockNotice}>
+            <Ionicons name="alert-circle-outline" size={16} color={Palette.error} />
+            <Text style={styles.blockNoticeText}>
+              Remove unavailable items before proceeding to checkout. Unavailable items are
+              excluded from the subtotal.
+            </Text>
+          </View>
+        ) : (
+          <Text style={styles.note}>
+            Delivery fees and final order totals are calculated during checkout.
+          </Text>
+        )}
 
         <Pressable
+          disabled={checkoutDisabled}
           onPress={onPressCheckout}
-          style={({ pressed }) => [styles.checkoutButton, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.checkoutButton,
+            checkoutDisabled && styles.checkoutButtonDisabled,
+            pressed && !checkoutDisabled && styles.pressed,
+          ]}
           accessibilityRole="button"
+          accessibilityState={{ disabled: checkoutDisabled }}
           accessibilityLabel="Proceed to Checkout">
-          <Text style={styles.checkoutText}>Proceed to Checkout</Text>
+          <Text style={styles.checkoutText}>
+            {hasUnavailableItems ? 'Remove Unavailable Items First' : 'Proceed to Checkout'}
+          </Text>
           <Ionicons name="arrow-forward" size={18} color={Palette.surface} />
         </Pressable>
       </View>
@@ -96,6 +129,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Palette.charcoal,
   },
+  warningLabel: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 13,
+    color: Palette.error,
+  },
+  warningValue: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 13.5,
+    color: Palette.error,
+  },
   divider: {
     height: 1,
     backgroundColor: Palette.border,
@@ -110,6 +153,22 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodyBold,
     fontSize: 18,
     color: Palette.forestGreen,
+  },
+  blockNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.xs,
+    backgroundColor: '#FBEAEA',
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+  },
+  blockNoticeText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Palette.error,
   },
   note: {
     fontFamily: FontFamilies.bodyRegular,
@@ -127,6 +186,10 @@ const styles = StyleSheet.create({
     minHeight: 50,
     width: '100%',
     paddingHorizontal: Spacing.xl,
+  },
+  checkoutButtonDisabled: {
+    backgroundColor: Palette.textMuted,
+    opacity: 0.72,
   },
   checkoutText: {
     fontFamily: FontFamilies.bodySemiBold,

@@ -1,72 +1,131 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { CartItem } from '@/context/CartContext';
-import { formatEtbPrice, getVariationDisplayEntries } from '@/data/homeData';
+import { formatEtbPrice } from '@/data/homeData';
+import { CustomerCartItem, MAX_CART_ITEM_QUANTITY } from '@/types/cart';
 
 interface CartItemCardProps {
-  item: CartItem;
+  item: CustomerCartItem;
+  pending?: boolean;
+  disabled?: boolean;
   onPressProduct: (productId: string) => void;
-  onIncrement: (cartKey: string, currentQty: number) => void;
-  onDecrement: (cartKey: string, currentQty: number) => void;
-  onRemove: (cartKey: string) => void;
+  onIncrement: (itemId: string, currentQty: number) => void;
+  onDecrement: (itemId: string, currentQty: number) => void;
+  onRemove: (itemId: string) => void;
 }
 
 export function CartItemCard({
   item,
+  pending = false,
+  disabled = false,
   onPressProduct,
   onIncrement,
   onDecrement,
   onRemove,
 }: CartItemCardProps) {
-  const variationEntries = useMemo(
-    () => getVariationDisplayEntries(item.productId, item.selectedVariations),
-    [item.productId, item.selectedVariations]
-  );
+  const productName = item.product_name ?? 'Unavailable item';
+  const artisanName = item.artisan_name ?? 'Artisan workshop unavailable';
+  const canOpenProduct = Boolean(item.product_id);
+  const controlsLocked = pending || disabled;
 
-  const canDecrement = item.quantity > 1;
-  const canIncrement = item.quantity < item.maxStock;
+  const effectiveMax = Math.min(
+    item.stock_quantity ?? 0,
+    MAX_CART_ITEM_QUANTITY
+  );
+  const canDecrement = !controlsLocked && item.is_purchasable && item.quantity > 1;
+  const canIncrement =
+    !controlsLocked && item.is_purchasable && item.quantity < effectiveMax;
+
+  const unitPriceText =
+    item.unit_price_etb !== null
+      ? `${formatEtbPrice(item.unit_price_etb)} each`
+      : 'Price unavailable';
+  const lineTotalText =
+    item.line_total_etb !== null
+      ? formatEtbPrice(item.line_total_etb)
+      : 'Unavailable';
+
+  const variantTitle =
+    item.variant_title && item.variant_title !== 'Standard' ? item.variant_title : null;
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, !item.is_purchasable && styles.cardUnavailable]}>
+      {!item.is_purchasable ? (
+        <View style={styles.unavailableBanner}>
+          <Ionicons name="warning-outline" size={16} color={Palette.error} />
+          <View style={styles.unavailableCopy}>
+            <Text style={styles.unavailableBadgeText}>Unavailable</Text>
+            <Text style={styles.unavailableReason}>
+              {item.unavailable_reason ??
+                'This item is currently unavailable for checkout. Remove it to continue.'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.topRow}>
-        <Pressable
-          onPress={() => onPressProduct(item.productId)}
-          style={({ pressed }) => [styles.imagePressable, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel={`View ${item.productName}`}>
-          <SafeImage
-            source={item.image}
-            alt={item.productName}
-            style={styles.image}
-            fallbackLabel={item.productName}
-          />
-        </Pressable>
+        {canOpenProduct && item.product_id ? (
+          <Pressable
+            onPress={() => onPressProduct(item.product_id!)}
+            style={({ pressed }) => [styles.imagePressable, pressed && styles.pressed]}
+            accessibilityRole="button"
+            accessibilityLabel={`View ${productName}`}>
+            <SafeImage
+              source={item.primary_image_url ?? ''}
+              alt={productName}
+              style={styles.image}
+              fallbackLabel={productName}
+            />
+          </Pressable>
+        ) : (
+          <View style={styles.imagePressable}>
+            <SafeImage
+              source={item.primary_image_url ?? ''}
+              alt={productName}
+              style={styles.image}
+              fallbackLabel={productName}
+            />
+          </View>
+        )}
 
         <View style={styles.details}>
-          <Pressable
-            onPress={() => onPressProduct(item.productId)}
-            style={({ pressed }) => [pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.productName}, open product details`}>
+          {canOpenProduct && item.product_id ? (
+            <Pressable
+              onPress={() => onPressProduct(item.product_id!)}
+              style={({ pressed }) => [pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel={`${productName}, open product details`}>
+              <Text style={styles.productName} numberOfLines={2}>
+                {productName}
+              </Text>
+            </Pressable>
+          ) : (
             <Text style={styles.productName} numberOfLines={2}>
-              {item.productName}
+              {productName}
             </Text>
-          </Pressable>
+          )}
 
           <Text style={styles.artisanName} numberOfLines={1}>
-            {item.artisanName}
+            {artisanName}
           </Text>
 
-          {variationEntries.length > 0 ? (
+          {variantTitle ? (
+            <Text style={styles.variantTitle} numberOfLines={1}>
+              Variant: {variantTitle}
+            </Text>
+          ) : null}
+
+          {item.selected_options.length > 0 ? (
             <View style={styles.variationsRow}>
-              {variationEntries.map((entry) => (
-                <View key={entry.id} style={styles.variationPill}>
+              {item.selected_options.map((option) => (
+                <View
+                  key={`${option.option_name}:${option.value}`}
+                  style={styles.variationPill}>
                   <Text style={styles.variationText}>
-                    {entry.label}: {entry.value}
+                    {option.option_name}: {option.value}
                   </Text>
                 </View>
               ))}
@@ -74,9 +133,13 @@ export function CartItemCard({
           ) : null}
 
           <View style={styles.priceRow}>
-            <Text style={styles.unitPrice}>{formatEtbPrice(item.priceEtb)} each</Text>
-            <Text style={styles.lineTotal}>
-              {formatEtbPrice(item.priceEtb * item.quantity)}
+            <Text style={styles.unitPrice}>{unitPriceText}</Text>
+            <Text
+              style={[
+                styles.lineTotal,
+                !item.is_purchasable && styles.lineTotalMuted,
+              ]}>
+              {lineTotalText}
             </Text>
           </View>
         </View>
@@ -86,10 +149,10 @@ export function CartItemCard({
 
       <View style={styles.actionsRow}>
         <View style={styles.qtySection}>
-          <View style={styles.stepper}>
+          <View style={[styles.stepper, !item.is_purchasable && styles.stepperMuted]}>
             <Pressable
               disabled={!canDecrement}
-              onPress={() => onDecrement(item.cartKey, item.quantity)}
+              onPress={() => onDecrement(item.id, item.quantity)}
               style={({ pressed }) => [
                 styles.stepButton,
                 !canDecrement && styles.stepButtonDisabled,
@@ -97,7 +160,7 @@ export function CartItemCard({
               ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: !canDecrement }}
-              accessibilityLabel={`Decrease quantity of ${item.productName}`}>
+              accessibilityLabel={`Decrease quantity of ${productName}`}>
               <Ionicons
                 name="remove"
                 size={16}
@@ -106,14 +169,18 @@ export function CartItemCard({
             </Pressable>
 
             <View style={styles.qtyBox}>
-              <Text style={styles.qtyText} accessibilityLabel={`Quantity ${item.quantity}`}>
-                {item.quantity}
-              </Text>
+              {pending ? (
+                <ActivityIndicator size="small" color={Palette.terracotta} />
+              ) : (
+                <Text style={styles.qtyText} accessibilityLabel={`Quantity ${item.quantity}`}>
+                  {item.quantity}
+                </Text>
+              )}
             </View>
 
             <Pressable
               disabled={!canIncrement}
-              onPress={() => onIncrement(item.cartKey, item.quantity)}
+              onPress={() => onIncrement(item.id, item.quantity)}
               style={({ pressed }) => [
                 styles.stepButton,
                 !canIncrement && styles.stepButtonDisabled,
@@ -121,7 +188,7 @@ export function CartItemCard({
               ]}
               accessibilityRole="button"
               accessibilityState={{ disabled: !canIncrement }}
-              accessibilityLabel={`Increase quantity of ${item.productName}`}>
+              accessibilityLabel={`Increase quantity of ${productName}`}>
               <Ionicons
                 name="add"
                 size={16}
@@ -130,16 +197,26 @@ export function CartItemCard({
             </Pressable>
           </View>
 
-          {!canIncrement ? (
-            <Text style={styles.stockLimitHint}>Max stock ({item.maxStock})</Text>
+          {item.is_purchasable && item.quantity >= effectiveMax ? (
+            <Text style={styles.stockLimitHint}>
+              {item.stock_quantity !== null && item.stock_quantity <= MAX_CART_ITEM_QUANTITY
+                ? `Max stock (${item.stock_quantity})`
+                : `Max ${MAX_CART_ITEM_QUANTITY} per item`}
+            </Text>
           ) : null}
         </View>
 
         <Pressable
-          onPress={() => onRemove(item.cartKey)}
-          style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
+          disabled={controlsLocked}
+          onPress={() => onRemove(item.id)}
+          style={({ pressed }) => [
+            styles.removeButton,
+            controlsLocked && styles.stepButtonDisabled,
+            pressed && !controlsLocked && styles.pressed,
+          ]}
           accessibilityRole="button"
-          accessibilityLabel={`Remove ${item.productName} from cart`}>
+          accessibilityState={{ disabled: controlsLocked }}
+          accessibilityLabel={`Remove ${productName} from cart`}>
           <Ionicons name="trash-outline" size={16} color={Palette.error} />
           <Text style={styles.removeText}>Remove</Text>
         </Pressable>
@@ -157,6 +234,35 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: Spacing.md,
     ...CardShadow,
+  },
+  cardUnavailable: {
+    borderColor: '#E5B4B4',
+  },
+  unavailableBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    backgroundColor: '#FBEAEA',
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.sm,
+  },
+  unavailableCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  unavailableBadgeText: {
+    fontFamily: FontFamilies.bodyBold,
+    fontSize: 11.5,
+    color: Palette.error,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  unavailableReason: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Palette.charcoal,
   },
   topRow: {
     flexDirection: 'row',
@@ -187,6 +293,11 @@ const styles = StyleSheet.create({
   artisanName: {
     fontFamily: FontFamilies.bodyRegular,
     fontSize: 12.5,
+    color: Palette.textSecondary,
+  },
+  variantTitle: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
     color: Palette.textSecondary,
   },
   variationsRow: {
@@ -225,6 +336,9 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     color: Palette.forestGreen,
   },
+  lineTotalMuted: {
+    color: Palette.textMuted,
+  },
   divider: {
     height: 1,
     backgroundColor: Palette.border,
@@ -240,6 +354,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    flexWrap: 'wrap',
   },
   stepper: {
     flexDirection: 'row',
@@ -249,6 +364,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.border,
     overflow: 'hidden',
+  },
+  stepperMuted: {
+    opacity: 0.65,
   },
   stepButton: {
     width: 36,

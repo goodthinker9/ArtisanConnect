@@ -5,14 +5,14 @@ import { useCart } from '@/context/CartContext';
 import { useFavorites } from '@/context/FavoritesContext';
 
 /**
- * Keeps cart and wishlist data scoped to the current account:
- * - Guest cart is preserved when a guest signs in for the first time.
- * - Cart and wishlist are cleared on logout.
- * - Cart and wishlist are cleared when a different account signs in.
+ * Keeps local cart and wishlist state scoped to the active account:
+ * - Local cart memory and wishlist are cleared on logout.
+ * - Local cart memory and wishlist are cleared when switching accounts.
+ * - Never deletes the customer's persistent backend cart on logout/switch.
  */
 export function SessionResetBridge() {
   const { isAuthenticated, user } = useAuth();
-  const { clearCart } = useCart();
+  const { resetLocalCart } = useCart();
   const { clearFavorites } = useFavorites();
   const lastUserIdRef = useRef<string | null>(null);
 
@@ -23,7 +23,7 @@ export function SessionResetBridge() {
 
     if (currentUserId) {
       if (previousUserId && previousUserId !== currentUserId) {
-        clearCart();
+        resetLocalCart();
         clearFavorites();
       }
       lastUserIdRef.current = currentUserId;
@@ -31,11 +31,11 @@ export function SessionResetBridge() {
     }
 
     if (previousUserId) {
-      clearCart();
+      resetLocalCart();
       clearFavorites();
       lastUserIdRef.current = null;
     }
-  }, [clearCart, clearFavorites, currentUserId]);
+  }, [clearFavorites, currentUserId, resetLocalCart]);
 
   return null;
 }

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
@@ -8,9 +8,18 @@ import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
 interface CartHeaderProps {
   totalQuantity: number;
   onPressBack: () => void;
+  showClear?: boolean;
+  clearing?: boolean;
+  onPressClear?: () => void;
 }
 
-export function CartHeader({ totalQuantity, onPressBack }: CartHeaderProps) {
+export function CartHeader({
+  totalQuantity,
+  onPressBack,
+  showClear = false,
+  clearing = false,
+  onPressClear,
+}: CartHeaderProps) {
   return (
     <View style={styles.wrapper}>
       <View style={styles.row}>
@@ -26,10 +35,32 @@ export function CartHeader({ totalQuantity, onPressBack }: CartHeaderProps) {
           Shopping Cart
         </Text>
 
-        <View style={styles.countBadge}>
-          <Text style={styles.countText}>
-            {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
-          </Text>
+        <View style={styles.rightActions}>
+          {showClear && onPressClear ? (
+            <Pressable
+              disabled={clearing}
+              onPress={onPressClear}
+              style={({ pressed }) => [
+                styles.clearButton,
+                clearing && styles.disabled,
+                pressed && !clearing && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: clearing, busy: clearing }}
+              accessibilityLabel="Clear cart">
+              {clearing ? (
+                <ActivityIndicator size="small" color={Palette.error} />
+              ) : (
+                <Text style={styles.clearText}>Clear</Text>
+              )}
+            </Pressable>
+          ) : null}
+
+          <View style={styles.countBadge}>
+            <Text style={styles.countText}>
+              {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -63,12 +94,33 @@ const styles = StyleSheet.create({
   title: {
     flex: 1,
     fontFamily: FontFamilies.headingBold,
-    fontSize: 21,
+    fontSize: 20,
     color: Palette.charcoal,
     textAlign: 'center',
   },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  clearButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: '#E5B4B4',
+    backgroundColor: '#FBEAEA',
+    minHeight: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 11.5,
+    color: Palette.error,
+  },
   countBadge: {
-    minWidth: 64,
+    minWidth: 60,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radius.pill,
@@ -79,6 +131,9 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 11.5,
     color: Palette.forestGreen,
+  },
+  disabled: {
+    opacity: 0.5,
   },
   pressed: {
     opacity: 0.72,
