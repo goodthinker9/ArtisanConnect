@@ -7,12 +7,15 @@ import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { AppError } from './utils/errors';
 import { addressesRouter } from './modules/addresses/addresses.routes';
+import { adminOrdersRouter } from './modules/admin/adminOrders.routes';
 import { artisanVerificationsRouter } from './modules/admin/artisanVerifications.routes';
 import { productModerationRouter } from './modules/admin/productModeration.routes';
 import { artisanDocumentsRouter } from './modules/artisans/artisanDocuments.routes';
 import { artisanProductsRouter } from './modules/artisans/artisanProducts.routes';
 import { artisansRouter } from './modules/artisans/artisans.routes';
 import { authRouter } from './modules/auth/auth.routes';
+import { cartRouter } from './modules/cart/cart.routes';
+import { ordersRouter } from './modules/orders/orders.routes';
 import {
   categoriesAdminRouter,
   categoriesPublicRouter,
@@ -81,6 +84,8 @@ export function createApp(): Express {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/users', usersRouter);
   app.use('/api/v1/addresses', addressesRouter);
+  app.use('/api/v1/cart', cartRouter);
+  app.use('/api/v1/orders', ordersRouter);
   app.use('/api/v1/artisans/me/documents', artisanDocumentsRouter);
   app.use('/api/v1/artisans/me/products', artisanProductsRouter);
   app.use('/api/v1/artisans', artisansRouter);
@@ -89,6 +94,7 @@ export function createApp(): Express {
   app.use('/api/v1/admin/categories', categoriesAdminRouter);
   app.use('/api/v1/admin/artisans/verifications', artisanVerificationsRouter);
   app.use('/api/v1/admin/products', productModerationRouter);
+  app.use('/api/v1/admin/orders', adminOrdersRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

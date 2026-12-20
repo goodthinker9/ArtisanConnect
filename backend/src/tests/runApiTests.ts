@@ -8,6 +8,9 @@ import { runPhase2bArtisanReviewsTests } from './phase2bArtisanReviewsApiTest';
 import { runPhase2cArtisanProductsTests } from './phase2cArtisanProductsApiTest';
 import { runPhase2cAdminProductModerationTests } from './phase2cAdminProductModerationApiTest';
 import { runPhase2cPublicProductsTests } from './phase2cPublicProductsApiTest';
+import { runPhase3AdminOrdersTests } from './phase3AdminOrdersApiTest';
+import { runPhase3CustomerCartTests } from './phase3CustomerCartApiTest';
+import { runPhase3CustomerOrdersTests } from './phase3CustomerOrdersApiTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -29,6 +32,12 @@ async function runAllApiTests(): Promise<void> {
     await runPhase2cAdminProductModerationTests(false);
     console.log('\n=== Running Phase 2C Public Products API Tests ===');
     await runPhase2cPublicProductsTests(false);
+    console.log('\n=== Running Phase 3 Admin Orders API Tests ===');
+    await runPhase3AdminOrdersTests(false);
+    console.log('\n=== Running Phase 3 Customer Cart API Tests ===');
+    await runPhase3CustomerCartTests(false);
+    console.log('\n=== Running Phase 3 Customer Orders API Tests ===');
+    await runPhase3CustomerOrdersTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});
