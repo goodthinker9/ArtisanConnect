@@ -2,17 +2,17 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { ORDER_FILTERS, OrderFilterKey } from '@/data/ordersData';
+import { ORDER_STATUS_FILTERS, OrderStatusFilter } from '@/utils/orderFormatting';
 
 interface OrderFilterTabsProps {
-  selectedFilter: OrderFilterKey;
-  counts: Record<OrderFilterKey, number>;
-  onSelectFilter: (filterKey: OrderFilterKey) => void;
+  selectedFilter: OrderStatusFilter;
+  disabled?: boolean;
+  onSelectFilter: (filterKey: OrderStatusFilter) => void;
 }
 
 export function OrderFilterTabs({
   selectedFilter,
-  counts,
+  disabled = false,
   onSelectFilter,
 }: OrderFilterTabsProps) {
   return (
@@ -21,30 +21,28 @@ export function OrderFilterTabs({
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}>
-        {ORDER_FILTERS.map((filter) => {
+        {ORDER_STATUS_FILTERS.map((filter) => {
           const isSelected = selectedFilter === filter.key;
-          const count = counts[filter.key];
 
           return (
             <Pressable
               key={filter.key}
               onPress={() => onSelectFilter(filter.key)}
+              disabled={disabled}
+              hitSlop={4}
               style={({ pressed }) => [
                 styles.chip,
                 isSelected && styles.chipSelected,
-                pressed && styles.pressed,
+                disabled && styles.disabled,
+                pressed && !disabled && styles.pressed,
               ]}
               accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={`${filter.label} orders (${count})`}>
+              accessibilityState={{ selected: isSelected, disabled }}
+              accessibilityLabel={`Filter orders by ${filter.label}`}>
+              {isSelected ? <View style={styles.selectedDot} /> : null}
               <Text style={[styles.label, isSelected && styles.labelSelected]}>
                 {filter.label}
               </Text>
-              <View style={[styles.countPill, isSelected && styles.countPillSelected]}>
-                <Text style={[styles.countText, isSelected && styles.countTextSelected]}>
-                  {count}
-                </Text>
-              </View>
             </Pressable>
           );
         })}
@@ -55,27 +53,33 @@ export function OrderFilterTabs({
 
 const styles = StyleSheet.create({
   wrapper: {
-    paddingVertical: Spacing.sm,
+    paddingVertical: Spacing.xs,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.md,
     gap: Spacing.sm,
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: 36,
     backgroundColor: Palette.surface,
     borderWidth: 1,
     borderColor: Palette.border,
     borderRadius: Radius.pill,
     paddingVertical: 7,
-    paddingLeft: 14,
-    paddingRight: 8,
+    paddingHorizontal: 14,
   },
   chipSelected: {
-    backgroundColor: Palette.terracotta,
-    borderColor: Palette.terracotta,
+    backgroundColor: Palette.forestGreen,
+    borderColor: Palette.forestGreen,
+  },
+  selectedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: Palette.gold,
   },
   label: {
     fontFamily: FontFamilies.bodyMedium,
@@ -86,25 +90,8 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodySemiBold,
     color: Palette.surface,
   },
-  countPill: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: Palette.warmIvory,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  countPillSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  countText: {
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 11,
-    color: Palette.textSecondary,
-  },
-  countTextSelected: {
-    color: Palette.surface,
+  disabled: {
+    opacity: 0.65,
   },
   pressed: {
     opacity: 0.82,
