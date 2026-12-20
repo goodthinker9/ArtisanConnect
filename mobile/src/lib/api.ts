@@ -86,6 +86,7 @@ export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   accessToken?: string;
+  signal?: AbortSignal;
 }
 
 export async function apiRequest<T>(
@@ -93,6 +94,21 @@ export async function apiRequest<T>(
   options: ApiRequestOptions = {}
 ): Promise<T> {
   const controller = new AbortController();
+  let callerAborted = false;
+
+  const onCallerAbort = () => {
+    callerAborted = true;
+    controller.abort();
+  };
+
+  if (options.signal) {
+    if (options.signal.aborted) {
+      onCallerAbort();
+    } else {
+      options.signal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   const headers: Record<string, string> = {
@@ -114,6 +130,9 @@ export async function apiRequest<T>(
       signal: controller.signal,
     });
   } catch (error) {
+    if (callerAborted) {
+      throw new ApiNetworkError('Request was cancelled.');
+    }
     if (__DEV__) {
       console.warn('ArtisanConnect API network error', {
         name: error instanceof Error ? error.name : String(error),
@@ -123,6 +142,9 @@ export async function apiRequest<T>(
     throw new ApiNetworkError('Could not reach the ArtisanConnect server.');
   } finally {
     clearTimeout(timeoutId);
+    if (options.signal) {
+      options.signal.removeEventListener('abort', onCallerAbort);
+    }
   }
 
   let payload: unknown = null;

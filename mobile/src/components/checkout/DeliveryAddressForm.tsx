@@ -164,7 +164,7 @@ export function DeliveryAddressForm({
           value={values.deliveryInstructions}
           placeholder="Gate code, call upon arrival, or preferred drop-off note"
           error={errors.deliveryInstructions}
-          showError={false}
+          showError={Boolean(touched.deliveryInstructions)}
           onChangeText={(text) => onChangeField('deliveryInstructions', text)}
           onBlur={() => onBlurField('deliveryInstructions')}
           multiline

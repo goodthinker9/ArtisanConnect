@@ -3,11 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
-import { CartItem } from '@/context/CartContext';
-import { formatEtbPrice, getVariationDisplayEntries } from '@/data/homeData';
+import { formatEtbPrice } from '@/data/homeData';
+import { CustomerCartItem } from '@/types/cart';
 
 interface CheckoutOrderSummaryProps {
-  items: CartItem[];
+  items: CustomerCartItem[];
   totalQuantity: number;
   subtotalEtb: number;
 }
@@ -28,37 +28,55 @@ export function CheckoutOrderSummary({
 
       <View style={styles.card}>
         {items.map((item, idx) => {
-          const variations = getVariationDisplayEntries(
-            item.productId,
-            item.selectedVariations
-          );
+          const productName = item.product_name ?? 'Unavailable item';
+          const artisanName = item.artisan_name ?? 'Artisan workshop unavailable';
+          const variantTitle =
+            item.variant_title && item.variant_title !== 'Standard'
+              ? item.variant_title
+              : null;
+          const unitPriceText =
+            item.unit_price_etb !== null
+              ? formatEtbPrice(item.unit_price_etb)
+              : 'Price unavailable';
+          const lineTotalText =
+            item.line_total_etb !== null
+              ? formatEtbPrice(item.line_total_etb)
+              : 'Unavailable';
 
           return (
-            <React.Fragment key={item.cartKey}>
+            <React.Fragment key={item.id}>
               {idx > 0 ? <View style={styles.divider} /> : null}
 
               <View style={styles.itemRow}>
                 <SafeImage
-                  source={item.image}
-                  alt={item.productName}
+                  source={item.primary_image_url ?? ''}
+                  alt={productName}
                   style={styles.image}
-                  fallbackLabel={item.productName}
+                  fallbackLabel={productName}
                 />
 
                 <View style={styles.itemInfo}>
                   <Text style={styles.productName} numberOfLines={2}>
-                    {item.productName}
+                    {productName}
                   </Text>
                   <Text style={styles.artisanName} numberOfLines={1}>
-                    {item.artisanName}
+                    {artisanName}
                   </Text>
 
-                  {variations.length > 0 ? (
+                  {variantTitle ? (
+                    <Text style={styles.variantTitle} numberOfLines={1}>
+                      Variant: {variantTitle}
+                    </Text>
+                  ) : null}
+
+                  {item.selected_options.length > 0 ? (
                     <View style={styles.variationsWrap}>
-                      {variations.map((entry) => (
-                        <View key={entry.id} style={styles.variationPill}>
+                      {item.selected_options.map((option) => (
+                        <View
+                          key={`${option.option_name}:${option.value}`}
+                          style={styles.variationPill}>
                           <Text style={styles.variationText}>
-                            {entry.label}: {entry.value}
+                            {option.option_name}: {option.value}
                           </Text>
                         </View>
                       ))}
@@ -67,11 +85,9 @@ export function CheckoutOrderSummary({
 
                   <View style={styles.priceQtyRow}>
                     <Text style={styles.unitMeta}>
-                      Qty: {item.quantity} × {formatEtbPrice(item.priceEtb)}
+                      Qty: {item.quantity} × {unitPriceText}
                     </Text>
-                    <Text style={styles.lineTotal}>
-                      {formatEtbPrice(item.priceEtb * item.quantity)}
-                    </Text>
+                    <Text style={styles.lineTotal}>{lineTotalText}</Text>
                   </View>
                 </View>
               </View>
@@ -142,6 +158,11 @@ const styles = StyleSheet.create({
   artisanName: {
     fontFamily: FontFamilies.bodyRegular,
     fontSize: 12,
+    color: Palette.textSecondary,
+  },
+  variantTitle: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 11.5,
     color: Palette.textSecondary,
   },
   variationsWrap: {
