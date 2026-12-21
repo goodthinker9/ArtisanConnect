@@ -634,9 +634,9 @@ export default function CheckoutScreen() {
       }
 
       router.replace({
-        pathname: '/order/[id]',
+        pathname: '/payment',
         params: {
-          id: createdOrder.order.id,
+          orderId: createdOrder.order.id,
           created: '1',
           ref: createdOrder.order.order_reference,
           total: String(createdOrder.order.total_etb),
@@ -767,8 +767,8 @@ export default function CheckoutScreen() {
               <Text style={styles.blockedTitle}>Order Placed</Text>
               <Text style={styles.orderRefText}>{placedOrder.order.order_reference}</Text>
               <Text style={styles.blockedText}>
-                Your order has been placed ({formatEtbPrice(placedOrder.order.total_etb)}).
-                Payment integration is coming next. Your order is currently awaiting payment.
+                Your order has been placed ({formatEtbPrice(placedOrder.order.total_etb)})
+                and is awaiting Chapa payment.
               </Text>
 
               {postOrderCartWarning ? (
@@ -795,6 +795,24 @@ export default function CheckoutScreen() {
               <Pressable
                 onPress={() =>
                   router.replace({
+                    pathname: '/payment',
+                    params: {
+                      orderId: placedOrder.order.id,
+                      created: '1',
+                      ref: placedOrder.order.order_reference,
+                      total: String(placedOrder.order.total_etb),
+                    },
+                  })
+                }
+                style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="Proceed to Chapa Payment">
+                <Text style={styles.blockedButtonText}>Proceed to Chapa Payment</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() =>
+                  router.replace({
                     pathname: '/order/[id]',
                     params: {
                       id: placedOrder.order.id,
@@ -804,10 +822,10 @@ export default function CheckoutScreen() {
                     },
                   })
                 }
-                style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="View Order Details">
-                <Text style={styles.blockedButtonText}>View Order Details</Text>
+                <Text style={styles.secondaryActionBtnText}>View Order Details</Text>
               </Pressable>
             </View>
           </View>

@@ -1,10 +1,21 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Linking from 'expo-linking';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import {
   CardShadow,
   FontFamilies,
@@ -13,122 +24,1175 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
-import { useCart } from '@/context/CartContext';
+import { useAuth } from '@/context/AuthContext';
 import { formatEtbPrice } from '@/data/homeData';
+import { ApiError, ApiNetworkError, ApiTimeoutError } from '@/lib/api';
+import { formatOrderError, getCustomerOrder } from '@/services/ordersApi';
+import {
+  formatPaymentError,
+  initiateOrderPayment,
+  isValidPaymentTxRef,
+  verifyOrderPayment,
+} from '@/services/paymentsApi';
+import { isValidUuid } from '@/services/productsApi';
+import { CustomerOrderDetailResult, CustomerOrderPayment } from '@/types/order';
+import { VerifyPaymentResult } from '@/types/payment';
+import { generatePaymentIdempotencyKey } from '@/utils/idempotency';
+import { formatOrderDate, getPaymentStatusMeta } from '@/utils/orderFormatting';
+import {
+  applyVerifyResultToOrderDetail,
+  clearStoredPaymentAttempt,
+  CONFIRMED_ORDER_STATUSES,
+  isMatchingPaymentDeepLink,
+  isValidHttpsCheckoutUrl,
+  readStoredPaymentAttempt,
+  resolveConfiguredHttpsReturnUrl,
+  saveStoredPaymentAttempt,
+} from '@/utils/paymentAttemptStorage';
 
-function pickParam(value: string | string[] | undefined, fallback: string): string {
-  if (Array.isArray(value)) return value[0] || fallback;
-  return value || fallback;
+interface SessionAttemptState {
+  customerId: string;
+  orderId: string;
+  idempotencyKey: string;
+  txRef: string | null;
+  checkoutUrl: string | null;
+  uncertain: boolean;
 }
 
-export default function PaymentPlaceholderScreen() {
+function pickParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? '';
+  return value ?? '';
+}
+
+export default function ChapaPaymentScreen() {
   const params = useLocalSearchParams<{
-    recipient?: string | string[];
-    city?: string | string[];
-    region?: string | string[];
-    method?: string | string[];
+    orderId?: string | string[];
+    created?: string | string[];
+    ref?: string | string[];
   }>();
 
-  const { totalQuantity, subtotalEtb } = useCart();
+  const orderId = pickParam(params.orderId).trim();
+  const justCreated = pickParam(params.created) === '1';
+  const fallbackRef = pickParam(params.ref).trim();
 
-  const recipient = pickParam(params.recipient, 'Customer');
-  const city = pickParam(params.city, '');
-  const region = pickParam(params.region, '');
-  const method = pickParam(params.method, 'Chapa Payment (Planned)');
+  const { isAuthenticated, user, accessToken } = useAuth();
+  const isGuest = !isAuthenticated || !user;
+  const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
+  const isActiveCustomer =
+    isAuthenticated &&
+    user?.role === 'customer' &&
+    user?.account_status === 'active' &&
+    Boolean(accessToken);
+  const activeCustomerId = isActiveCustomer && user ? user.id : null;
+  const isValidOrderId = isValidUuid(orderId);
 
-  const handleBackToCheckout = () => {
+  const [detail, setDetail] = useState<CustomerOrderDetailResult | null>(null);
+  const [loadingOrder, setLoadingOrder] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [sessionAttempt, setSessionAttempt] = useState<SessionAttemptState | null>(null);
+  const [verifyResult, setVerifyResult] = useState<VerifyPaymentResult | null>(null);
+
+  const [initiating, setInitiating] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  const epochRef = useRef(0);
+  const ownerCustomerIdRef = useRef<string | null>(activeCustomerId);
+  const accessTokenRef = useRef<string | null>(accessToken);
+  const orderAbortRef = useRef<AbortController | null>(null);
+  const paymentAbortRef = useRef<AbortController | null>(null);
+
+  const initiatingRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const browserOpenRef = useRef(false);
+  const awaitingReturnVerifyTxRef = useRef<string | null>(null);
+  const sessionAttemptRef = useRef<SessionAttemptState | null>(null);
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
+
+  accessTokenRef.current = accessToken;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      orderAbortRef.current?.abort();
+      paymentAbortRef.current?.abort();
+    };
+  }, []);
+
+  const updateSessionAttempt = useCallback((next: SessionAttemptState | null) => {
+    sessionAttemptRef.current = next;
+    setSessionAttempt(next);
+  }, []);
+
+  const loadOrderDetail = useCallback(
+    async (
+      expectedCustomerId: string,
+      targetOrderId: string,
+      options?: { silent?: boolean }
+    ): Promise<CustomerOrderDetailResult | null> => {
+      const token = accessTokenRef.current;
+      if (
+        !token ||
+        ownerCustomerIdRef.current !== expectedCustomerId ||
+        !isValidUuid(targetOrderId)
+      ) {
+        return null;
+      }
+
+      orderAbortRef.current?.abort();
+      const controller = new AbortController();
+      orderAbortRef.current = controller;
+      const capturedEpoch = epochRef.current;
+
+      if (mountedRef.current && !options?.silent) {
+        setLoadingOrder(true);
+        setLoadError(null);
+      }
+
+      try {
+        const result = await getCustomerOrder(token, targetOrderId, controller.signal);
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          epochRef.current !== capturedEpoch ||
+          ownerCustomerIdRef.current !== expectedCustomerId
+        ) {
+          return null;
+        }
+        setDetail(result);
+        setLoadError(null);
+        return result;
+      } catch (err) {
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          epochRef.current !== capturedEpoch ||
+          ownerCustomerIdRef.current !== expectedCustomerId
+        ) {
+          return null;
+        }
+        if (!options?.silent) {
+          setLoadError(formatOrderError(err));
+        }
+        return null;
+      } finally {
+        if (orderAbortRef.current === controller) {
+          orderAbortRef.current = null;
+        }
+        if (
+          mountedRef.current &&
+          epochRef.current === capturedEpoch &&
+          ownerCustomerIdRef.current === expectedCustomerId &&
+          !options?.silent
+        ) {
+          setLoadingOrder(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    ownerCustomerIdRef.current = activeCustomerId;
+    epochRef.current += 1;
+    orderAbortRef.current?.abort();
+    paymentAbortRef.current?.abort();
+    initiatingRef.current = false;
+    verifyingRef.current = false;
+    browserOpenRef.current = false;
+    awaitingReturnVerifyTxRef.current = null;
+    sessionAttemptRef.current = null;
+
+    setDetail(null);
+    setLoadingOrder(false);
+    setLoadError(null);
+    setSessionAttempt(null);
+    setVerifyResult(null);
+    setInitiating(false);
+    setVerifying(false);
+    setActionError(null);
+    setInfoNotice(null);
+
+    if (!activeCustomerId || !isValidOrderId) {
+      return;
+    }
+
+    const capturedEpoch = epochRef.current;
+    void readStoredPaymentAttempt(activeCustomerId, orderId).then((stored) => {
+      if (
+        !mountedRef.current ||
+        epochRef.current !== capturedEpoch ||
+        ownerCustomerIdRef.current !== activeCustomerId ||
+        !stored ||
+        sessionAttemptRef.current
+      ) {
+        return;
+      }
+      updateSessionAttempt({
+        customerId: stored.customerId,
+        orderId: stored.orderId,
+        idempotencyKey: stored.idempotencyKey,
+        txRef: stored.txRef,
+        checkoutUrl: null,
+        uncertain: false,
+      });
+    });
+
+    void loadOrderDetail(activeCustomerId, orderId, { silent: false });
+  }, [activeCustomerId, isValidOrderId, loadOrderDetail, orderId, updateSessionAttempt]);
+
+  const activeDbPayment = useMemo<CustomerOrderPayment | null>(() => {
+    if (!detail) return null;
+    return (
+      detail.payments.find(
+        (p) => p.payment_status === 'initiated' || p.payment_status === 'pending'
+      ) ?? null
+    );
+  }, [detail]);
+
+  const succeededDbPayment = useMemo<CustomerOrderPayment | null>(() => {
+    if (!detail) return null;
+    return detail.payments.find((p) => p.payment_status === 'succeeded') ?? null;
+  }, [detail]);
+
+  const latestDbPayment = useMemo<CustomerOrderPayment | null>(
+    () => detail?.payments[0] ?? null,
+    [detail]
+  );
+
+  const verifiableTxRef = useMemo<string | null>(() => {
+    if (activeDbPayment && isValidPaymentTxRef(activeDbPayment.tx_ref)) {
+      return activeDbPayment.tx_ref;
+    }
+    if (
+      sessionAttempt &&
+      sessionAttempt.orderId === orderId &&
+      sessionAttempt.txRef &&
+      isValidPaymentTxRef(sessionAttempt.txRef)
+    ) {
+      return sessionAttempt.txRef;
+    }
+    return null;
+  }, [activeDbPayment, orderId, sessionAttempt]);
+
+  const verifiableTxRefMutable = useRef<string | null>(null);
+  verifiableTxRefMutable.current = verifiableTxRef;
+
+  const verifyTxRef = useCallback(
+    async (targetTxRef: string, options?: { auto?: boolean }) => {
+      const customerId = ownerCustomerIdRef.current;
+      const token = accessTokenRef.current;
+      if (
+        !customerId ||
+        !token ||
+        !isValidOrderId ||
+        !isValidPaymentTxRef(targetTxRef) ||
+        verifyingRef.current
+      ) {
+        return;
+      }
+
+      verifyingRef.current = true;
+      awaitingReturnVerifyTxRef.current = null;
+      const capturedEpoch = epochRef.current;
+      const controller = new AbortController();
+      paymentAbortRef.current?.abort();
+      paymentAbortRef.current = controller;
+
+      if (mountedRef.current) {
+        setVerifying(true);
+        setActionError(null);
+        if (options?.auto) {
+          setInfoNotice('Checking payment confirmation with Chapa...');
+        } else {
+          setInfoNotice(null);
+        }
+      }
+
+      try {
+        const result = await verifyOrderPayment(token, targetTxRef, controller.signal);
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          epochRef.current !== capturedEpoch ||
+          ownerCustomerIdRef.current !== customerId
+        ) {
+          return;
+        }
+
+        setVerifyResult(result);
+        setDetail((prev) => applyVerifyResultToOrderDetail(prev, result));
+
+        if (result.payment_status === 'succeeded' && result.is_server_verified) {
+          updateSessionAttempt(null);
+          void clearStoredPaymentAttempt(customerId, orderId);
+          setInfoNotice(
+            result.requires_refund_review
+              ? 'Payment was verified after order cancellation and flagged for refund review.'
+              : 'Payment verified and order confirmed.'
+          );
+          await loadOrderDetail(customerId, orderId, { silent: true });
+          return;
+        }
+
+        if (
+          result.payment_status === 'failed' ||
+          result.payment_status === 'cancelled'
+        ) {
+          // Rotate only after terminal failure/cancellation is authoritatively confirmed.
+          updateSessionAttempt(null);
+          void clearStoredPaymentAttempt(customerId, orderId);
+          setInfoNotice(
+            result.payment_status === 'cancelled'
+              ? 'This payment attempt was cancelled. You can start a new Chapa payment attempt for this order.'
+              : 'This payment attempt did not succeed. You can safely start a new Chapa payment attempt.'
+          );
+          await loadOrderDetail(customerId, orderId, { silent: true });
+          return;
+        }
+
+        setInfoNotice(
+          'Payment is still awaiting confirmation from Chapa. You can resume checkout or verify again shortly.'
+        );
+        await loadOrderDetail(customerId, orderId, { silent: true });
+      } catch (err) {
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          epochRef.current !== capturedEpoch ||
+          ownerCustomerIdRef.current !== customerId
+        ) {
+          return;
+        }
+
+        // Preserve any current session attempt key on uncertain/timeout/network failure.
+        if (err instanceof ApiTimeoutError || err instanceof ApiNetworkError) {
+          setActionError(
+            'Could not confirm payment status right now. Your order is safe — tap Verify Payment Status to check again.'
+          );
+        } else {
+          setActionError(formatPaymentError(err));
+        }
+        setInfoNotice(null);
+      } finally {
+        if (paymentAbortRef.current === controller) {
+          paymentAbortRef.current = null;
+        }
+        verifyingRef.current = false;
+        if (mountedRef.current && epochRef.current === capturedEpoch) {
+          setVerifying(false);
+        }
+      }
+    },
+    [isValidOrderId, loadOrderDetail, orderId, updateSessionAttempt]
+  );
+
+  const openCheckoutBrowser = useCallback(
+    async (checkoutUrl: string, txRef: string, capturedEpoch: number) => {
+      if (!isValidHttpsCheckoutUrl(checkoutUrl)) {
+        setActionError('Received an invalid Chapa checkout link. Please verify status or try again.');
+        return;
+      }
+
+      browserOpenRef.current = true;
+      awaitingReturnVerifyTxRef.current = txRef;
+      setActionError(null);
+      setInfoNotice('Complete payment in Chapa, then return to verify confirmation.');
+
+      try {
+        await WebBrowser.openBrowserAsync(checkoutUrl);
+      } catch {
+        if (mountedRef.current && epochRef.current === capturedEpoch) {
+          setActionError('Could not open the Chapa checkout page. Try again.');
+        }
+        return;
+      } finally {
+        browserOpenRef.current = false;
+      }
+
+      if (!mountedRef.current || epochRef.current !== capturedEpoch) {
+        return;
+      }
+
+      if (awaitingReturnVerifyTxRef.current === txRef) {
+        await verifyTxRef(txRef, { auto: true });
+      }
+    },
+    [verifyTxRef]
+  );
+
+  // Foreground AppState listener: if external browser closed/returned without resolving
+  // openBrowserAsync first, trigger single-flight backend verification automatically.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+
+      if (
+        prevState !== 'active' &&
+        nextState === 'active' &&
+        !browserOpenRef.current &&
+        awaitingReturnVerifyTxRef.current
+      ) {
+        const pendingTx = awaitingReturnVerifyTxRef.current;
+        void verifyTxRef(pendingTx, { auto: true });
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [verifyTxRef]);
+
+  // Deep-link return listener (for standalone/dev builds). Never trusts redirect params;
+  // only triggers server-side verification via verifyOrderPayment.
+  useEffect(() => {
+    if (!isValidOrderId) return;
+
+    const handleIncomingUrl = (rawUrl: string | null | undefined) => {
+      if (!rawUrl || !isMatchingPaymentDeepLink(rawUrl, orderId)) {
+        return;
+      }
+      const targetTx =
+        awaitingReturnVerifyTxRef.current ?? verifiableTxRefMutable.current;
+      if (targetTx) {
+        void verifyTxRef(targetTx, { auto: true });
+      } else if (ownerCustomerIdRef.current) {
+        void loadOrderDetail(ownerCustomerIdRef.current, orderId, { silent: true });
+      }
+    };
+
+    void Linking.getInitialURL().then((initial) => handleIncomingUrl(initial));
+    const linkingSub = Linking.addEventListener('url', (event) => {
+      handleIncomingUrl(event.url);
+    });
+
+    return () => {
+      linkingSub.remove();
+    };
+  }, [isValidOrderId, loadOrderDetail, orderId, verifyTxRef]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!browserOpenRef.current && awaitingReturnVerifyTxRef.current) {
+        void verifyTxRef(awaitingReturnVerifyTxRef.current, { auto: true });
+      }
+      return undefined;
+    }, [verifyTxRef])
+  );
+
+  const handlePayWithChapa = async () => {
+    if (initiatingRef.current || verifyingRef.current || initiating || verifying) {
+      return;
+    }
+
+    const customerId = ownerCustomerIdRef.current;
+    const token = accessTokenRef.current;
+    if (!customerId || !token || !detail) {
+      setActionError('Please sign in with an active customer account to continue.');
+      return;
+    }
+
+    if (detail.order.order_status !== 'pending' || succeededDbPayment) {
+      setActionError('This order is not eligible for a new Chapa payment.');
+      return;
+    }
+
+    // If an active attempt already exists in DB:
+    // - If we hold its checkout_url in current session memory, reopen it without re-initiating.
+    // - If we have the matching stored idempotencyKey for this active attempt, replay initiateOrderPayment
+    //   so Chapa returns the recoverable checkout_url without minting a conflicting attempt.
+    // - Otherwise, verify it first rather than minting a conflicting attempt.
+    const currentSession = sessionAttemptRef.current;
+    if (activeDbPayment) {
+      if (
+        currentSession &&
+        currentSession.txRef === activeDbPayment.tx_ref &&
+        currentSession.checkoutUrl &&
+        isValidHttpsCheckoutUrl(currentSession.checkoutUrl)
+      ) {
+        await openCheckoutBrowser(
+          currentSession.checkoutUrl,
+          activeDbPayment.tx_ref,
+          epochRef.current
+        );
+        return;
+      }
+
+      const matchesStoredActiveKey =
+        Boolean(currentSession) &&
+        currentSession?.orderId === orderId &&
+        currentSession?.customerId === customerId &&
+        (!currentSession?.txRef || currentSession.txRef === activeDbPayment.tx_ref);
+
+      if (!matchesStoredActiveKey) {
+        await verifyTxRef(activeDbPayment.tx_ref, { auto: false });
+        return;
+      }
+    }
+
+    // Reuse existing session attempt key ONLY when it does not belong to an already
+    // failed/cancelled attempt (e.g., network timeout on an earlier call or in-memory link).
+    const existingAttempt = sessionAttemptRef.current;
+    const existingBelongsToTerminalDbAttempt = Boolean(
+      existingAttempt?.txRef &&
+        detail.payments.some(
+          (payment) =>
+            payment.tx_ref === existingAttempt.txRef &&
+            (payment.payment_status === 'failed' ||
+              payment.payment_status === 'cancelled' ||
+              payment.payment_status === 'refunded')
+        )
+    );
+    const reusableAttempt =
+      existingAttempt &&
+      existingAttempt.orderId === orderId &&
+      existingAttempt.customerId === customerId &&
+      !existingBelongsToTerminalDbAttempt
+        ? existingAttempt
+        : null;
+
+    if (
+      reusableAttempt &&
+      reusableAttempt.txRef &&
+      reusableAttempt.checkoutUrl &&
+      isValidHttpsCheckoutUrl(reusableAttempt.checkoutUrl)
+    ) {
+      await openCheckoutBrowser(
+        reusableAttempt.checkoutUrl,
+        reusableAttempt.txRef,
+        epochRef.current
+      );
+      return;
+    }
+
+    const idempotencyKey = reusableAttempt
+      ? reusableAttempt.idempotencyKey
+      : generatePaymentIdempotencyKey(customerId, orderId);
+
+    updateSessionAttempt({
+      customerId,
+      orderId,
+      idempotencyKey,
+      txRef: reusableAttempt?.txRef ?? null,
+      checkoutUrl: reusableAttempt?.checkoutUrl ?? null,
+      uncertain: false,
+    });
+    void saveStoredPaymentAttempt({
+      customerId,
+      orderId,
+      idempotencyKey,
+      txRef: reusableAttempt?.txRef ?? null,
+    });
+
+    initiatingRef.current = true;
+    const capturedEpoch = epochRef.current;
+    const controller = new AbortController();
+    paymentAbortRef.current?.abort();
+    paymentAbortRef.current = controller;
+
+    setInitiating(true);
+    setActionError(null);
+    setInfoNotice(null);
+
+    try {
+      const returnUrl = resolveConfiguredHttpsReturnUrl();
+      const initiated = await initiateOrderPayment(
+        token,
+        {
+          order_id: orderId,
+          idempotency_key: idempotencyKey,
+          ...(returnUrl ? { return_url: returnUrl } : {}),
+        },
+        controller.signal
+      );
+
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        epochRef.current !== capturedEpoch ||
+        ownerCustomerIdRef.current !== customerId
+      ) {
+        return;
+      }
+
+      if (!isValidHttpsCheckoutUrl(initiated.checkout_url)) {
+        updateSessionAttempt({
+          customerId,
+          orderId,
+          idempotencyKey,
+          txRef: initiated.tx_ref,
+          checkoutUrl: null,
+          uncertain: true,
+        });
+        void saveStoredPaymentAttempt({
+          customerId,
+          orderId,
+          idempotencyKey,
+          txRef: initiated.tx_ref,
+        });
+        setActionError('Chapa returned an invalid checkout URL. Please verify status or try again.');
+        return;
+      }
+
+      updateSessionAttempt({
+        customerId,
+        orderId,
+        idempotencyKey,
+        txRef: initiated.tx_ref,
+        checkoutUrl: initiated.checkout_url,
+        uncertain: false,
+      });
+      void saveStoredPaymentAttempt({
+        customerId,
+        orderId,
+        idempotencyKey,
+        txRef: initiated.tx_ref,
+      });
+
+      void loadOrderDetail(customerId, orderId, { silent: true });
+      await openCheckoutBrowser(initiated.checkout_url, initiated.tx_ref, capturedEpoch);
+    } catch (err) {
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        epochRef.current !== capturedEpoch ||
+        ownerCustomerIdRef.current !== customerId
+      ) {
+        return;
+      }
+
+      if (err instanceof ApiTimeoutError || err instanceof ApiNetworkError) {
+        // Retain exact same idempotencyKey so Retry is safe and idempotent.
+        updateSessionAttempt({
+          customerId,
+          orderId,
+          idempotencyKey,
+          txRef: sessionAttemptRef.current?.txRef ?? null,
+          checkoutUrl: sessionAttemptRef.current?.checkoutUrl ?? null,
+          uncertain: true,
+        });
+        setActionError(
+          'Payment initiation could not be confirmed due to a timeout or connection drop. Tap Retry safely — your payment attempt key is preserved.'
+        );
+        return;
+      }
+
+      if (err instanceof ApiError && err.code === 'ACTIVE_PAYMENT_EXISTS') {
+        updateSessionAttempt(null);
+        void clearStoredPaymentAttempt(customerId, orderId);
+        await loadOrderDetail(customerId, orderId, { silent: true });
+        setActionError(
+          'An active payment attempt already exists for this order. Verify its status below before starting a new attempt.'
+        );
+        return;
+      }
+
+      if (err instanceof ApiError && err.code === 'PAYMENT_ATTEMPT_ENDED') {
+        updateSessionAttempt(null);
+        void clearStoredPaymentAttempt(customerId, orderId);
+        await loadOrderDetail(customerId, orderId, { silent: true });
+      }
+
+      if (err instanceof ApiError && err.code === 'ORDER_ALREADY_PAID') {
+        updateSessionAttempt(null);
+        void clearStoredPaymentAttempt(customerId, orderId);
+        await loadOrderDetail(customerId, orderId, { silent: true });
+      }
+
+      setActionError(formatPaymentError(err));
+    } finally {
+      if (paymentAbortRef.current === controller) {
+        paymentAbortRef.current = null;
+      }
+      initiatingRef.current = false;
+      if (mountedRef.current && epochRef.current === capturedEpoch) {
+        setInitiating(false);
+      }
+    }
+  };
+
+  const handleGoBack = () => {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/checkout');
+      router.replace('/orders');
     }
   };
+
+  const openOrderDetails = () => {
+    if (!isValidOrderId) {
+      router.replace('/orders');
+      return;
+    }
+    router.replace({
+      pathname: '/order/[id]',
+      params: { id: orderId },
+    });
+  };
+
+  const isRefundReview = Boolean(
+    verifyResult?.requires_refund_review ||
+      succeededDbPayment?.requires_refund_review ||
+      (succeededDbPayment && detail?.order.order_status === 'cancelled')
+  );
+
+  const isConfirmedPaid = Boolean(
+    !isRefundReview &&
+      detail &&
+      detail.order.order_status !== 'cancelled' &&
+      ((verifyResult?.payment_status === 'succeeded' &&
+        verifyResult.is_server_verified &&
+        !verifyResult.requires_refund_review &&
+        (verifyResult.order_status === 'confirmed' ||
+          CONFIRMED_ORDER_STATUSES.has(detail.order.order_status))) ||
+        (succeededDbPayment?.is_server_verified === true &&
+          CONFIRMED_ORDER_STATUSES.has(detail.order.order_status)))
+  );
+
+  const isOrderCancelledWithoutSuccess = Boolean(
+    detail && detail.order.order_status === 'cancelled' && !succeededDbPayment && !isRefundReview
+  );
+
+  const isOrderIneligibleNonPending = Boolean(
+    detail &&
+      detail.order.order_status !== 'pending' &&
+      !isConfirmedPaid &&
+      !isRefundReview
+  );
+
+  const hasOrphanedActiveAttempt = Boolean(
+    activeDbPayment &&
+      (!sessionAttempt ||
+        sessionAttempt.txRef !== activeDbPayment.tx_ref ||
+        !sessionAttempt.checkoutUrl)
+  );
+
+  const hasReusableSessionCheckout = Boolean(
+    sessionAttempt &&
+      sessionAttempt.orderId === orderId &&
+      sessionAttempt.txRef &&
+      sessionAttempt.checkoutUrl &&
+      isValidHttpsCheckoutUrl(sessionAttempt.checkoutUrl) &&
+      (!latestDbPayment ||
+        latestDbPayment.tx_ref === sessionAttempt.txRef ||
+        activeDbPayment?.tx_ref === sessionAttempt.txRef)
+  );
+
+  const displayPaymentStatus =
+    verifyResult?.payment_status ?? latestDbPayment?.payment_status ?? 'pending';
+  const displayIsVerified =
+    verifyResult?.is_server_verified ?? latestDbPayment?.is_server_verified ?? false;
+  const paymentMeta = getPaymentStatusMeta(displayPaymentStatus, displayIsVerified);
+
+  const canPayOrRetry = Boolean(
+    detail &&
+      detail.order.order_status === 'pending' &&
+      !succeededDbPayment &&
+      !isConfirmedPaid &&
+      !isRefundReview &&
+      !hasOrphanedActiveAttempt
+  );
+
+  const payButtonLabel = initiating
+    ? 'Starting Chapa Checkout...'
+    : hasReusableSessionCheckout
+      ? 'Open Chapa Checkout Again'
+      : sessionAttempt?.uncertain
+        ? 'Retry Chapa Payment'
+        : latestDbPayment &&
+            (latestDbPayment.payment_status === 'failed' ||
+              latestDbPayment.payment_status === 'cancelled')
+          ? 'Retry Payment with Chapa'
+          : 'Pay with Chapa';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <Pressable
-          onPress={handleBackToCheckout}
+          onPress={handleGoBack}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
           accessibilityRole="button"
-          accessibilityLabel="Back to Checkout">
+          accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
         </Pressable>
 
-        <Text style={styles.headerTitle}>Payment</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          Chapa Payment
+        </Text>
 
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Coming Soon</Text>
-        </View>
+        {detail ? (
+          <OrderStatusBadge status={detail.order.order_status} />
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
       <TibebAccentStrip />
 
-      <View style={styles.contentWrapper}>
-        <View style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="shield-checkmark-outline" size={30} color={Palette.forestGreen} />
+      {isGuest ? (
+        <View style={styles.centerWrapper}>
+          <View style={styles.stateCard}>
+            <Ionicons name="lock-closed-outline" size={34} color={Palette.forestGreen} />
+            <Text style={styles.stateTitle}>Sign In Required</Text>
+            <Text style={styles.stateText}>
+              Sign in with your customer account to complete or verify payment.
+            </Text>
+            <Pressable
+              onPress={() => router.replace('/login')}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Sign In">
+              <Text style={styles.primaryButtonText}>Sign In</Text>
+            </Pressable>
           </View>
-
-          <Text style={styles.title}>Payment Integration Planned</Text>
-          <Text style={styles.description}>
-            Chapa and Ethiopian payment processing will be connected in a future phase.
-            No order has been placed, no payment was charged, and your cart items remain
-            saved.
-          </Text>
-
-          <View style={styles.summaryBox}>
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Recipient</Text>
-              <Text style={styles.summaryValue}>{recipient}</Text>
-            </View>
-
-            {city || region ? (
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Destination</Text>
-                <Text style={styles.summaryValue}>
-                  {[city, region].filter(Boolean).join(', ')}
+        </View>
+      ) : isNonCustomerRole ? (
+        <View style={styles.centerWrapper}>
+          <View style={styles.stateCard}>
+            <Ionicons name="person-circle-outline" size={34} color={Palette.forestGreen} />
+            <Text style={styles.stateTitle}>Customer Account Required</Text>
+            <Text style={styles.stateText}>
+              Order payments are available for active customer accounts only.
+            </Text>
+            <Pressable
+              onPress={() => router.replace('/explore')}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Browse Catalog">
+              <Text style={styles.primaryButtonText}>Browse Catalog</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : !isValidOrderId ? (
+        <View style={styles.centerWrapper}>
+          <View style={styles.stateCard}>
+            <Ionicons name="alert-circle-outline" size={34} color={Palette.error} />
+            <Text style={styles.stateTitle}>Invalid Payment Link</Text>
+            <Text style={styles.stateText}>
+              The requested order identifier is not valid.
+            </Text>
+            <Pressable
+              onPress={() => router.replace('/orders')}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Go to My Orders">
+              <Text style={styles.primaryButtonText}>Go to My Orders</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : loadingOrder && !detail ? (
+        <View style={styles.centerWrapper}>
+          <View style={styles.stateCard}>
+            <ActivityIndicator size="large" color={Palette.terracotta} />
+            <Text style={styles.stateTitle}>Loading Order for Payment</Text>
+            <Text style={styles.stateText}>
+              {fallbackRef
+                ? `Retrieving authoritative total and payment eligibility for ${fallbackRef}...`
+                : 'Retrieving authoritative order total and payment eligibility...'}
+            </Text>
+          </View>
+        </View>
+      ) : loadError && !detail ? (
+        <View style={styles.centerWrapper}>
+          <View style={styles.stateCard}>
+            <Ionicons name="cloud-offline-outline" size={34} color={Palette.error} />
+            <Text style={styles.stateTitle}>Could Not Load Order</Text>
+            <Text style={styles.stateText}>{loadError}</Text>
+            <Pressable
+              onPress={() => {
+                if (activeCustomerId) {
+                  void loadOrderDetail(activeCustomerId, orderId, { silent: false });
+                }
+              }}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading order">
+              <Text style={styles.primaryButtonText}>Retry</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => router.replace('/orders')}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+              accessibilityRole="button"
+              accessibilityLabel="Go to My Orders">
+              <Text style={styles.secondaryButtonText}>Go to My Orders</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : detail ? (
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.innerColumn}>
+            {justCreated && !isConfirmedPaid && !isRefundReview ? (
+              <View style={styles.createdNoticeCard}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={20}
+                  color={Palette.forestGreenDark}
+                />
+                <Text style={styles.createdNoticeText}>
+                  Order {detail.order.order_reference} has been placed and is awaiting
+                  Chapa payment confirmation.
                 </Text>
               </View>
             ) : null}
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Selected Placeholder</Text>
-              <Text style={styles.summaryValue}>{method}</Text>
+            {/* Authoritative Order & Payment Summary */}
+            <View style={styles.card}>
+              <View style={styles.summaryHeaderRow}>
+                <View style={styles.summaryTitleBlock}>
+                  <Text style={styles.summaryLabel}>Order Reference</Text>
+                  <Text style={styles.orderReference}>{detail.order.order_reference}</Text>
+                </View>
+
+                <View
+                  style={[styles.paymentPill, { backgroundColor: paymentMeta.bg }]}>
+                  <Text style={[styles.paymentPillText, { color: paymentMeta.text }]}>
+                    {paymentMeta.label}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.divider} />
+
+              <View style={styles.amountRow}>
+                <Text style={styles.amountLabel}>Authoritative Total</Text>
+                <Text style={styles.amountValue}>
+                  {formatEtbPrice(detail.order.total_etb)}
+                </Text>
+              </View>
+
+              <View style={styles.metaRow}>
+                <Text style={styles.metaLabel}>Items</Text>
+                <Text style={styles.metaValue}>
+                  {detail.order.total_quantity}{' '}
+                  {detail.order.total_quantity === 1 ? 'unit' : 'units'}
+                </Text>
+              </View>
+
+              {verifiableTxRef || latestDbPayment?.tx_ref ? (
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaLabel}>Transaction Ref</Text>
+                  <Text style={styles.metaValueMono}>
+                    {verifiableTxRef ?? latestDbPayment?.tx_ref}
+                  </Text>
+                </View>
+              ) : null}
+
+              {(verifyResult?.provider_reference ??
+              (succeededDbPayment?.is_server_verified
+                ? succeededDbPayment.provider_reference
+                : null)) ? (
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaLabel}>Chapa Ref</Text>
+                  <Text style={styles.metaValueMono}>
+                    {verifyResult?.provider_reference ??
+                      succeededDbPayment?.provider_reference}
+                  </Text>
+                </View>
+              ) : null}
             </View>
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Items in Cart</Text>
-              <Text style={styles.summaryValue}>
-                {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
-              </Text>
-            </View>
+            {/* Status / Outcome Card */}
+            {isRefundReview ? (
+              <View style={styles.refundCard}>
+                <View style={styles.outcomeHeader}>
+                  <Ionicons name="alert-circle-outline" size={24} color="#8A5B14" />
+                  <Text style={styles.refundTitle}>
+                    Payment Received — Refund Review Required
+                  </Text>
+                </View>
+                <Text style={styles.refundBody}>
+                  Server verification confirmed payment succeeded after this order was
+                  cancelled. The order remains cancelled and has been flagged for refund
+                  review; no refund has been completed automatically yet.
+                </Text>
+                {verifyResult?.refund_review_reason ? (
+                  <Text style={styles.refundReason}>
+                    Reason: {verifyResult.refund_review_reason}
+                  </Text>
+                ) : null}
+              </View>
+            ) : isConfirmedPaid ? (
+              <View style={styles.successCard}>
+                <View style={styles.outcomeHeader}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={24}
+                    color={Palette.forestGreenDark}
+                  />
+                  <Text style={styles.successTitle}>Payment Verified & Confirmed</Text>
+                </View>
+                <Text style={styles.successBody}>
+                  Chapa confirmed your payment on the server and your order is now{' '}
+                  {detail.order.order_status}.
+                </Text>
+                {(verifyResult?.verified_at ?? succeededDbPayment?.verified_at) ? (
+                  <Text style={styles.successMeta}>
+                    Verified on{' '}
+                    {formatOrderDate(
+                      (verifyResult?.verified_at ?? succeededDbPayment?.verified_at)!,
+                      true
+                    )}
+                  </Text>
+                ) : null}
+              </View>
+            ) : isOrderIneligibleNonPending ? (
+              <View style={styles.warningCard}>
+                <View style={styles.outcomeHeader}>
+                  <Ionicons name="close-circle-outline" size={22} color={Palette.error} />
+                  <Text style={styles.warningTitle}>
+                    {isOrderCancelledWithoutSuccess
+                      ? 'Order Cancelled'
+                      : 'Order Not Eligible for Payment'}
+                  </Text>
+                </View>
+                <Text style={styles.warningBody}>
+                  This order is currently in {detail.order.order_status} status and
+                  cannot accept a new payment.
+                </Text>
+              </View>
+            ) : hasOrphanedActiveAttempt ? (
+              <View style={styles.refundCard}>
+                <View style={styles.outcomeHeader}>
+                  <Ionicons name="time-outline" size={22} color="#8A5B14" />
+                  <Text style={styles.refundTitle}>
+                    Active Payment Attempt Awaiting Verification
+                  </Text>
+                </View>
+                <Text style={styles.refundBody}>
+                  An earlier payment attempt ({activeDbPayment?.tx_ref}) is still open for
+                  this order, and its hosted checkout URL cannot be restored after leaving
+                  that session. Verify its status with Chapa first — if it failed or was
+                  cancelled, you can immediately start a new attempt.
+                </Text>
+              </View>
+            ) : latestDbPayment &&
+              (latestDbPayment.payment_status === 'failed' ||
+                latestDbPayment.payment_status === 'cancelled') &&
+              !hasReusableSessionCheckout ? (
+              <View style={styles.warningCard}>
+                <View style={styles.outcomeHeader}>
+                  <Ionicons name="alert-circle-outline" size={22} color={Palette.error} />
+                  <Text style={styles.warningTitle}>
+                    {latestDbPayment.payment_status === 'cancelled'
+                      ? 'Previous Payment Cancelled'
+                      : 'Previous Payment Failed'}
+                  </Text>
+                </View>
+                <Text style={styles.warningBody}>
+                  {latestDbPayment.failure_reason ||
+                    'Your previous Chapa attempt did not complete. Your order is still saved as pending and you can retry safely below.'}
+                </Text>
+              </View>
+            ) : null}
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Subtotal (Preview)</Text>
-              <Text style={styles.summaryHighlight}>{formatEtbPrice(subtotalEtb)}</Text>
+            {infoNotice && !isConfirmedPaid && !isRefundReview ? (
+              <View style={styles.infoBanner}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={Palette.forestGreen}
+                />
+                <Text style={styles.infoBannerText}>{infoNotice}</Text>
+              </View>
+            ) : null}
+
+            {actionError ? (
+              <View style={styles.errorBanner}>
+                <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
+                <Text style={styles.errorBannerText}>{actionError}</Text>
+              </View>
+            ) : null}
+
+            {/* Primary Payment & Verification Actions */}
+            <View style={styles.actionsCard}>
+              {canPayOrRetry ? (
+                <Pressable
+                  onPress={() => void handlePayWithChapa()}
+                  disabled={initiating || verifying}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    (initiating || verifying) && styles.buttonDisabled,
+                    pressed && !initiating && !verifying && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: initiating || verifying, busy: initiating }}
+                  accessibilityLabel={payButtonLabel}>
+                  {initiating ? (
+                    <ActivityIndicator size="small" color={Palette.surface} />
+                  ) : (
+                    <>
+                      <Ionicons name="card-outline" size={18} color={Palette.surface} />
+                      <Text style={styles.primaryButtonText}>{payButtonLabel}</Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
+
+              {verifiableTxRef && !isConfirmedPaid && !isRefundReview ? (
+                <Pressable
+                  onPress={() => void verifyTxRef(verifiableTxRef, { auto: false })}
+                  disabled={verifying || initiating}
+                  style={({ pressed }) => [
+                    styles.verifyButton,
+                    (verifying || initiating) && styles.buttonDisabled,
+                    pressed && !verifying && !initiating && styles.pressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: verifying || initiating, busy: verifying }}
+                  accessibilityLabel="Verify Payment Status">
+                  {verifying ? (
+                    <ActivityIndicator size="small" color={Palette.forestGreen} />
+                  ) : (
+                    <>
+                      <Ionicons
+                        name="refresh-circle-outline"
+                        size={18}
+                        color={Palette.forestGreen}
+                      />
+                      <Text style={styles.verifyButtonText}>Verify Payment Status</Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
+
+              <Pressable
+                onPress={openOrderDetails}
+                style={({ pressed }) => [
+                  isConfirmedPaid || isRefundReview || isOrderIneligibleNonPending
+                    ? styles.primaryButton
+                    : styles.secondaryButton,
+                  pressed && styles.pressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="View Order Details">
+                <Text
+                  style={
+                    isConfirmedPaid || isRefundReview || isOrderIneligibleNonPending
+                      ? styles.primaryButtonText
+                      : styles.secondaryButtonText
+                  }>
+                  View Order Details
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => router.replace('/orders')}
+                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                accessibilityRole="button"
+                accessibilityLabel="View My Orders">
+                <Text style={styles.secondaryButtonText}>View My Orders</Text>
+              </Pressable>
             </View>
           </View>
-
-          <View style={styles.actions}>
-            <Pressable
-              onPress={handleBackToCheckout}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Checkout">
-              <Ionicons name="arrow-back" size={16} color={Palette.surface} />
-              <Text style={styles.primaryText}>Back to Checkout</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.replace('/cart')}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              accessibilityRole="button"
-              accessibilityLabel="Return to Cart">
-              <Text style={styles.secondaryText}>Return to Cart</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
+        </ScrollView>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -137,6 +1201,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.warmIvory,
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -159,28 +1226,30 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     fontFamily: FontFamilies.headingBold,
-    fontSize: 21,
+    fontSize: 20,
     color: Palette.charcoal,
     textAlign: 'center',
   },
-  badge: {
-    backgroundColor: Palette.terracottaSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
+  headerSpacer: {
+    width: 40,
   },
-  badgeText: {
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 11,
-    color: Palette.terracotta,
-  },
-  contentWrapper: {
+  centerWrapper: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.lg,
   },
-  card: {
+  scrollContent: {
+    alignItems: 'center',
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    gap: Spacing.md,
+  },
+  stateCard: {
     width: '100%',
     maxWidth: MaxContentWidth,
     backgroundColor: Palette.surface,
@@ -192,66 +1261,228 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     ...CardShadow,
   },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Palette.forestGreenSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.xs,
-  },
-  title: {
+  stateTitle: {
     fontFamily: FontFamilies.headingBold,
-    fontSize: 20,
+    fontSize: 19,
     color: Palette.charcoal,
     textAlign: 'center',
   },
-  description: {
+  stateText: {
     fontFamily: FontFamilies.bodyRegular,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 20,
     color: Palette.textSecondary,
     textAlign: 'center',
-    marginBottom: Spacing.sm,
   },
-  summaryBox: {
-    alignSelf: 'stretch',
-    backgroundColor: Palette.warmIvory,
+  createdNoticeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.forestGreenSoft,
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
     borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  createdNoticeText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.forestGreenDark,
+  },
+  card: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Palette.border,
-    padding: Spacing.md,
+    padding: Spacing.lg,
     gap: Spacing.sm,
-    marginBottom: Spacing.md,
+    ...CardShadow,
   },
-  summaryRow: {
+  summaryHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.md,
+    gap: Spacing.sm,
+  },
+  summaryTitleBlock: {
+    flex: 1,
+    gap: 2,
   },
   summaryLabel: {
     fontFamily: FontFamilies.bodyRegular,
-    fontSize: 13,
+    fontSize: 12,
     color: Palette.textSecondary,
   },
-  summaryValue: {
-    flex: 1,
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 13.5,
+  orderReference: {
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 18,
     color: Palette.charcoal,
-    textAlign: 'right',
   },
-  summaryHighlight: {
+  paymentPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+  },
+  paymentPillText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 11.5,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Palette.border,
+    marginVertical: Spacing.xs,
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  amountLabel: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 14,
+    color: Palette.textSecondary,
+  },
+  amountValue: {
     fontFamily: FontFamilies.bodyBold,
-    fontSize: 14.5,
+    fontSize: 18,
     color: Palette.forestGreen,
   },
-  actions: {
-    width: '100%',
-    gap: Spacing.sm,
+  metaRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  metaLabel: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12.5,
+    color: Palette.textSecondary,
+  },
+  metaValue: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 12.5,
+    color: Palette.charcoal,
+  },
+  metaValueMono: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 12,
+    color: Palette.charcoal,
+  },
+  outcomeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  successCard: {
+    backgroundColor: Palette.forestGreenSoft,
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  successTitle: {
+    flex: 1,
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 17,
+    color: Palette.forestGreenDark,
+  },
+  successBody: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: Palette.forestGreenDark,
+  },
+  successMeta: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    color: Palette.forestGreen,
+  },
+  refundCard: {
+    backgroundColor: '#F7EEDB',
+    borderWidth: 1,
+    borderColor: Palette.gold,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  refundTitle: {
+    flex: 1,
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 16,
+    color: '#8A5B14',
+  },
+  refundBody: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#6E4810',
+  },
+  refundReason: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 12.5,
+    color: '#6E4810',
+  },
+  warningCard: {
+    backgroundColor: '#FBEAEA',
+    borderWidth: 1,
+    borderColor: Palette.error,
+    borderRadius: Radius.lg,
+    padding: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  warningTitle: {
+    flex: 1,
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 16,
+    color: Palette.error,
+  },
+  warningBody: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: Palette.charcoal,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.forestGreenSoft,
+    borderWidth: 1,
+    borderColor: Palette.forestGreen,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  infoBannerText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Palette.forestGreenDark,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: '#FBEAEA',
+    borderWidth: 1,
+    borderColor: Palette.error,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+  },
+  errorBannerText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Palette.error,
+  },
+  actionsCard: {
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   primaryButton: {
     flexDirection: 'row',
@@ -260,23 +1491,46 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
     backgroundColor: Palette.terracotta,
     paddingHorizontal: Spacing.xl,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderRadius: Radius.pill,
     width: '100%',
   },
-  primaryText: {
+  primaryButtonText: {
     fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 14.5,
+    fontSize: 15,
     color: Palette.surface,
   },
-  secondaryButton: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 8,
+  verifyButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs,
+    backgroundColor: Palette.surface,
+    borderWidth: 1.5,
+    borderColor: Palette.forestGreen,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: 13,
+    borderRadius: Radius.pill,
+    width: '100%',
   },
-  secondaryText: {
+  verifyButtonText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14.5,
+    color: Palette.forestGreen,
+  },
+  secondaryButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+  },
+  secondaryButtonText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 13.5,
     color: Palette.forestGreen,
+  },
+  buttonDisabled: {
+    opacity: 0.6,
   },
   pressed: {
     opacity: 0.85,

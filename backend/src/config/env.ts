@@ -21,6 +21,14 @@ const envSchema = z.object({
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1, 'SUPABASE_PUBLISHABLE_KEY is required'),
   SUPABASE_SECRET_KEY: z.string().min(1, 'SUPABASE_SECRET_KEY is required'),
   SUPABASE_JWKS_URL: z.string().url('SUPABASE_JWKS_URL must be a valid URL'),
+  CHAPA_PRIVATE_KEY: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().min(1, 'CHAPA_PRIVATE_KEY cannot be blank').optional()
+  ),
+  CHAPA_WEBHOOK_SECRET: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().min(1, 'CHAPA_WEBHOOK_SECRET cannot be blank').optional()
+  ),
 });
 
 const parsed = envSchema.safeParse(process.env);

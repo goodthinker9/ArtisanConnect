@@ -17,13 +17,22 @@ import { authRouter } from './modules/auth/auth.routes';
 import { cartRouter } from './modules/cart/cart.routes';
 import { ordersRouter } from './modules/orders/orders.routes';
 import {
+  createPaymentsRouter,
+  createWebhooksRouter,
+} from './modules/payments/payments.routes';
+import { PaymentsServiceDeps } from './modules/payments/payments.service';
+import {
   categoriesAdminRouter,
   categoriesPublicRouter,
 } from './modules/categories/categories.routes';
 import { publicProductsRouter } from './modules/products/products.routes';
 import { usersRouter } from './modules/users/users.routes';
 
-export function createApp(): Express {
+export interface CreateAppOptions {
+  paymentsDeps?: PaymentsServiceDeps;
+}
+
+export function createApp(options?: CreateAppOptions): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -49,6 +58,10 @@ export function createApp(): Express {
       credentials: true,
     })
   );
+
+  // Mount Chapa webhook raw-body route BEFORE global express.json() so HMAC-SHA256
+  // signature verification runs against the exact raw HTTP request bytes.
+  app.use('/api/v1/webhooks', createWebhooksRouter(options?.paymentsDeps));
 
   app.use(express.json({ limit: '100kb' }));
 
@@ -86,6 +99,7 @@ export function createApp(): Express {
   app.use('/api/v1/addresses', addressesRouter);
   app.use('/api/v1/cart', cartRouter);
   app.use('/api/v1/orders', ordersRouter);
+  app.use('/api/v1/payments', createPaymentsRouter(options?.paymentsDeps));
   app.use('/api/v1/artisans/me/documents', artisanDocumentsRouter);
   app.use('/api/v1/artisans/me/products', artisanProductsRouter);
   app.use('/api/v1/artisans', artisansRouter);

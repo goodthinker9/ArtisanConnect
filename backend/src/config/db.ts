@@ -73,3 +73,28 @@ export async function withAnonymousUser<T>(
     client.release();
   }
 }
+
+/**
+ * Executes a narrowly scoped server-side transaction as `service_role`
+ * exclusively for trusted backend payment verification and webhook reconciliation.
+ */
+export async function withServiceRolePaymentTransaction<T>(
+  fn: (client: PoolClient) => Promise<T>
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE service_role');
+    await client.query(
+      `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)`
+    );
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}

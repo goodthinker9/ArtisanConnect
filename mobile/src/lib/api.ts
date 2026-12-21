@@ -25,6 +25,16 @@ export class ApiNetworkError extends Error {
   }
 }
 
+export class ApiTimeoutError extends ApiNetworkError {
+  readonly timeoutMs: number;
+
+  constructor(message: string, timeoutMs: number) {
+    super(message);
+    this.name = 'ApiTimeoutError';
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 function normalizeBaseUrl(url: string): string {
   return url.replace(/\/+$/, '');
 }
@@ -87,6 +97,7 @@ export interface ApiRequestOptions {
   body?: unknown;
   accessToken?: string;
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(
@@ -95,6 +106,14 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const controller = new AbortController();
   let callerAborted = false;
+  let timedOut = false;
+
+  const effectiveTimeoutMs =
+    typeof options.timeoutMs === 'number' &&
+    Number.isFinite(options.timeoutMs) &&
+    options.timeoutMs > 0
+      ? options.timeoutMs
+      : REQUEST_TIMEOUT_MS;
 
   const onCallerAbort = () => {
     callerAborted = true;
@@ -109,7 +128,10 @@ export async function apiRequest<T>(
     }
   }
 
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, effectiveTimeoutMs);
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -132,6 +154,12 @@ export async function apiRequest<T>(
   } catch (error) {
     if (callerAborted) {
       throw new ApiNetworkError('Request was cancelled.');
+    }
+    if (timedOut) {
+      throw new ApiTimeoutError(
+        'The request to the ArtisanConnect server timed out. Please try again.',
+        effectiveTimeoutMs
+      );
     }
     if (__DEV__) {
       console.warn('ArtisanConnect API network error', {

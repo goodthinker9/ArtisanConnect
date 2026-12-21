@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import { OrderPaymentSection } from '@/components/orders/OrderPaymentSection';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import { OrderTrackingTimeline } from '@/components/orders/OrderTrackingTimeline';
 import {
@@ -29,12 +30,12 @@ import { formatEtbPrice } from '@/data/homeData';
 import { formatOrderError, getCustomerOrder } from '@/services/ordersApi';
 import { isValidUuid } from '@/services/productsApi';
 import { CustomerOrderDetailResult } from '@/types/order';
+import { VerifyPaymentResult } from '@/types/payment';
 import {
   formatOrderDate,
   formatVariationEntries,
-  getPaymentStatusMeta,
-  humanizeCodeLabel,
 } from '@/utils/orderFormatting';
+import { applyVerifyResultToOrderDetail } from '@/utils/paymentAttemptStorage';
 
 function pickParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? '';
@@ -94,7 +95,7 @@ export default function OrderDetailsScreen() {
     async (
       expectedCustomerId: string,
       targetOrderId: string,
-      options?: { isRefresh?: boolean }
+      options?: { isRefresh?: boolean; silent?: boolean }
     ) => {
       const token = accessTokenRef.current;
       if (
@@ -110,7 +111,7 @@ export default function OrderDetailsScreen() {
       abortRef.current = controller;
       const capturedEpoch = epochRef.current;
 
-      if (mountedRef.current) {
+      if (mountedRef.current && !options?.silent) {
         setError(null);
         if (options?.isRefresh) {
           setRefreshing(true);
@@ -140,7 +141,9 @@ export default function OrderDetailsScreen() {
         ) {
           return;
         }
-        setError(formatOrderError(err));
+        if (!options?.silent) {
+          setError(formatOrderError(err));
+        }
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null;
@@ -148,7 +151,8 @@ export default function OrderDetailsScreen() {
         if (
           mountedRef.current &&
           epochRef.current === capturedEpoch &&
-          ownerCustomerIdRef.current === expectedCustomerId
+          ownerCustomerIdRef.current === expectedCustomerId &&
+          !options?.silent
         ) {
           setLoading(false);
           setRefreshing(false);
@@ -157,6 +161,24 @@ export default function OrderDetailsScreen() {
     },
     []
   );
+
+  const handlePaymentRefreshOrder = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const expectedCid = ownerCustomerIdRef.current;
+      if (!expectedCid || !isValidOrderId) {
+        return;
+      }
+      await loadOrderDetail(expectedCid, orderId, {
+        isRefresh: !options?.silent,
+        silent: options?.silent,
+      });
+    },
+    [isValidOrderId, loadOrderDetail, orderId]
+  );
+
+  const handleApplyPaymentVerifyResult = useCallback((result: VerifyPaymentResult) => {
+    setDetail((prev) => applyVerifyResultToOrderDetail(prev, result));
+  }, []);
 
   useEffect(() => {
     ownerCustomerIdRef.current = activeCustomerId;
@@ -210,8 +232,7 @@ export default function OrderDetailsScreen() {
           </View>
         </View>
         <Text style={styles.confirmationBody}>
-          Your order has been placed. Payment integration is coming next. Your order is
-          currently awaiting payment.
+          Your order has been placed. Complete your Chapa payment below to confirm it.
         </Text>
       </View>
     );
@@ -515,78 +536,15 @@ export default function OrderDetailsScreen() {
               )}
             </View>
 
-            {/* Payment Records or Honest Pending State */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Payment</Text>
-              {detail.payments.length === 0 ? (
-                <View style={styles.pendingPaymentCard}>
-                  <View style={styles.pendingPaymentHeader}>
-                    <Ionicons name="time-outline" size={20} color="#8A5B14" />
-                    <Text style={styles.pendingPaymentTitle}>
-                      Payment Pending — Chapa Integration Coming Soon
-                    </Text>
-                  </View>
-                  <Text style={styles.pendingPaymentBody}>
-                    No payment has been charged for this order yet. Online payment via Chapa
-                    will be enabled in the next phase.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.listGap}>
-                  {detail.payments.map((payment) => {
-                    const paymentMeta = getPaymentStatusMeta(
-                      payment.payment_status,
-                      payment.is_server_verified
-                    );
-                    return (
-                      <View key={payment.id} style={styles.card}>
-                        <View style={styles.paymentTopRow}>
-                          <Text style={styles.paymentProvider}>
-                            {humanizeCodeLabel(payment.provider)}
-                          </Text>
-                          <View
-                            style={[
-                              styles.paymentPill,
-                              { backgroundColor: paymentMeta.bg },
-                            ]}>
-                            <Text
-                              style={[
-                                styles.paymentPillText,
-                                { color: paymentMeta.text },
-                              ]}>
-                              {paymentMeta.label}
-                            </Text>
-                          </View>
-                        </View>
-                        <InfoRow label="Transaction Ref" value={payment.tx_ref} />
-                        <InfoRow
-                          label="Amount"
-                          value={formatEtbPrice(payment.amount_etb)}
-                          bold
-                        />
-                        {payment.is_server_verified && payment.provider_reference ? (
-                          <InfoRow
-                            label="Provider Ref"
-                            value={payment.provider_reference}
-                          />
-                        ) : null}
-                        {payment.is_server_verified && payment.verified_at ? (
-                          <InfoRow
-                            label="Verified On"
-                            value={formatOrderDate(payment.verified_at, true)}
-                          />
-                        ) : null}
-                        {payment.failure_reason ? (
-                          <Text style={styles.paymentFailure}>
-                            Failure reason: {payment.failure_reason}
-                          </Text>
-                        ) : null}
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
+            {/* Payment Actions & Payment Records */}
+            <OrderPaymentSection
+              detail={detail}
+              customerId={activeCustomerId}
+              accessToken={accessToken}
+              isActiveCustomer={isActiveCustomer}
+              onRefreshOrder={handlePaymentRefreshOrder}
+              onApplyVerifyResult={handleApplyPaymentVerifyResult}
+            />
 
             {/* Real Delivery & Tracking Timeline */}
             <OrderTrackingTimeline
@@ -960,57 +918,6 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodyRegular,
     fontSize: 13,
     color: Palette.textSecondary,
-  },
-  pendingPaymentCard: {
-    backgroundColor: '#FBF5E8',
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: '#E5CE9A',
-    padding: Spacing.lg,
-    gap: Spacing.xs,
-  },
-  pendingPaymentHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  pendingPaymentTitle: {
-    flex: 1,
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 14,
-    color: '#8A5B14',
-  },
-  pendingPaymentBody: {
-    fontFamily: FontFamilies.bodyRegular,
-    fontSize: 13,
-    lineHeight: 19,
-    color: Palette.charcoal,
-  },
-  paymentTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  paymentProvider: {
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 14.5,
-    color: Palette.charcoal,
-  },
-  paymentPill: {
-    borderRadius: Radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  paymentPillText: {
-    fontFamily: FontFamilies.bodySemiBold,
-    fontSize: 11,
-  },
-  paymentFailure: {
-    fontFamily: FontFamilies.bodyMedium,
-    fontSize: 12,
-    color: Palette.error,
-    marginTop: 2,
   },
   bottomActions: {
     gap: Spacing.sm,

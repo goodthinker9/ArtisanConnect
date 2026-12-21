@@ -147,6 +147,8 @@ export interface CustomerOrderPayment {
   is_server_verified: boolean;
   verified_at: string | null;
   failure_reason: string | null;
+  requires_refund_review?: boolean;
+  refund_review_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -37,6 +37,8 @@ Required variables (never commit `backend/.env` and never expose secret keys or 
 | `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable client key |
 | `SUPABASE_SECRET_KEY` | Supabase server-only secret key |
 | `SUPABASE_JWKS_URL` | Supabase Auth JWKS public key URL |
+| `CHAPA_PRIVATE_KEY` | Server-only Chapa API v2 private key (never expose to mobile/admin clients) |
+| `CHAPA_WEBHOOK_SECRET` | Server-only Chapa webhook HMAC-SHA256 signing secret |
 
 ---
 
@@ -168,6 +170,19 @@ Base path: `/api/v1/orders` (all endpoints require an active `customer` account)
 | `GET` | `/:id` | Retrieves one owned order with item, address, payment, delivery, and tracking snapshots (`404` if missing or not owned) |
 
 Order totals, prices, item images, and delivery snapshots are computed server-side inside `create_customer_order_from_cart()` with RLS enforcement and row-level variant locking. Sensitive internal fields (`payments.raw_verification_payload`, `orders.idempotency_request_hash`, unverified `provider_reference`, internal `deliveries.notes`, and `recorded_by`) are never exposed.
+
+### Phase 3 — Customer Payments & Chapa API v2 Webhook
+
+| Method | Path | Auth | Description |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/payments/initiate` | Required (`customer`) | Calls `initiate_order_payment()` for an owned pending ETB order, creates a Chapa v2 hosted checkout session (`https://api.chapa.global/v2/payments/hosted`) using authoritative DB minor units, and returns `{ payment_id, order_id, order_reference, tx_ref, amount_etb, amount_minor, currency, payment_status, checkout_url, is_replay, created_at }` |
+| `POST` | `/api/v1/payments/:txRef/verify` | Required (`customer`) | Verifies transaction ownership, calls Chapa v2 `GET /payments/:txRef/verify` server-to-server, validates `merchant_reference`, `currency`, and minor-unit `amount`, and calls `record_verified_payment_result()` via `service_role` |
+| `POST` | `/api/v1/webhooks/chapa` | HMAC (`x-chapa-signature` / `chapa-signature`) | Buffers exact raw request bytes before `express.json()`, verifies `x-chapa-signature` (`HMAC-SHA256(secret, rawBody)`) and/or `chapa-signature` (`HMAC-SHA256(secret, secret)`) independently via `crypto.timingSafeEqual`, validates payload, performs server-to-server Chapa verify, and updates payment/order state idempotently |
+
+Payment integrity rules:
+- Checkout redirects (`return_url`) are **never** treated as proof of payment; confirmation happens only after server-to-server Chapa v2 verification and `record_verified_payment_result()` validation.
+- Webhook setup in Chapa Dashboard: point the webhook URL to `POST /api/v1/webhooks/chapa` (using an HTTPS tunnel such as ngrok or Cloudflare Tunnel during local development) and set the matching `CHAPA_WEBHOOK_SECRET` and `CHAPA_PRIVATE_KEY` values in `backend/.env`.
+- Run payment API tests (uses mocked Chapa HTTP calls; never charges real accounts): `npx tsx src/tests/phase3CustomerPaymentsApiTest.ts`.
 
 ---
 

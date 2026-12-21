@@ -16,15 +16,9 @@ export interface PaymentMethodPlaceholder {
 export const PAYMENT_PLACEHOLDER_OPTIONS: PaymentMethodPlaceholder[] = [
   {
     id: 'chapa',
-    title: 'Chapa Payment (Planned)',
-    subtitle: 'Intended support for local mobile money and bank options via Chapa',
+    title: 'Chapa Secure Checkout',
+    subtitle: 'Pay in ETB with Telebirr, CBE Birr, cards, or supported Ethiopian banks',
     icon: 'card-outline',
-  },
-  {
-    id: 'other',
-    title: 'Additional Ethiopian Payment Methods (Planned)',
-    subtitle: 'Other supported payment options where available in future releases',
-    icon: 'wallet-outline',
   },
 ];
 
@@ -42,14 +36,15 @@ export function CheckoutPaymentSection({
       <View style={styles.headerRow}>
         <Text style={styles.sectionTitle}>Payment Method</Text>
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>Future Integration</Text>
+          <Text style={styles.badgeText}>Chapa Ready</Text>
         </View>
       </View>
 
       <View style={styles.card}>
         <Text style={styles.disclaimer}>
-          Placeholder selection only — payment processing is not connected yet, and no
-          payment credentials or charges are processed here.
+          Your order is created first as pending payment, then you will complete payment on
+          Chapa&apos;s secure hosted checkout page. Confirmation is always verified by the
+          server before your order is confirmed.
         </Text>
 
         <View style={styles.optionsList}>
@@ -75,7 +70,7 @@ export function CheckoutPaymentSection({
                   <Ionicons
                     name={option.icon}
                     size={19}
-                    color={isSelected ? Palette.terracotta : Palette.forestGreen}
+                    color={isSelected ? Palette.forestGreen : Palette.textSecondary}
                   />
                 </View>
 
@@ -107,7 +102,7 @@ const styles = StyleSheet.create({
     color: Palette.charcoal,
   },
   badge: {
-    backgroundColor: Palette.terracottaSoft,
+    backgroundColor: Palette.forestGreenSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radius.pill,
@@ -115,7 +110,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 11,
-    color: Palette.terracotta,
+    color: Palette.forestGreen,
   },
   card: {
     backgroundColor: Palette.surface,

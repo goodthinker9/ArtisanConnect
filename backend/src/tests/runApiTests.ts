@@ -11,6 +11,7 @@ import { runPhase2cPublicProductsTests } from './phase2cPublicProductsApiTest';
 import { runPhase3AdminOrdersTests } from './phase3AdminOrdersApiTest';
 import { runPhase3CustomerCartTests } from './phase3CustomerCartApiTest';
 import { runPhase3CustomerOrdersTests } from './phase3CustomerOrdersApiTest';
+import { runPhase3CustomerPaymentsTests } from './phase3CustomerPaymentsApiTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -38,6 +39,8 @@ async function runAllApiTests(): Promise<void> {
     await runPhase3CustomerCartTests(false);
     console.log('\n=== Running Phase 3 Customer Orders API Tests ===');
     await runPhase3CustomerOrdersTests(false);
+    console.log('\n=== Running Phase 3 Customer Payments & Chapa Webhook API Tests ===');
+    await runPhase3CustomerPaymentsTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});
