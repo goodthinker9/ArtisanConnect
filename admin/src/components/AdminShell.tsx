@@ -120,6 +120,15 @@ export function AdminShell({ title, children }: AdminShellProps) {
               <span className="sidebar-link-main">Orders</span>
             </NavLink>
 
+            <NavLink
+              to="/payments"
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) =>
+                `sidebar-link ${isActive ? 'sidebar-link--active' : ''}`
+              }>
+              <span className="sidebar-link-main">Payments</span>
+            </NavLink>
+
             <span className="sidebar-section-label">Account</span>
 
             <NavLink
