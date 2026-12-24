@@ -156,6 +156,8 @@ function RootNavigator() {
             <Stack.Screen name="artisan/products/new" />
             <Stack.Screen name="artisan/products/[id]" />
             <Stack.Screen name="artisan/products/[id]/edit" />
+            <Stack.Screen name="artisan/orders/index" />
+            <Stack.Screen name="artisan/orders/[id]" />
           </Stack.Protected>
         </Stack.Protected>
       </Stack.Protected>

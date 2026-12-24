@@ -193,6 +193,15 @@ export default function ProfileScreen() {
             />
           ) : null}
 
+          {canManageShop ? (
+            <AuthButton
+              label="Artisan Orders"
+              onPress={() => router.push('/artisan/orders' as Href)}
+              icon="receipt-outline"
+              accessibilityLabel="View artisan orders"
+            />
+          ) : null}
+
           {artisanProfile ? (
             <AuthButton
               label="Manage Artisan Profile"
