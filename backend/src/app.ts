@@ -8,9 +8,12 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { AppError } from './utils/errors';
 import { addressesRouter } from './modules/addresses/addresses.routes';
 import { adminOrdersRouter } from './modules/admin/adminOrders.routes';
+import { adminDeliveriesRouter } from './modules/admin/adminDeliveries.routes';
+import { createAdminPaymentsRouter } from './modules/admin/adminPayments.routes';
 import { artisanVerificationsRouter } from './modules/admin/artisanVerifications.routes';
 import { productModerationRouter } from './modules/admin/productModeration.routes';
 import { artisanDocumentsRouter } from './modules/artisans/artisanDocuments.routes';
+import { artisanFulfillmentRouter } from './modules/artisans/artisanFulfillment.routes';
 import { artisanProductsRouter } from './modules/artisans/artisanProducts.routes';
 import { artisansRouter } from './modules/artisans/artisans.routes';
 import { authRouter } from './modules/auth/auth.routes';
@@ -101,6 +104,7 @@ export function createApp(options?: CreateAppOptions): Express {
   app.use('/api/v1/orders', ordersRouter);
   app.use('/api/v1/payments', createPaymentsRouter(options?.paymentsDeps));
   app.use('/api/v1/artisans/me/documents', artisanDocumentsRouter);
+  app.use('/api/v1/artisans/me/orders', artisanFulfillmentRouter);
   app.use('/api/v1/artisans/me/products', artisanProductsRouter);
   app.use('/api/v1/artisans', artisansRouter);
   app.use('/api/v1/categories', categoriesPublicRouter);
@@ -109,6 +113,8 @@ export function createApp(options?: CreateAppOptions): Express {
   app.use('/api/v1/admin/artisans/verifications', artisanVerificationsRouter);
   app.use('/api/v1/admin/products', productModerationRouter);
   app.use('/api/v1/admin/orders', adminOrdersRouter);
+  app.use('/api/v1/admin/deliveries', adminDeliveriesRouter);
+  app.use('/api/v1/admin/payments', createAdminPaymentsRouter(options?.paymentsDeps));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

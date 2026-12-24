@@ -9,9 +9,13 @@ import { runPhase2cArtisanProductsTests } from './phase2cArtisanProductsApiTest'
 import { runPhase2cAdminProductModerationTests } from './phase2cAdminProductModerationApiTest';
 import { runPhase2cPublicProductsTests } from './phase2cPublicProductsApiTest';
 import { runPhase3AdminOrdersTests } from './phase3AdminOrdersApiTest';
+import { runPhase3AdminPaymentsTests } from './phase3AdminPaymentsApiTest';
+import { runPhase3AdminPaymentRefundTests } from './phase3AdminPaymentRefundApiTest';
+import { runPhase3AdminDeliveriesTests } from './phase3AdminDeliveriesApiTest';
 import { runPhase3CustomerCartTests } from './phase3CustomerCartApiTest';
 import { runPhase3CustomerOrdersTests } from './phase3CustomerOrdersApiTest';
 import { runPhase3CustomerPaymentsTests } from './phase3CustomerPaymentsApiTest';
+import { runPhase3ArtisanFulfillmentTests } from './phase3ArtisanFulfillmentApiTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -35,12 +39,20 @@ async function runAllApiTests(): Promise<void> {
     await runPhase2cPublicProductsTests(false);
     console.log('\n=== Running Phase 3 Admin Orders API Tests ===');
     await runPhase3AdminOrdersTests(false);
+    console.log('\n=== Running Phase 3 Admin Payments API Tests ===');
+    await runPhase3AdminPaymentsTests(false);
+    console.log('\n=== Running Phase 3 Admin Payment Refund API Tests ===');
+    await runPhase3AdminPaymentRefundTests(false);
+    console.log('\n=== Running Phase 3 Admin Deliveries API Tests ===');
+    await runPhase3AdminDeliveriesTests(false);
     console.log('\n=== Running Phase 3 Customer Cart API Tests ===');
     await runPhase3CustomerCartTests(false);
     console.log('\n=== Running Phase 3 Customer Orders API Tests ===');
     await runPhase3CustomerOrdersTests(false);
     console.log('\n=== Running Phase 3 Customer Payments & Chapa Webhook API Tests ===');
     await runPhase3CustomerPaymentsTests(false);
+    console.log('\n=== Running Phase 3 Artisan Fulfillment API Tests ===');
+    await runPhase3ArtisanFulfillmentTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});
