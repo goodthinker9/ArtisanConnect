@@ -1,9 +1,21 @@
 import { Router } from 'express';
 
 import { requireAuth, requireRole } from '../../middleware/auth';
-import { validateParams, validateQuery } from '../../middleware/validate';
-import { getAdminOrder, getAdminOrders } from './adminOrders.controller';
-import { adminOrdersQuerySchema, orderIdParamSchema } from './adminOrders.schemas';
+import { validateBody, validateParams, validateQuery } from '../../middleware/validate';
+import {
+  getAdminOrder,
+  getAdminOrders,
+  postAdminOrderCancel,
+  postAdminOrderStatus,
+} from './adminOrders.controller';
+import { postAdminDeliveryAssign } from './adminDeliveries.controller';
+import {
+  adminOrdersQuerySchema,
+  cancelOrderSchema,
+  orderIdParamSchema,
+  transitionOrderStatusSchema,
+} from './adminOrders.schemas';
+import { assignDeliveryBodySchema, orderIdParamSchema as deliveryOrderIdParamSchema } from './adminDeliveries.schemas';
 
 export const adminOrdersRouter = Router();
 
@@ -19,4 +31,25 @@ adminOrdersRouter.get(
   '/:id',
   validateParams(orderIdParamSchema),
   getAdminOrder
+);
+
+adminOrdersRouter.post(
+  '/:id/status',
+  validateParams(orderIdParamSchema),
+  validateBody(transitionOrderStatusSchema),
+  postAdminOrderStatus
+);
+
+adminOrdersRouter.post(
+  '/:id/cancel',
+  validateParams(orderIdParamSchema),
+  validateBody(cancelOrderSchema),
+  postAdminOrderCancel
+);
+
+adminOrdersRouter.post(
+  '/:orderId/delivery/assign',
+  validateParams(deliveryOrderIdParamSchema),
+  validateBody(assignDeliveryBodySchema),
+  postAdminDeliveryAssign
 );

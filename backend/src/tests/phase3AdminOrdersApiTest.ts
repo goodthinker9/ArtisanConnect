@@ -23,6 +23,13 @@ const ALLOWED_PAYMENT_KEYS = [
   'is_server_verified',
   'verified_at',
   'failure_reason',
+  'requires_refund_review',
+  'refund_review_reason',
+  'refund_review_flagged_at',
+  'refunded_at',
+  'refunded_by',
+  'refund_reference',
+  'refund_notes',
   'created_at',
   'updated_at',
 ].sort();
@@ -40,6 +47,8 @@ const ALLOWED_QUEUE_ORDER_KEYS = [
   'total_quantity',
   'currency',
   'delivery_status',
+  'payment_status',
+  'requires_refund_review',
   'placed_at',
   'created_at',
   'updated_at',
@@ -58,9 +67,23 @@ const ALLOWED_DETAIL_ORDER_KEYS = [
   'currency',
   'cancellation_reason',
   'cancelled_at',
+  'stock_restored_at',
   'placed_at',
   'created_at',
   'updated_at',
+].sort();
+
+const ALLOWED_HISTORY_KEYS = [
+  'id',
+  'previous_status',
+  'new_status',
+  'action_type',
+  'reason',
+  'notes',
+  'admin_id',
+  'admin_full_name',
+  'admin_email',
+  'created_at',
 ].sort();
 
 export async function runPhase3AdminOrdersTests(closePool = false): Promise<void> {
@@ -420,8 +443,12 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
     const confirmedSummary = queueOrders.find((o) => o.id === confirmedOrderId)!;
     assert.strictEqual(pendingSummary.delivery_status, 'in_transit');
     assert.strictEqual(confirmedSummary.delivery_status, null);
+    assert.strictEqual(pendingSummary.payment_status, 'succeeded');
+    assert.strictEqual(pendingSummary.requires_refund_review, false);
+    assert.strictEqual(confirmedSummary.payment_status, null);
+    assert.strictEqual(confirmedSummary.requires_refund_review, false);
     assert.strictEqual(pendingSummary.phone_number, undefined);
-    pass('7. Queue returns valid, minimal order summaries with optional delivery_status');
+    pass('7. Queue returns valid, minimal order summaries with delivery, payment_status, and requires_refund_review');
 
     const page1 = await apiRequest(
       baseUrl,
@@ -532,13 +559,35 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
       '/api/v1/admin/orders?limit=xyz',
       '/api/v1/admin/orders?status=unknown_status',
       '/api/v1/admin/orders?status=',
+      '/api/v1/admin/orders?payment_status=invalid',
+      '/api/v1/admin/orders?payment_status=',
+      '/api/v1/admin/orders?requires_refund_review=maybe',
     ]) {
       const badRes = await apiRequest(baseUrl, 'GET', invalidPath, {
         token: adminUser.accessToken,
       });
       assert.strictEqual(badRes.status, 400, `Expected 400 for ${invalidPath}, got ${badRes.status}`);
     }
-    pass('15. Invalid page, limit, and status query params are rejected with 400');
+    pass('15. Invalid page, limit, status, payment_status, and requires_refund_review params rejected with 400');
+
+    const paySucceededFilter = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?payment_status=succeeded&search=${encodeURIComponent(suffix)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(paySucceededFilter.status, 200);
+    assert.strictEqual(paySucceededFilter.json.data.orders.length, 1);
+    assert.strictEqual(paySucceededFilter.json.data.orders[0].id, pendingOrderId);
+
+    const payFailedFilter = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?payment_status=failed&search=${encodeURIComponent(suffix)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(payFailedFilter.status, 200);
+    assert.strictEqual(payFailedFilter.json.data.orders.length, 0);
 
     const sqliSearch = await apiRequest(
       baseUrl,
@@ -569,9 +618,19 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
     const detailData = adminDetail.json.data;
     assert.deepStrictEqual(
       Object.keys(detailData).sort(),
-      ['address', 'delivery', 'items', 'order', 'payments', 'tracking_events'].sort()
+      [
+        'address',
+        'delivery',
+        'items',
+        'order',
+        'payments',
+        'status_history',
+        'tracking_events',
+      ].sort()
     );
     assert.deepStrictEqual(Object.keys(detailData.order).sort(), ALLOWED_DETAIL_ORDER_KEYS);
+    assert.strictEqual(detailData.order.stock_restored_at, null);
+    assert.deepStrictEqual(detailData.status_history, []);
     assert.strictEqual(detailData.order.id, pendingOrderId);
     assert.strictEqual(detailData.order.order_reference, `AC-${suffix}-01`);
     assert.strictEqual(detailData.order.total_etb, 2650);
@@ -683,6 +742,503 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
     assert.deepStrictEqual(afterSnapshot.rows[0], beforeSnapshot.rows[0]);
     pass('29-31. Read endpoints do not mutate order, payment, or delivery records');
 
+    // =========================================================
+    // 32-40. Phase 8B Task 2: Transitions, Cancellation & Audit History
+    // =========================================================
+    const suspendedAdmin = await createAndSignInSupabaseUser(
+      `phase3-orders-sadmin-${suffix}@example.com`,
+      `Suspended Admin ${suffix}`
+    );
+    createdUserIds.push(suspendedAdmin.id);
+    await directClient.query(
+      `UPDATE public.users SET role = 'admin', account_status = 'suspended' WHERE id = $1`,
+      [suspendedAdmin.id]
+    );
+
+    const seedTask2Order = async (
+      refSuffix: string,
+      status: 'pending' | 'confirmed' | 'delivered',
+      qty: number,
+      withVerifiedPayment: boolean
+    ): Promise<{ orderId: string; stockBefore: number }> => {
+      const stockRes = await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      );
+      const stockBefore = stockRes.rows[0].stock_quantity;
+      const subtotal = 1250 * qty;
+      const ins = await directClient.query<{ id: string }>(
+        `INSERT INTO public.orders (
+           order_reference, customer_id, order_status,
+           subtotal_etb, delivery_fee_etb, total_etb, total_quantity, currency,
+           placed_at
+         )
+         VALUES ($1, $2, $3, $4, 0, $4, $5, 'ETB', timezone('utc', now()))
+         RETURNING id`,
+        [`AC-${suffix}-${refSuffix}`, customerOne.id, status, subtotal, qty]
+      );
+      const oid = ins.rows[0].id;
+      createdOrderIds.push(oid);
+
+      await directClient.query(
+        `INSERT INTO public.order_items (
+           order_id, product_id, product_variant_id, artisan_profile_id,
+           product_name_snapshot, artisan_name_snapshot, variant_title_snapshot,
+           selected_variations_snapshot, quantity, unit_price_etb, line_total_etb
+         )
+         VALUES ($1, $2, $3, $4, 'Task2 Item', 'Task2 Artisan', 'Standard', '{}'::jsonb, $5, 1250.00, $6)`,
+        [oid, productId, variantId, artisanProfileId, qty, subtotal]
+      );
+      await directClient.query(
+        `INSERT INTO public.order_addresses (
+           order_id, source_address_id, recipient_name, phone_number,
+           region, city, street_address
+         )
+         VALUES ($1, $2, 'Task2 Recipient', '+251911223344', 'Addis Ababa', 'Bole', 'Task2 Street 9')`,
+        [oid, sourceAddressId]
+      );
+      if (withVerifiedPayment) {
+        await directClient.query(
+          `INSERT INTO public.payments (
+             order_id, customer_id, provider, tx_ref, provider_reference,
+             amount_etb, currency, payment_status, is_server_verified, verified_at,
+             raw_verification_payload
+           )
+           VALUES ($1, $2, 'chapa', $3, $4, $5, 'ETB', 'succeeded', TRUE, timezone('utc', now()), $6::jsonb)`,
+          [
+            oid,
+            customerOne.id,
+            `tx-t2-${refSuffix}-${suffix}`,
+            `CHAPA-T2-${refSuffix}-${suffix}`,
+            subtotal,
+            JSON.stringify({ secret: secretSentinelA }),
+          ]
+        );
+      }
+      return { orderId: oid, stockBefore };
+    };
+
+    const lifecycleOrder = await seedTask2Order('T2LC', 'confirmed', 1, true);
+    const unpaidPendingOrder = await seedTask2Order('T2UP', 'pending', 2, false);
+    const unpaidConfirmedOrder = await seedTask2Order('T2UC', 'confirmed', 1, false);
+    const paidCancelOrder = await seedTask2Order('T2PC', 'confirmed', 3, true);
+    const concStatusOrder = await seedTask2Order('T2CS', 'confirmed', 1, true);
+    const concCancelOrder = await seedTask2Order('T2CC', 'confirmed', 2, true);
+
+    // 32. Auth & inactive-admin checks on mutation endpoints
+    for (const [label, methodPath, body] of [
+      ['status', `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`, { target_status: 'processing' }],
+      ['cancel', `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/cancel`, { reason: 'Customer asked to cancel' }],
+    ] as const) {
+      const noAuth = await apiRequest(baseUrl, 'POST', methodPath, { body });
+      assert.strictEqual(noAuth.status, 401, `${label} unauth must be 401`);
+
+      const custMut = await apiRequest(baseUrl, 'POST', methodPath, {
+        token: customerOne.accessToken,
+        body,
+      });
+      assert.strictEqual(custMut.status, 403, `${label} customer must be 403`);
+
+      const artMut = await apiRequest(baseUrl, 'POST', methodPath, {
+        token: artisanUser.accessToken,
+        body,
+      });
+      assert.strictEqual(artMut.status, 403, `${label} artisan must be 403`);
+
+      const suspMut = await apiRequest(baseUrl, 'POST', methodPath, {
+        token: suspendedAdmin.accessToken,
+        body,
+      });
+      assert.strictEqual(suspMut.status, 403, `${label} suspended admin must be 403`);
+      assert.strictEqual(suspMut.json.error.code, 'ACCOUNT_INACTIVE');
+    }
+    pass('32. Unauthenticated, non-admin, and suspended-admin mutation requests rejected');
+
+    // 33. Strict schema validation (reject admin_id, invalid target_status, invalid reason, invalid UUID, missing order)
+    const injectedAdminId = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'processing', admin_id: customerOne.id },
+      }
+    );
+    assert.strictEqual(injectedAdminId.status, 400);
+
+    const cancelViaStatus = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'cancelled' },
+      }
+    );
+    assert.strictEqual(cancelViaStatus.status, 400);
+
+    const confirmViaStatus = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'confirmed' },
+      }
+    );
+    assert.strictEqual(confirmViaStatus.status, 400);
+
+    const injectedCancelAdminId = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/cancel`,
+      {
+        token: adminUser.accessToken,
+        body: { reason: 'Valid reason', admin_id: customerOne.id },
+      }
+    );
+    assert.strictEqual(injectedCancelAdminId.status, 400);
+
+    for (const badReason of ['', '   ', 'no']) {
+      const badCancel = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/cancel`,
+        {
+          token: adminUser.accessToken,
+          body: { reason: badReason },
+        }
+      );
+      assert.strictEqual(badCancel.status, 400);
+    }
+
+    const badParamStatus = await apiRequest(
+      baseUrl,
+      'POST',
+      '/api/v1/admin/orders/not-a-uuid/status',
+      { token: adminUser.accessToken, body: { target_status: 'processing' } }
+    );
+    assert.strictEqual(badParamStatus.status, 400);
+
+    const missingOrderStatus = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${crypto.randomUUID()}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'processing' } }
+    );
+    assert.strictEqual(missingOrderStatus.status, 404);
+    assert.strictEqual(missingOrderStatus.json.error.code, 'ORDER_NOT_FOUND');
+
+    const missingOrderCancel = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${crypto.randomUUID()}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Nonexistent order cancel' } }
+    );
+    assert.strictEqual(missingOrderCancel.status, 404);
+    assert.strictEqual(missingOrderCancel.json.error.code, 'ORDER_NOT_FOUND');
+    pass('33. Strict body validation, admin_id rejection, UUID checks, and 404 handling verified');
+
+    // 34. Unpaid fulfillment & skipped/backward transitions rejected
+    for (const target of ['processing', 'shipped', 'delivered']) {
+      const res = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/status`,
+        { token: adminUser.accessToken, body: { target_status: target } }
+      );
+      assert.strictEqual(res.status, 409);
+      assert.strictEqual(res.json.error.code, 'INVALID_ORDER_TRANSITION');
+    }
+
+    const unverifiedFulfill = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unpaidConfirmedOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'processing' } }
+    );
+    assert.strictEqual(unverifiedFulfill.status, 409);
+    assert.strictEqual(unverifiedFulfill.json.error.code, 'INVALID_ORDER_TRANSITION');
+
+    const skipToShipped = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'shipped' } }
+    );
+    assert.strictEqual(skipToShipped.status, 409);
+    assert.strictEqual(skipToShipped.json.error.code, 'INVALID_ORDER_TRANSITION');
+    pass('34. Unpaid fulfillment, unverified confirmed orders, and skipped transitions rejected (409)');
+
+    // 35. Valid lifecycle: confirmed -> processing -> shipped -> delivered + forbidden backward/cancel
+    const toProcessing = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'processing', notes: 'Packed for courier' },
+      }
+    );
+    assert.strictEqual(toProcessing.status, 200, JSON.stringify(toProcessing.json));
+    assert.strictEqual(toProcessing.json.data.order.order_status, 'processing');
+    assert.strictEqual(toProcessing.json.data.transition.previous_status, 'confirmed');
+    assert.strictEqual(toProcessing.json.data.transition.order_status, 'processing');
+    assert.strictEqual(toProcessing.json.data.transition.refund_review_flagged, false);
+    assert.ok(!JSON.stringify(toProcessing.json).includes(secretSentinelA));
+
+    const skipToDelivered = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'delivered' } }
+    );
+    assert.strictEqual(skipToDelivered.status, 409);
+
+    const toShipped = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'shipped', notes: 'Dispatched with courier' },
+      }
+    );
+    assert.strictEqual(toShipped.status, 200);
+    assert.strictEqual(toShipped.json.data.order.order_status, 'shipped');
+
+    // Backward & cancel on shipped rejected
+    const backFromShipped = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'processing' } }
+    );
+    assert.strictEqual(backFromShipped.status, 409);
+
+    const cancelShipped = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Cannot cancel shipped' } }
+    );
+    assert.strictEqual(cancelShipped.status, 409);
+    assert.strictEqual(cancelShipped.json.error.code, 'INVALID_ORDER_TRANSITION');
+
+    const toDelivered = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      {
+        token: adminUser.accessToken,
+        body: { target_status: 'delivered', notes: 'Signed by buyer' },
+      }
+    );
+    assert.strictEqual(toDelivered.status, 200);
+    assert.strictEqual(toDelivered.json.data.order.order_status, 'delivered');
+
+    // Terminal delivered rejects transition & cancellation
+    const cancelDelivered = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Too late to cancel' } }
+    );
+    assert.strictEqual(cancelDelivered.status, 409);
+
+    const backFromDelivered = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'shipped' } }
+    );
+    assert.strictEqual(backFromDelivered.status, 409);
+
+    // Status history entries & admin identity allowlist check
+    const lifecycleDetail = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders/${lifecycleOrder.orderId}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(lifecycleDetail.status, 200);
+    const history = lifecycleDetail.json.data.status_history as Array<Record<string, any>>;
+    assert.strictEqual(history.length, 3);
+    assert.deepStrictEqual(
+      history.map((h) => h.action_type),
+      ['process', 'ship', 'deliver']
+    );
+    for (const entry of history) {
+      assert.deepStrictEqual(Object.keys(entry).sort(), ALLOWED_HISTORY_KEYS);
+      assert.strictEqual(entry.admin_id, adminUser.id);
+      assert.strictEqual(entry.admin_full_name, `Orders Admin ${suffix}`);
+      assert.strictEqual(entry.admin_email, `phase3-orders-admin-${suffix}@example.com`);
+    }
+    pass('35. Valid lifecycle transitions, terminal/shipped/backward blocks, and status_history verified');
+
+    // 36. Unpaid pending cancellation restores stock once & rejects duplicate cancellation
+    const cancelUnpaid = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/cancel`,
+      {
+        token: adminUser.accessToken,
+        body: { reason: 'Payment window expired', notes: 'No payment received' },
+      }
+    );
+    assert.strictEqual(cancelUnpaid.status, 200, JSON.stringify(cancelUnpaid.json));
+    assert.strictEqual(cancelUnpaid.json.data.order.order_status, 'cancelled');
+    assert.ok(cancelUnpaid.json.data.order.stock_restored_at !== null);
+    assert.strictEqual(cancelUnpaid.json.data.transition.refund_review_flagged, false);
+
+    const stockAfterUnpaidCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+    assert.strictEqual(stockAfterUnpaidCancel, unpaidPendingOrder.stockBefore + 2);
+
+    const dupUnpaidCancel = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unpaidPendingOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Duplicate cancel' } }
+    );
+    assert.strictEqual(dupUnpaidCancel.status, 409);
+
+    const stockAfterDupUnpaidCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+    assert.strictEqual(stockAfterDupUnpaidCancel, stockAfterUnpaidCancel);
+    pass('36. Unpaid order cancellation restores stock once and blocks duplicate cancellation');
+
+    // 37. Paid cancellation restores stock once, flags refund review, and appears in queue filter
+    const stockBeforePaidCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+
+    const cancelPaid = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${paidCancelOrder.orderId}/cancel`,
+      {
+        token: adminUser.accessToken,
+        body: { reason: 'Workshop stock damaged' },
+      }
+    );
+    assert.strictEqual(cancelPaid.status, 200, JSON.stringify(cancelPaid.json));
+    assert.strictEqual(cancelPaid.json.data.order.order_status, 'cancelled');
+    assert.ok(cancelPaid.json.data.order.stock_restored_at !== null);
+    assert.strictEqual(cancelPaid.json.data.transition.refund_review_flagged, true);
+    assert.strictEqual(cancelPaid.json.data.payments[0].requires_refund_review, true);
+    assert.ok(
+      String(cancelPaid.json.data.payments[0].refund_review_reason).includes(
+        'Workshop stock damaged'
+      )
+    );
+    assert.ok(cancelPaid.json.data.payments[0].refund_review_flagged_at !== null);
+    assert.deepStrictEqual(
+      Object.keys(cancelPaid.json.data.payments[0]).sort(),
+      ALLOWED_PAYMENT_KEYS
+    );
+    assert.ok(!JSON.stringify(cancelPaid.json).includes('raw_verification_payload'));
+    assert.ok(!JSON.stringify(cancelPaid.json).includes(secretSentinelA));
+
+    const stockAfterPaidCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+    assert.strictEqual(stockAfterPaidCancel, stockBeforePaidCancel + 3);
+
+    const reviewQueue = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?requires_refund_review=true&search=${encodeURIComponent(suffix)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(reviewQueue.status, 200);
+    assert.strictEqual(reviewQueue.json.data.orders.length, 1);
+    assert.strictEqual(reviewQueue.json.data.orders[0].id, paidCancelOrder.orderId);
+    assert.strictEqual(reviewQueue.json.data.orders[0].requires_refund_review, true);
+
+    const nonReviewQueue = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/admin/orders?requires_refund_review=false&search=${encodeURIComponent(suffix)}`,
+      { token: adminUser.accessToken }
+    );
+    assert.strictEqual(nonReviewQueue.status, 200);
+    assert.ok(
+      nonReviewQueue.json.data.orders.every(
+        (o: Record<string, any>) => o.id !== paidCancelOrder.orderId
+      )
+    );
+    pass('37. Paid cancellation flags refund review, updates queue filters, and hides raw payload');
+
+    // 38. Concurrent HTTP status transitions -> exactly 1 succeeds (200), 1 conflicts (409)
+    const [csResA, csResB] = await Promise.all([
+      apiRequest(baseUrl, 'POST', `/api/v1/admin/orders/${concStatusOrder.orderId}/status`, {
+        token: adminUser.accessToken,
+        body: { target_status: 'processing', notes: 'Concurrent A' },
+      }),
+      apiRequest(baseUrl, 'POST', `/api/v1/admin/orders/${concStatusOrder.orderId}/status`, {
+        token: adminUser.accessToken,
+        body: { target_status: 'processing', notes: 'Concurrent B' },
+      }),
+    ]);
+    assert.deepStrictEqual([csResA.status, csResB.status].sort(), [200, 409]);
+
+    const csHistCount = await directClient.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM public.order_status_history WHERE order_id = $1`,
+      [concStatusOrder.orderId]
+    );
+    assert.strictEqual(csHistCount.rows[0].cnt, '1');
+    pass('38. Concurrent status transition requests serialize cleanly (1x 200, 1x 409, 1 history row)');
+
+    // 39. Concurrent HTTP cancellations -> exactly 1 succeeds (200), 1 conflicts (409), stock restored once
+    const stockBeforeConcCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+
+    const [ccResA, ccResB] = await Promise.all([
+      apiRequest(baseUrl, 'POST', `/api/v1/admin/orders/${concCancelOrder.orderId}/cancel`, {
+        token: adminUser.accessToken,
+        body: { reason: 'Concurrent cancel A' },
+      }),
+      apiRequest(baseUrl, 'POST', `/api/v1/admin/orders/${concCancelOrder.orderId}/cancel`, {
+        token: adminUser.accessToken,
+        body: { reason: 'Concurrent cancel B' },
+      }),
+    ]);
+    assert.deepStrictEqual([ccResA.status, ccResB.status].sort(), [200, 409]);
+
+    const stockAfterConcCancel = (
+      await directClient.query<{ stock_quantity: number }>(
+        `SELECT stock_quantity FROM public.product_variants WHERE id = $1`,
+        [variantId]
+      )
+    ).rows[0].stock_quantity;
+    assert.strictEqual(stockAfterConcCancel, stockBeforeConcCancel + 2);
+
+    const ccHistCount = await directClient.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM public.order_status_history WHERE order_id = $1`,
+      [concCancelOrder.orderId]
+    );
+    assert.strictEqual(ccHistCount.rows[0].cnt, '1');
+    pass('39. Concurrent cancel requests serialize cleanly (1x 200, 1x 409, single stock restoration)');
+
     assert.strictEqual(
       pgQueryWarnings.length,
       0,
@@ -694,6 +1250,22 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
   } finally {
     process.off('warning', onWarning);
     if (createdOrderIds.length > 0) {
+      try {
+        await directClient.query('BEGIN');
+        await directClient.query(
+          `ALTER TABLE public.order_status_history DISABLE TRIGGER trg_prevent_order_status_history_mutation`
+        );
+        await directClient.query(
+          `DELETE FROM public.order_status_history WHERE order_id = ANY($1::uuid[])`,
+          [createdOrderIds]
+        );
+        await directClient.query(
+          `ALTER TABLE public.order_status_history ENABLE TRIGGER trg_prevent_order_status_history_mutation`
+        );
+        await directClient.query('COMMIT');
+      } catch {
+        await directClient.query('ROLLBACK').catch(() => {});
+      }
       await directClient
         .query(
           `DELETE FROM public.delivery_tracking_events

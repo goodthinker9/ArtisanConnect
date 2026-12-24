@@ -11,12 +11,36 @@ export const ORDER_STATUSES = [
 
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
+export const ADMIN_TARGET_ORDER_STATUSES = [
+  'processing',
+  'shipped',
+  'delivered',
+] as const;
+
+export type AdminTargetOrderStatus = (typeof ADMIN_TARGET_ORDER_STATUSES)[number];
+
+export const PAYMENT_STATUSES = [
+  'initiated',
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'refunded',
+] as const;
+
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
 export const orderIdParamSchema = z.object({
   id: z.string().uuid('Order ID must be a valid UUID.'),
 });
 
 export const adminOrdersQuerySchema = z.object({
   status: z.enum(ORDER_STATUSES).optional(),
+  payment_status: z.enum(PAYMENT_STATUSES).optional(),
+  requires_refund_review: z
+    .enum(['true', 'false'])
+    .transform((val) => val === 'true')
+    .optional(),
   search: z
     .string()
     .trim()
@@ -36,4 +60,32 @@ export const adminOrdersQuerySchema = z.object({
     .default(20),
 });
 
+const optionalNotesSchema = z
+  .string()
+  .trim()
+  .max(500, 'Notes cannot exceed 500 characters.')
+  .transform((val) => (val.length === 0 ? null : val))
+  .nullable()
+  .optional();
+
+export const transitionOrderStatusSchema = z
+  .object({
+    target_status: z.enum(ADMIN_TARGET_ORDER_STATUSES),
+    notes: optionalNotesSchema,
+  })
+  .strict();
+
+export const cancelOrderSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(3, 'Cancellation reason must be at least 3 characters.')
+      .max(500, 'Cancellation reason cannot exceed 500 characters.'),
+    notes: optionalNotesSchema,
+  })
+  .strict();
+
 export type AdminOrdersQuery = z.infer<typeof adminOrdersQuerySchema>;
+export type TransitionOrderStatusInput = z.infer<typeof transitionOrderStatusSchema>;
+export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
