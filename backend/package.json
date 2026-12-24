@@ -11,6 +11,8 @@
     "db:inspect": "tsx database/scripts/inspectDb.ts",
     "db:migrate": "tsx database/scripts/migrate.ts",
     "db:test": "tsx database/scripts/testDatabase.ts",
+    "db:test:fulfillment": "tsx database/scripts/testFulfillmentMigration023.ts",
+    "db:test:artisan-fulfillment": "tsx database/scripts/testArtisanFulfillmentTransition024.ts",
     "api:test": "tsx src/tests/runApiTests.ts"
   },
   "dependencies": {
