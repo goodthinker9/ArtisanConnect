@@ -1,8 +1,11 @@
 import { ApiError, ApiNetworkError, apiRequest } from '../lib/api';
 import {
   AdminOrderDetails,
+  AdminOrderTransitionResult,
   AdminOrdersQuery,
   AdminOrdersQueueResponse,
+  CancelOrderInput,
+  TransitionOrderStatusInput,
 } from '../types/order';
 
 function extractValidationDetails(details: unknown): string | null {
@@ -67,6 +70,14 @@ export async function listAdminOrders(
     query.set('status', params.status);
   }
 
+  if (params.payment_status) {
+    query.set('payment_status', params.payment_status);
+  }
+
+  if (params.requires_refund_review !== undefined) {
+    query.set('requires_refund_review', String(params.requires_refund_review));
+  }
+
   const trimmedSearch = params.search?.trim();
   if (trimmedSearch) {
     query.set('search', trimmedSearch);
@@ -117,6 +128,50 @@ export async function getAdminOrderById(
     !Array.isArray(result.tracking_events)
   ) {
     throw new Error('Admin orders API returned an unexpected order details response.');
+  }
+
+  return result;
+}
+
+/**
+ * Transitions an order to a new status (processing, shipped, or delivered).
+ */
+export async function transitionAdminOrderStatus(
+  orderId: string,
+  input: TransitionOrderStatusInput
+): Promise<AdminOrderTransitionResult> {
+  const result = await apiRequest<AdminOrderTransitionResult>(
+    `/api/v1/admin/orders/${encodeURIComponent(orderId)}/status`,
+    {
+      method: 'POST',
+      body: input,
+    }
+  );
+
+  if (!result || !result.order || !result.transition) {
+    throw new Error('Admin orders API returned an unexpected transition response.');
+  }
+
+  return result;
+}
+
+/**
+ * Cancels an order with a required reason.
+ */
+export async function cancelAdminOrder(
+  orderId: string,
+  input: CancelOrderInput
+): Promise<AdminOrderTransitionResult> {
+  const result = await apiRequest<AdminOrderTransitionResult>(
+    `/api/v1/admin/orders/${encodeURIComponent(orderId)}/cancel`,
+    {
+      method: 'POST',
+      body: input,
+    }
+  );
+
+  if (!result || !result.order || !result.transition) {
+    throw new Error('Admin orders API returned an unexpected cancellation response.');
   }
 
   return result;

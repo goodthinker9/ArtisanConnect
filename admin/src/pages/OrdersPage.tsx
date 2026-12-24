@@ -11,6 +11,7 @@ import {
   AdminOrdersQueueResponse,
   OrderQueueFilter,
   OrderStatus,
+  PaymentStatus,
 } from '../types/order';
 
 const PAGE_SIZE = 20;
@@ -38,6 +39,18 @@ const VALID_STATUS_FILTERS = new Set<OrderStatus>([
   'cancelled',
 ]);
 
+const VALID_PAYMENT_STATUSES = new Set<PaymentStatus>([
+  'initiated',
+  'pending',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'refunded',
+]);
+
+type PaymentQueueFilter = 'all' | PaymentStatus;
+type RefundReviewFilter = 'all' | 'true' | 'false';
+
 function parseStatusParam(raw: string | null): OrderQueueFilter {
   if (raw && VALID_STATUS_FILTERS.has(raw as OrderStatus)) {
     return raw as OrderStatus;
@@ -50,6 +63,20 @@ function parsePageParam(raw: string | null): number {
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) return 1;
   return parsed;
+}
+
+function parsePaymentParam(raw: string | null): PaymentQueueFilter {
+  if (raw && VALID_PAYMENT_STATUSES.has(raw as PaymentStatus)) {
+    return raw as PaymentStatus;
+  }
+  return 'all';
+}
+
+function parseRefundParam(raw: string | null): RefundReviewFilter {
+  if (raw === 'true' || raw === 'false') {
+    return raw;
+  }
+  return 'all';
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -78,6 +105,8 @@ export function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const statusFilter = parseStatusParam(searchParams.get('status'));
+  const paymentFilter = parsePaymentParam(searchParams.get('payment_status'));
+  const refundFilter = parseRefundParam(searchParams.get('requires_refund_review'));
   const committedSearch = (searchParams.get('search') ?? '').trim().slice(0, 100);
   const page = parsePageParam(searchParams.get('page'));
 
@@ -103,6 +132,8 @@ export function OrdersPage() {
   const updateUrlParams = useCallback(
     (updates: {
       status?: OrderQueueFilter;
+      payment_status?: PaymentQueueFilter;
+      requires_refund_review?: RefundReviewFilter;
       search?: string;
       page?: number;
     }) => {
@@ -113,6 +144,22 @@ export function OrdersPage() {
           nextParams.delete('status');
         } else {
           nextParams.set('status', updates.status);
+        }
+      }
+
+      if (updates.payment_status !== undefined) {
+        if (updates.payment_status === 'all') {
+          nextParams.delete('payment_status');
+        } else {
+          nextParams.set('payment_status', updates.payment_status);
+        }
+      }
+
+      if (updates.requires_refund_review !== undefined) {
+        if (updates.requires_refund_review === 'all') {
+          nextParams.delete('requires_refund_review');
+        } else {
+          nextParams.set('requires_refund_review', updates.requires_refund_review);
         }
       }
 
@@ -165,6 +212,9 @@ export function OrdersPage() {
       const result = await listAdminOrders(
         {
           status: statusFilter === 'all' ? undefined : statusFilter,
+          payment_status: paymentFilter === 'all' ? undefined : (paymentFilter as PaymentStatus),
+          requires_refund_review:
+            refundFilter === 'all' ? undefined : refundFilter === 'true',
           page,
           limit: PAGE_SIZE,
           search: committedSearch || undefined,
@@ -192,7 +242,7 @@ export function OrdersPage() {
         setLoading(false);
       }
     }
-  }, [committedSearch, page, statusFilter]);
+  }, [committedSearch, page, statusFilter, paymentFilter, refundFilter]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -210,6 +260,22 @@ export function OrdersPage() {
       return;
     }
     updateUrlParams({ status: nextStatus, page: 1 });
+  };
+
+  const handleSelectPayment = (nextPayment: PaymentQueueFilter) => {
+    if (nextPayment === paymentFilter && page === 1) {
+      setReloadTick((prev) => prev + 1);
+      return;
+    }
+    updateUrlParams({ payment_status: nextPayment, page: 1 });
+  };
+
+  const handleSelectRefund = (nextRefund: RefundReviewFilter) => {
+    if (nextRefund === refundFilter && page === 1) {
+      setReloadTick((prev) => prev + 1);
+      return;
+    }
+    updateUrlParams({ requires_refund_review: nextRefund, page: 1 });
   };
 
   const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -231,8 +297,20 @@ export function OrdersPage() {
 
   const handleResetAll = () => {
     setSearchInput('');
-    if (statusFilter !== 'all' || committedSearch || page !== 1) {
-      updateUrlParams({ status: 'all', search: '', page: 1 });
+    if (
+      statusFilter !== 'all' ||
+      paymentFilter !== 'all' ||
+      refundFilter !== 'all' ||
+      committedSearch ||
+      page !== 1
+    ) {
+      updateUrlParams({
+        status: 'all',
+        payment_status: 'all',
+        requires_refund_review: 'all',
+        search: '',
+        page: 1,
+      });
     } else {
       setReloadTick((prev) => prev + 1);
     }
@@ -241,7 +319,10 @@ export function OrdersPage() {
   const orders: AdminOrder[] = queue?.orders ?? [];
   const pagination = queue?.pagination ?? null;
   const hasActiveFilterOrSearch =
-    statusFilter !== 'all' || committedSearch.length > 0;
+    statusFilter !== 'all' ||
+    paymentFilter !== 'all' ||
+    refundFilter !== 'all' ||
+    committedSearch.length > 0;
   const returnSearch = location.search;
 
   return (
@@ -289,6 +370,41 @@ export function OrdersPage() {
               </button>
             );
           })}
+        </div>
+
+        <div className="filter-selects-row">
+          <label className="filter-select-label">
+            Payment status
+            <select
+              className="text-input filter-select"
+              value={paymentFilter}
+              onChange={(event) =>
+                handleSelectPayment(event.target.value as PaymentQueueFilter)
+              }
+              aria-label="Filter by payment status">
+              <option value="all">All payment statuses</option>
+              {Array.from(VALID_PAYMENT_STATUSES).map((status) => (
+                <option key={status} value={status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-select-label">
+            Refund review
+            <select
+              className="text-input filter-select"
+              value={refundFilter}
+              onChange={(event) =>
+                handleSelectRefund(event.target.value as RefundReviewFilter)
+              }
+              aria-label="Filter by refund review">
+              <option value="all">All orders</option>
+              <option value="true">Requires refund review</option>
+              <option value="false">No refund review</option>
+            </select>
+          </label>
         </div>
 
         <form className="search-bar-row" onSubmit={handleSearchSubmit}>

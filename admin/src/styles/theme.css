@@ -2128,3 +2128,45 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+.status-history-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 18px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.status-history-item {
+  position: relative;
+  background: var(--bg-ivory);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status-history-item::before {
+  content: '';
+  position: absolute;
+  left: -25px;
+  top: 18px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gold, var(--forest));
+  border: 2px solid var(--surface);
+}
+
+@media (max-width: 780px) {
+  .status-history-timeline {
+    padding-left: 14px;
+  }
+  .status-history-item::before {
+    left: -20px;
+  }
+}

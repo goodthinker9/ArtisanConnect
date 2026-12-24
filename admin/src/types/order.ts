@@ -39,6 +39,8 @@ export interface AdminOrder {
   total_quantity: number;
   currency: string;
   delivery_status: DeliveryStatus | string | null;
+  payment_status: PaymentStatus | string | null;
+  requires_refund_review: boolean;
   placed_at: string;
   created_at: string;
   updated_at: string;
@@ -64,6 +66,7 @@ export interface AdminOrderDetailHeader {
   currency: string;
   cancellation_reason: string | null;
   cancelled_at: string | null;
+  stock_restored_at: string | null;
   placed_at: string;
   created_at: string;
   updated_at: string;
@@ -103,6 +106,13 @@ export interface AdminOrderPayment {
   is_server_verified: boolean;
   verified_at: string | null;
   failure_reason: string | null;
+  requires_refund_review: boolean;
+  refund_review_reason: string | null;
+  refund_review_flagged_at: string | null;
+  refunded_at: string | null;
+  refunded_by: string | null;
+  refund_reference: string | null;
+  refund_notes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -130,6 +140,19 @@ export interface AdminDeliveryTrackingEvent {
   created_at: string;
 }
 
+export interface AdminOrderStatusHistoryEntry {
+  id: string;
+  previous_status: OrderStatus | string | null;
+  new_status: OrderStatus | string;
+  action_type: string;
+  reason: string | null;
+  notes: string | null;
+  admin_id: string;
+  admin_full_name: string | null;
+  admin_email: string | null;
+  created_at: string;
+}
+
 export interface AdminOrderDetails {
   order: AdminOrderDetailHeader;
   items: AdminOrderItem[];
@@ -137,6 +160,7 @@ export interface AdminOrderDetails {
   payments: AdminOrderPayment[];
   delivery: AdminDelivery | null;
   tracking_events: AdminDeliveryTrackingEvent[];
+  status_history: AdminOrderStatusHistoryEntry[];
 }
 
 export interface AdminOrdersPagination {
@@ -153,7 +177,125 @@ export interface AdminOrdersQueueResponse {
 
 export interface AdminOrdersQuery {
   status?: OrderStatus;
+  payment_status?: PaymentStatus;
+  requires_refund_review?: boolean;
   search?: string;
   page: number;
   limit: number;
+}
+
+export type AdminTargetOrderStatus = 'processing' | 'shipped' | 'delivered';
+
+export interface TransitionOrderStatusInput {
+  target_status: AdminTargetOrderStatus;
+  notes?: string | null;
+}
+
+export interface CancelOrderInput {
+  reason: string;
+  notes?: string | null;
+}
+
+export interface AdminOrderTransitionSummary {
+  previous_status: OrderStatus | string;
+  order_status: OrderStatus | string;
+  stock_restored_at: string | null;
+  cancellation_reason: string | null;
+  cancelled_at: string | null;
+  refund_review_flagged: boolean;
+  history_id: string;
+  updated_at: string;
+}
+
+export interface AdminOrderTransitionResult extends AdminOrderDetails {
+  transition: AdminOrderTransitionSummary;
+}
+
+export interface AdminDeliveryAssignResult {
+  delivery_id: string;
+  order_id: string;
+  order_reference: string;
+  delivery_status: DeliveryStatus | string;
+  delivery_partner: string | null;
+  assigned_admin_id: string | null;
+  assigned_at: string | null;
+  assignment_notes: string | null;
+  event_id: string | null;
+  is_replay: boolean;
+}
+
+export interface AdminDeliveryEventResult {
+  event_id: string;
+  delivery_id: string;
+  order_id: string;
+  order_reference: string;
+  event_status: DeliveryStatus | string;
+  delivery_status: DeliveryStatus | string;
+  occurred_at: string;
+  is_replay: boolean;
+}
+
+export interface AdminDeliveryCompleteResult {
+  delivery_id: string;
+  order_id: string;
+  order_reference: string;
+  delivery_status: DeliveryStatus | string;
+  order_status: OrderStatus | string;
+  event_id: string | null;
+  is_replay: boolean;
+}
+
+export interface AdminDeliveryCancelResult {
+  delivery_id: string;
+  order_id: string;
+  order_reference: string;
+  delivery_status: DeliveryStatus | string;
+  order_status: OrderStatus | string;
+  event_id: string | null;
+}
+
+export interface AdminDeliveryReopenResult {
+  delivery_id: string;
+  order_id: string;
+  order_reference: string;
+  delivery_status: DeliveryStatus | string;
+  order_status: OrderStatus | string;
+  event_id: string | null;
+}
+
+export interface AssignDeliveryInput {
+  delivery_partner?: string | null;
+  assignment_notes?: string | null;
+  idempotency_key?: string;
+}
+
+export type DeliveryEventStatus =
+  | 'pending_assignment'
+  | 'assigned'
+  | 'picked_up'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'failed_attempt';
+
+export interface RecordDeliveryEventInput {
+  event_status: DeliveryEventStatus;
+  location?: string | null;
+  description?: string | null;
+  occurred_at?: string;
+  idempotency_key?: string;
+}
+
+export interface CompleteDeliveryInput {
+  notes?: string | null;
+  idempotency_key?: string;
+}
+
+export interface CancelDeliveryInput {
+  reason: string;
+  notes?: string | null;
+}
+
+export interface ReopenDeliveryInput {
+  reason: string;
+  notes?: string | null;
 }
