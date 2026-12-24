@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { withAuthenticatedUser, withServiceRolePaymentTransaction } from '../../config/db';
 import { env } from '../../config/env';
 import { AppError } from '../../utils/errors';
-import { ChapaClient, createChapaClient } from './chapa.client';
+import { ChapaClient, ChapaGatewayError, createChapaClient } from './chapa.client';
 import {
   chapaWebhookPayloadSchema,
   InitiatePaymentInput,
@@ -97,6 +97,7 @@ interface StoredPaymentLookupRow {
   order_id: string;
   order_reference: string;
   order_status: string;
+  provider?: string;
   tx_ref: string;
   provider_reference: string | null;
   amount_etb: string | number;
@@ -107,6 +108,9 @@ interface StoredPaymentLookupRow {
   requires_refund_review: boolean;
   refund_review_reason: string | null;
 }
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function etbToMinorUnits(amountEtb: string | number): number {
   const normalized =
@@ -527,6 +531,14 @@ async function verifyAndRecordStoredPayment(
     );
   }
 
+  if (verified.mappedStatus === 'succeeded' && !verified.chapaReference?.trim()) {
+    throw new AppError(
+      502,
+      'PAYMENT_GATEWAY_ERROR',
+      'Payment provider returned an unexpected verification response.'
+    );
+  }
+
   const isServerVerifiedSuccess = verified.mappedStatus === 'succeeded';
   const verifiedAtIso = isServerVerifiedSuccess ? new Date().toISOString() : null;
 
@@ -630,6 +642,112 @@ export async function verifyCustomerPayment(
   }
 
   return verifyAndRecordStoredPayment(payment, resolveChapaClient(deps));
+}
+
+/**
+ * Narrow reusable admin re-verification entry point.
+ * Enforces active-admin lookup under RLS (`withAuthenticatedUser`), checks
+ * provider === 'chapa' before external I/O, delegates server-to-server Chapa
+ * verification + trusted `service_role` reconciliation to `verifyAndRecordStoredPayment`,
+ * and maps provider 404 / unsupported statuses safely without mutating the DB.
+ */
+export async function reverifyPaymentForAdmin(
+  adminUserId: string,
+  paymentId: string,
+  deps?: PaymentsServiceDeps
+): Promise<VerifyPaymentResult> {
+  if (!UUID_REGEX.test(adminUserId) || !UUID_REGEX.test(paymentId)) {
+    throw new AppError(400, 'INVALID_INPUT_FORMAT', 'Invalid identifier format.');
+  }
+
+  const payment = await withAuthenticatedUser(adminUserId, async (client) => {
+    try {
+      const adminCheck = await client.query<{ role: string; account_status: string }>(
+        `SELECT role, account_status FROM public.users WHERE id = $1`,
+        [adminUserId]
+      );
+      const actor = adminCheck.rows[0];
+      if (!actor) {
+        throw new AppError(401, 'UNAUTHORIZED', 'Authenticated user profile does not exist.');
+      }
+      if (actor.account_status !== 'active') {
+        throw new AppError(
+          403,
+          'ACCOUNT_INACTIVE',
+          `Account is ${actor.account_status} and cannot re-verify payments.`
+        );
+      }
+      if (actor.role !== 'admin') {
+        throw new AppError(
+          403,
+          'FORBIDDEN_ROLE',
+          'Only active administrator accounts can re-verify payments.'
+        );
+      }
+
+      // Explicit allowlist: NEVER select raw_verification_payload or idempotency_key.
+      const res = await client.query<StoredPaymentLookupRow>(
+        `SELECT p.id,
+                p.order_id,
+                o.order_reference,
+                o.order_status,
+                p.provider,
+                p.tx_ref,
+                p.provider_reference,
+                p.amount_etb,
+                p.currency,
+                p.payment_status,
+                p.is_server_verified,
+                p.verified_at,
+                p.requires_refund_review,
+                p.refund_review_reason
+         FROM public.payments p
+         JOIN public.orders o ON o.id = p.order_id
+         WHERE p.id = $1`,
+        [paymentId]
+      );
+      return res.rows[0] ?? null;
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logDbError('loadAdminPaymentForReverify', err);
+      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to load payment transaction.');
+    }
+  });
+
+  if (!payment) {
+    throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Payment transaction not found.');
+  }
+
+  if ((payment.provider ?? '').trim().toLowerCase() !== 'chapa') {
+    throw new AppError(
+      409,
+      'UNSUPPORTED_PAYMENT_PROVIDER',
+      'Only Chapa payment attempts can be re-verified against the payment gateway.'
+    );
+  }
+
+  try {
+    return await verifyAndRecordStoredPayment(payment, resolveChapaClient(deps));
+  } catch (err) {
+    if (err instanceof ChapaGatewayError) {
+      if (err.reason === 'provider_not_found') {
+        throw new AppError(
+          404,
+          'PROVIDER_PAYMENT_NOT_FOUND',
+          'Transaction reference was not found at Chapa yet. No payment status change was recorded.'
+        );
+      }
+      if (err.reason === 'unsupported_provider_status') {
+        throw new AppError(
+          502,
+          'UNSUPPORTED_PROVIDER_STATUS',
+          'Chapa returned a transaction status that requires manual review. No local payment status change was recorded.',
+          err.providerStatus ? { provider_status: err.providerStatus } : undefined
+        );
+      }
+    }
+    throw err;
+  }
 }
 
 export interface ChapaWebhookSignatureHeaders {

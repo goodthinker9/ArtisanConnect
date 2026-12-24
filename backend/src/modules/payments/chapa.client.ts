@@ -10,6 +10,38 @@ import {
 export const CHAPA_API_V2_BASE_URL = 'https://api.chapa.global/v2';
 const DEFAULT_TIMEOUT_MS = 15_000;
 
+export type ChapaGatewayErrorReason =
+  | 'provider_not_found'
+  | 'unsupported_provider_status'
+  | 'malformed_response'
+  | 'http_error'
+  | 'network_error';
+
+/**
+ * Internal AppError subclass carrying safe provider diagnostic metadata so
+ * Admin re-verification can distinguish HTTP 404 / unsupported provider statuses
+ * without changing customer-facing PAYMENT_GATEWAY_ERROR JSON responses.
+ */
+export class ChapaGatewayError extends AppError {
+  public readonly reason: ChapaGatewayErrorReason;
+  public readonly httpStatus?: number;
+  public readonly providerStatus?: string;
+
+  constructor(
+    statusCode: number,
+    code: string,
+    message: string,
+    reason: ChapaGatewayErrorReason,
+    meta?: { httpStatus?: number; providerStatus?: string }
+  ) {
+    super(statusCode, code, message);
+    this.reason = reason;
+    this.httpStatus = meta?.httpStatus;
+    this.providerStatus = meta?.providerStatus;
+    Object.setPrototypeOf(this, ChapaGatewayError.prototype);
+  }
+}
+
 export type FetchLike = (
   input: string | URL | Request,
   init?: RequestInit
@@ -39,7 +71,7 @@ export interface ChapaHostedCheckoutResult {
 export type MappedVerificationStatus = 'succeeded' | 'pending' | 'failed' | 'cancelled';
 
 export interface ChapaVerifyPaymentResult {
-  chapaReference: string;
+  chapaReference: string | null;
   merchantReference: string;
   amountMinor: number;
   serviceFeeMinor: number;
@@ -77,25 +109,45 @@ const chapaHostedResponseSchema = z.object({
   }),
 });
 
-const chapaVerifyResponseSchema = z.object({
-  status: z.string().trim(),
-  message: z.string().optional(),
-  data: z.object({
-    chapa_reference: z.string().trim().min(1, 'Missing chapa_reference in verification response.'),
-    merchant_reference: z
-      .string()
-      .trim()
-      .min(1, 'Missing merchant_reference in verification response.'),
-    amount: positiveMinorUnitsSchema,
-    service_fee: nonNegativeMinorUnitsSchema.optional().nullable(),
-    currency: z.string().trim().min(3).max(3),
-    status: z.string().trim().min(1, 'Missing payment status in verification response.'),
-    payment_method: z.string().trim().optional().nullable(),
-    processor_reference: z.string().trim().optional().nullable(),
-    failure_reason: z.string().trim().optional().nullable(),
-    reason: z.string().trim().optional().nullable(),
-  }),
-});
+const chapaVerifyResponseSchema = z
+  .object({
+    status: z.string().trim(),
+    message: z.string().optional(),
+    data: z.object({
+      chapa_reference: z
+        .string()
+        .trim()
+        .min(1, 'Missing chapa_reference in verification response.')
+        .optional()
+        .nullable(),
+      merchant_reference: z
+        .string()
+        .trim()
+        .min(1, 'Missing merchant_reference in verification response.'),
+      amount: positiveMinorUnitsSchema,
+      service_fee: nonNegativeMinorUnitsSchema.optional().nullable(),
+      currency: z.string().trim().min(3).max(3),
+      status: z.string().trim().min(1, 'Missing payment status in verification response.'),
+      payment_method: z.string().trim().optional().nullable(),
+      processor_reference: z.string().trim().optional().nullable(),
+      failure_reason: z.string().trim().optional().nullable(),
+      reason: z.string().trim().optional().nullable(),
+    }),
+  })
+  .superRefine((val, ctx) => {
+    const normalizedStatus = val.data.status.trim().toUpperCase();
+    const hasChapaReference =
+      typeof val.data.chapa_reference === 'string' &&
+      val.data.chapa_reference.length > 0;
+
+    if (normalizedStatus !== 'PENDING' && !hasChapaReference) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['data', 'chapa_reference'],
+        message: 'Missing chapa_reference in verification response.',
+      });
+    }
+  });
 
 export function mapChapaVerificationStatus(providerStatus: string): MappedVerificationStatus {
   const normalized = providerStatus.trim().toUpperCase();
@@ -118,10 +170,16 @@ export function mapChapaVerificationStatus(providerStatus: string): MappedVerifi
     return 'failed';
   }
 
-  throw new AppError(
+  const safeProviderStatus = /^[A-Z0-9_-]{1,32}$/.test(normalized)
+    ? normalized
+    : undefined;
+
+  throw new ChapaGatewayError(
     502,
     'PAYMENT_GATEWAY_ERROR',
-    'Payment provider returned an unsupported transaction status.'
+    'Payment provider returned an unsupported transaction status.',
+    'unsupported_provider_status',
+    safeProviderStatus ? { providerStatus: safeProviderStatus } : undefined
   );
 }
 
@@ -166,6 +224,200 @@ function extractSafeChapaErrorInfo(parsedBody: unknown): {
   };
 }
 
+type SafeValueType =
+  | 'null'
+  | 'array'
+  | 'object'
+  | 'string'
+  | 'number'
+  | 'boolean'
+  | 'undefined'
+  | 'bigint'
+  | 'symbol'
+  | 'function';
+
+interface DiagnosticIssueLike {
+  path: ReadonlyArray<PropertyKey>;
+  code: string;
+  expected?: unknown;
+}
+
+const SAFE_ENVELOPE_STATUSES = new Set([
+  'success',
+  'error',
+  'failed',
+  'fail',
+  'pending',
+  'processing',
+  'incomplete',
+  'cancelled',
+  'canceled',
+  'blocked',
+  'ok',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'invalid',
+  'timeout',
+]);
+
+const SAFE_TRANSACTION_STATUSES = new Set([
+  'SUCCESS',
+  'PENDING',
+  'FAILED',
+  'CANCELLED',
+  'CANCELED',
+  'INITIATED',
+  'EXPIRED',
+  'PROCESSING',
+  'REVERSED',
+  'REFUNDED',
+]);
+
+const MAX_DIAGNOSTIC_KEYS = 30;
+const MAX_DIAGNOSTIC_ISSUES = 20;
+const MAX_DIAGNOSTIC_PATH_DEPTH = 8;
+
+function describeValueType(value: unknown): SafeValueType {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sanitizeDiagnosticKey(key: string): string {
+  if (
+    /^(?:CHASECK_|CHAPUBK_|CHAPA_(?:TEST|LIVE|PRIVATE|SECRET)_)/i.test(key) ||
+    /(?:secret|token|password|authorization|private_key|api_key|bearer)/i.test(key) ||
+    /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(key) ||
+    !/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)
+  ) {
+    return '[REDACTED_KEY]';
+  }
+  return key;
+}
+
+function sanitizeTopLevelStatus(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) {
+    return '[empty_status]';
+  }
+  return SAFE_ENVELOPE_STATUSES.has(normalized)
+    ? normalized
+    : '[non_standard_status]';
+}
+
+function sanitizeTransactionStatus(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const normalized = value.trim().toUpperCase();
+  if (!normalized || !SAFE_TRANSACTION_STATUSES.has(normalized)) {
+    return '[non_standard_status]';
+  }
+  return normalized;
+}
+
+function getValueAtPath(root: unknown, path: ReadonlyArray<PropertyKey>): unknown {
+  let current: unknown = root;
+  for (const segment of path) {
+    if (typeof segment === 'number' && Array.isArray(current)) {
+      current = current[segment];
+      continue;
+    }
+    if (typeof segment === 'string' && isPlainRecord(current)) {
+      if (!Object.prototype.hasOwnProperty.call(current, segment)) {
+        return undefined;
+      }
+      current = current[segment];
+      continue;
+    }
+    return undefined;
+  }
+  return current;
+}
+
+function sanitizeIssuePath(path: ReadonlyArray<PropertyKey>): string {
+  if (path.length === 0) {
+    return '<root>';
+  }
+  return path
+    .slice(0, MAX_DIAGNOSTIC_PATH_DEPTH)
+    .map((segment) => {
+      if (typeof segment === 'number') {
+        return String(segment);
+      }
+      if (typeof segment === 'string') {
+        return sanitizeDiagnosticKey(segment);
+      }
+      return '[symbol]';
+    })
+    .join('.');
+}
+
+function buildSafeVerifyDiagnosticSummary(
+  httpStatus: number,
+  raw: unknown,
+  reason: 'schema_validation_failed' | 'non_success_envelope_status',
+  issues: ReadonlyArray<DiagnosticIssueLike>
+) {
+  const isBodyObj = isPlainRecord(raw);
+  const rawTopKeys = isBodyObj ? Object.keys(raw) : [];
+  const topLevelKeys = rawTopKeys.slice(0, MAX_DIAGNOSTIC_KEYS).map(sanitizeDiagnosticKey);
+  const rawStatus = isBodyObj ? raw.status : undefined;
+  const rawData = isBodyObj ? raw.data : undefined;
+  const dataRecord = isPlainRecord(rawData) ? rawData : null;
+  const rawDataStatus = dataRecord ? dataRecord.status : undefined;
+  const rawDataKeys = dataRecord ? Object.keys(dataRecord) : [];
+  const dataFieldTypes: Record<string, SafeValueType> = {};
+  if (dataRecord) {
+    for (const key of rawDataKeys.slice(0, MAX_DIAGNOSTIC_KEYS)) {
+      const safeKey = sanitizeDiagnosticKey(key);
+      dataFieldTypes[safeKey] = describeValueType(dataRecord[key]);
+    }
+  }
+
+  const safeIssues = issues.slice(0, MAX_DIAGNOSTIC_ISSUES).map((issue) => {
+    const expected =
+      typeof issue.expected === 'string' && /^[A-Za-z0-9_|-]{1,32}$/.test(issue.expected)
+        ? issue.expected
+        : undefined;
+    return {
+      path: sanitizeIssuePath(issue.path),
+      code: issue.code,
+      ...(expected ? { expected } : {}),
+      received: describeValueType(getValueAtPath(raw, issue.path)),
+    };
+  });
+
+  const topLevelStatus = sanitizeTopLevelStatus(rawStatus);
+  const dataStatus = sanitizeTransactionStatus(rawDataStatus);
+
+  return {
+    operation: 'verify_payment' as const,
+    httpStatus,
+    reason,
+    bodyType: describeValueType(raw),
+    topLevelKeys,
+    topLevelKeysTruncated: rawTopKeys.length > MAX_DIAGNOSTIC_KEYS,
+    topLevelStatusType: describeValueType(rawStatus),
+    ...(topLevelStatus !== undefined ? { topLevelStatus } : {}),
+    dataType: describeValueType(rawData),
+    dataStatusType: describeValueType(rawDataStatus),
+    ...(dataStatus !== undefined ? { dataStatus } : {}),
+    dataFieldTypes,
+    dataFieldsTruncated: rawDataKeys.length > MAX_DIAGNOSTIC_KEYS,
+    issues: safeIssues,
+    issuesTruncated: issues.length > MAX_DIAGNOSTIC_ISSUES,
+  };
+}
+
 function isAbortError(err: unknown): boolean {
   return (
     err instanceof Error &&
@@ -190,11 +442,11 @@ export function createChapaClient(options: ChapaClientOptions = {}): ChapaClient
     return key.trim();
   };
 
-  async function requestJson(
+  async function requestJsonWithStatus(
     operation: 'hosted_checkout' | 'verify_payment',
     path: string,
     init: RequestInit
-  ): Promise<unknown> {
+  ): Promise<{ httpStatus: number; body: unknown }> {
     const privateKey = getPrivateKey();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -229,14 +481,18 @@ export function createChapaClient(options: ChapaClientOptions = {}): ChapaClient
             ...safeErrorInfo,
           });
         }
-        throw new AppError(
+        throw new ChapaGatewayError(
           502,
           'PAYMENT_GATEWAY_ERROR',
-          'Payment provider could not complete the request.'
+          'Payment provider could not complete the request.',
+          operation === 'verify_payment' && response.status === 404
+            ? 'provider_not_found'
+            : 'http_error',
+          { httpStatus: response.status }
         );
       }
 
-      return parsedBody;
+      return { httpStatus: response.status, body: parsedBody };
     } catch (err) {
       if (err instanceof AppError) {
         throw err;
@@ -265,6 +521,15 @@ export function createChapaClient(options: ChapaClientOptions = {}): ChapaClient
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function requestJson(
+    operation: 'hosted_checkout' | 'verify_payment',
+    path: string,
+    init: RequestInit
+  ): Promise<unknown> {
+    const { body } = await requestJsonWithStatus(operation, path, init);
+    return body;
   }
 
   return {
@@ -320,16 +585,34 @@ export function createChapaClient(options: ChapaClientOptions = {}): ChapaClient
 
     async verifyPayment(reference: string): Promise<ChapaVerifyPaymentResult> {
       const encodedRef = encodeURIComponent(reference.trim());
-      const raw = await requestJson('verify_payment', `/payments/${encodedRef}/verify`, {
-        method: 'GET',
-      });
+      const { httpStatus, body: raw } = await requestJsonWithStatus(
+        'verify_payment',
+        `/payments/${encodedRef}/verify`,
+        {
+          method: 'GET',
+        }
+      );
 
       const parsed = chapaVerifyResponseSchema.safeParse(raw);
       if (!parsed.success || parsed.data.status.toLowerCase() !== 'success') {
-        throw new AppError(
+        if (env.NODE_ENV !== 'test') {
+          const reason = !parsed.success
+            ? 'schema_validation_failed'
+            : 'non_success_envelope_status';
+          const diagnostic = buildSafeVerifyDiagnosticSummary(
+            httpStatus,
+            raw,
+            reason,
+            parsed.success ? [] : parsed.error.issues
+          );
+          console.error('Chapa API v2 unexpected verification response:', diagnostic);
+        }
+        throw new ChapaGatewayError(
           502,
           'PAYMENT_GATEWAY_ERROR',
-          'Payment provider returned an unexpected verification response.'
+          'Payment provider returned an unexpected verification response.',
+          'malformed_response',
+          { httpStatus }
         );
       }
 
@@ -345,7 +628,7 @@ export function createChapaClient(options: ChapaClientOptions = {}): ChapaClient
             : null);
 
       return {
-        chapaReference: data.chapa_reference,
+        chapaReference: data.chapa_reference ?? null,
         merchantReference: data.merchant_reference,
         amountMinor: data.amount,
         serviceFeeMinor: data.service_fee ?? 0,
