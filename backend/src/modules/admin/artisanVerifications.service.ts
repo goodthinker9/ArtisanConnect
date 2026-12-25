@@ -423,6 +423,30 @@ async function insertReview(
   );
 }
 
+async function runVerificationNotificationSavepoint(
+  client: any,
+  profileId: string
+): Promise<void> {
+  const savepointName = 'sp_notify_artisan_verification_decision';
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    await client.query(
+      'SELECT public.notify_artisan_verification_decision($1::uuid)',
+      [profileId]
+    );
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Artisan verification notification failed (best-effort):', {
+      artisanProfileId: profileId,
+      function: 'notify_artisan_verification_decision',
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
 export async function approveVerification(
   adminUserId: string,
   profileId: string,
@@ -484,6 +508,8 @@ export async function approveVerification(
         rejectionReasons: [],
       });
 
+      await runVerificationNotificationSavepoint(client, profileId);
+
       const updatedProfile = await client.query(
         `SELECT id, user_id, business_name, slug, craft_specialty, bio, region, city, profile_image_bucket, profile_image_path, profile_image_metadata, verification_status, is_accepting_orders, verified_at, verified_by, created_at, updated_at
          FROM public.artisan_profiles
@@ -532,6 +558,8 @@ export async function rejectVerification(
         rejectionReasons: input.rejection_reasons ?? [],
       });
 
+      await runVerificationNotificationSavepoint(client, profileId);
+
       const updatedProfile = await client.query(
         `SELECT id, user_id, business_name, slug, craft_specialty, bio, region, city, profile_image_bucket, profile_image_path, profile_image_metadata, verification_status, is_accepting_orders, verified_at, verified_by, created_at, updated_at
          FROM public.artisan_profiles
@@ -577,6 +605,8 @@ export async function suspendVerification(
         reviewNotes: input.review_notes,
         rejectionReasons: [],
       });
+
+      await runVerificationNotificationSavepoint(client, profileId);
 
       const updatedProfile = await client.query(
         `SELECT id, user_id, business_name, slug, craft_specialty, bio, region, city, profile_image_bucket, profile_image_path, profile_image_metadata, verification_status, is_accepting_orders, verified_at, verified_by, created_at, updated_at
