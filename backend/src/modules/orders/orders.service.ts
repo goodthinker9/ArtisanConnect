@@ -547,6 +547,24 @@ export async function createCustomerOrder(
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to create order.');
       }
 
+      // Best-effort customer notification. A savepoint keeps a notification
+      // failure from aborting the already-successful order transaction.
+      await client.query('SAVEPOINT sp_notify_order_created');
+      try {
+        await client.query('SELECT public.notify_order_created($1::uuid)', [orderId]);
+        await client.query('RELEASE SAVEPOINT sp_notify_order_created');
+      } catch (notifyErr) {
+        await client.query('ROLLBACK TO SAVEPOINT sp_notify_order_created').catch(() => {});
+        await client.query('RELEASE SAVEPOINT sp_notify_order_created').catch(() => {});
+        const dbErr = notifyErr as { code?: string; constraint?: string; message?: string };
+        console.error('Notification failed (best-effort) for order:', {
+          orderId,
+          code: dbErr?.code ?? null,
+          constraint: dbErr?.constraint ?? null,
+          message: dbErr?.message ?? String(notifyErr),
+        });
+      }
+
       return await loadCustomerOrderDetail(client, customerId, orderId);
     } catch (err) {
       if (err instanceof AppError) throw err;
