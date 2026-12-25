@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { PoolClient } from 'pg';
 
 import { withAuthenticatedUser, withServiceRolePaymentTransaction } from '../../config/db';
 import { env } from '../../config/env';
@@ -160,6 +161,50 @@ function logDbError(operation: string, err: unknown): void {
     code: dbErr?.code ?? null,
     constraint: dbErr?.constraint ?? null,
   });
+}
+
+async function runPaymentNotificationSavepoint(
+  client: PoolClient,
+  paymentId: string,
+  fnName: 'notify_payment_succeeded' | 'notify_payment_failed' | 'notify_refund_review',
+  savepointName: string
+): Promise<void> {
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    await client.query(`SELECT public.${fnName}($1::uuid)`, [paymentId]);
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Payment notification failed (best-effort):', {
+      paymentId,
+      function: fnName,
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
+async function runOrderNotificationSavepoint(
+  client: PoolClient,
+  orderId: string,
+  fnName: 'notify_order_paid_to_artisans',
+  savepointName: string
+): Promise<void> {
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    await client.query(`SELECT public.${fnName}($1::uuid)`, [orderId]);
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Order notification failed (best-effort):', {
+      orderId,
+      function: fnName,
+      code: dbErr?.code ?? null,
+    });
+  }
 }
 
 function logReconciliationMismatch(
@@ -589,6 +634,41 @@ async function verifyAndRecordStoredPayment(
       const row = rpcRes.rows[0];
       if (!row) {
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to record verified payment result.');
+      }
+
+      if (row.outcome === 'confirmed') {
+        await runPaymentNotificationSavepoint(
+          client,
+          row.payment_id,
+          'notify_payment_succeeded',
+          'sp_notify_payment_succeeded'
+        );
+        await runOrderNotificationSavepoint(
+          client,
+          row.order_id,
+          'notify_order_paid_to_artisans',
+          'sp_notify_order_paid_to_artisans'
+        );
+      } else if (row.outcome === 'failed') {
+        await runPaymentNotificationSavepoint(
+          client,
+          row.payment_id,
+          'notify_payment_failed',
+          'sp_notify_payment_failed'
+        );
+      } else if (row.outcome === 'flagged_for_refund_review') {
+        await runPaymentNotificationSavepoint(
+          client,
+          row.payment_id,
+          'notify_payment_succeeded',
+          'sp_notify_payment_succeeded'
+        );
+        await runPaymentNotificationSavepoint(
+          client,
+          row.payment_id,
+          'notify_refund_review',
+          'sp_notify_refund_review'
+        );
       }
 
       return formatVerifyResult(row);
