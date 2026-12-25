@@ -184,6 +184,34 @@ function logDbError(operation: string, err: unknown): void {
   });
 }
 
+async function runAdminNotificationSavepoint(
+  client: PoolClient,
+  context: { orderId: string } | { paymentId: string } | { orderItemId: string; fulfillmentId: string },
+  fnName: 'notify_order_status_changed' | 'notify_refund_review' | 'notify_fulfillment_transition',
+  savepointName: string
+): Promise<void> {
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    const id =
+      'orderId' in context
+        ? context.orderId
+        : 'paymentId' in context
+          ? context.paymentId
+          : context.fulfillmentId;
+    await client.query(`SELECT public.${fnName}($1::uuid)`, [id]);
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Order notification failed (best-effort):', {
+      ...context,
+      function: fnName,
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
 function mapAdminOrderRpcError(err: unknown): AppError | null {
   const pgErr = err as { code?: string; message?: string };
   if (!pgErr || typeof pgErr.code !== 'string') {
@@ -763,6 +791,71 @@ async function runAdminOrderTransitionRpc(
       const transitionRow = rpcRes.rows[0];
       if (!transitionRow) {
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to update order status.');
+      }
+
+      const statusChanged = transitionRow.previous_status !== transitionRow.order_status;
+      if (statusChanged) {
+        await runAdminNotificationSavepoint(
+          client,
+          { orderId: transitionRow.order_id },
+          'notify_order_status_changed',
+          'sp_notify_order_status_changed'
+        );
+      }
+
+      if (Boolean(transitionRow.refund_review_flagged)) {
+        const refundPaymentRes = await client.query<{ id: string }>(
+          `SELECT p.id
+           FROM public.payments p
+           WHERE p.order_id = $1
+             AND p.requires_refund_review = TRUE
+             AND p.payment_status = 'succeeded'
+             AND p.is_server_verified = TRUE
+           ORDER BY p.refund_review_flagged_at DESC NULLS LAST, p.created_at DESC, p.id DESC
+           LIMIT 1`,
+          [transitionRow.order_id]
+        );
+        const refundPaymentId = refundPaymentRes.rows[0]?.id;
+        if (refundPaymentId) {
+          await runAdminNotificationSavepoint(
+            client,
+            { paymentId: refundPaymentId },
+            'notify_refund_review',
+            'sp_notify_refund_review'
+          );
+        } else {
+          console.error('Refund review notification skipped: flagged payment not found', {
+            orderId: transitionRow.order_id,
+            function: 'notify_refund_review',
+            code: null,
+          });
+        }
+      }
+
+      if (statusChanged && transitionRow.order_status === 'cancelled') {
+        const cancelledFulfillmentsRes = await client.query<{
+          fulfillment_id: string;
+          order_item_id: string;
+        }>(
+          `SELECT f.id AS fulfillment_id, f.order_item_id
+           FROM public.order_item_fulfillments f
+           WHERE f.order_id = $1
+             AND f.fulfillment_status = 'cancelled'
+           ORDER BY f.id ASC`,
+          [transitionRow.order_id]
+        );
+        for (let i = 0; i < cancelledFulfillmentsRes.rows.length; i += 1) {
+          const fulfillment = cancelledFulfillmentsRes.rows[i];
+          await runAdminNotificationSavepoint(
+            client,
+            {
+              orderItemId: fulfillment.order_item_id,
+              fulfillmentId: fulfillment.fulfillment_id,
+            },
+            'notify_fulfillment_transition',
+            `sp_notify_fulfillment_cancelled_${i + 1}`
+          );
+        }
       }
 
       const detail = await loadAdminOrderDetail(client, transitionRow.order_id);
