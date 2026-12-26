@@ -593,6 +593,30 @@ export async function getArtisanOrderDetail(
   });
 }
 
+async function runFulfillmentNotificationSavepoint(
+  client: PoolClient,
+  fulfillmentId: string,
+  orderItemId: string,
+  savepointName: string
+): Promise<void> {
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    // notify_fulfillment_transition takes the fulfillment row UUID, not the order item UUID.
+    await client.query('SELECT public.notify_fulfillment_transition($1::uuid)', [fulfillmentId]);
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Fulfillment notification failed (best-effort):', {
+      orderItemId,
+      fulfillmentId,
+      function: 'notify_fulfillment_transition',
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
 async function runFulfillmentTransition(
   userId: string,
   orderId: string,
@@ -606,6 +630,23 @@ async function runFulfillmentTransition(
     await getApprovedArtisanProfile(client, userId);
 
     try {
+      const lookupIdempotencyKey = idempotencyKey?.trim() || null;
+      let hadExistingIdempotencyEvent = false;
+      if (lookupIdempotencyKey) {
+        // The RPC returns outcome 'transitioned' for an idempotent replay too.
+        // Check for an existing event before the call so only a genuine change notifies.
+        const existingEventRes = await client.query<{ id: string }>(
+          `SELECT e.id
+           FROM public.order_item_fulfillment_events e
+           JOIN public.order_item_fulfillments f ON f.id = e.fulfillment_id
+           WHERE f.order_item_id = $1
+             AND e.idempotency_key = $2
+           LIMIT 1`,
+          [orderItemId, lookupIdempotencyKey]
+        );
+        hadExistingIdempotencyEvent = existingEventRes.rows.length > 0;
+      }
+
       const result = await client.query<{
         fulfillment_id: string;
         order_id: string;
@@ -637,6 +678,21 @@ async function runFulfillmentTransition(
       if (!row) {
         throw new AppError(500, 'FULFILLMENT_RPC_ERROR', 'The fulfillment RPC returned no result.');
       }
+
+      const isGenuineTransition =
+        row.outcome === 'transitioned' &&
+        row.previous_status !== row.fulfillment_status &&
+        !(lookupIdempotencyKey !== null && hadExistingIdempotencyEvent);
+
+      if (isGenuineTransition) {
+        await runFulfillmentNotificationSavepoint(
+          client,
+          row.fulfillment_id,
+          row.order_item_id,
+          'sp_notify_fulfillment_transition'
+        );
+      }
+
       return mapRpcRow(row);
     } catch (err) {
       const mapped = mapArtisanFulfillmentRpcError(err);
