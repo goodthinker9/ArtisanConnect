@@ -5,13 +5,21 @@ import {
   CreateArtisanProfileInput,
   UpdateArtisanProfileInput,
   listArtisanReviewsQuerySchema,
+  listPublicArtisansQuerySchema,
 } from './artisans.schemas';
 import {
   createArtisanProfile,
   getArtisanProfile,
   getMyArtisanReviews,
+  listPublicArtisans,
   updateArtisanProfile,
 } from './artisans.service';
+
+export const getPublicArtisans = asyncHandler(async (req: Request, res: Response) => {
+  const query = listPublicArtisansQuerySchema.parse(req.query);
+  const result = await listPublicArtisans(query);
+  res.status(200).json({ data: result });
+});
 
 export const getMyArtisanProfile = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) {

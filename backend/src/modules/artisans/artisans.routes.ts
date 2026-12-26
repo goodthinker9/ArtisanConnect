@@ -6,6 +6,7 @@ import { AppError } from '../../utils/errors';
 import {
   getMyArtisanProfile,
   getMyArtisanReviewsHandler,
+  getPublicArtisans,
   patchMyArtisanProfile,
   postMyArtisanProfile,
 } from './artisans.controller';
@@ -13,6 +14,7 @@ import {
   PROTECTED_ARTISAN_FIELDS,
   createArtisanProfileSchema,
   listArtisanReviewsQuerySchema,
+  listPublicArtisansQuerySchema,
   updateArtisanProfileSchema,
 } from './artisans.schemas';
 
@@ -39,6 +41,13 @@ function rejectProtectedArtisanFields(
   }
   next();
 }
+
+export const publicArtisansRouter = Router();
+publicArtisansRouter.get(
+  '/',
+  validateQuery(listPublicArtisansQuerySchema),
+  getPublicArtisans
+);
 
 export const artisansRouter = Router();
 

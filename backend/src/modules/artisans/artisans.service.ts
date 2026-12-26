@@ -1,4 +1,5 @@
-import { withAuthenticatedUser } from '../../config/db';
+import { withAnonymousUser, withAuthenticatedUser } from '../../config/db';
+import { env } from '../../config/env';
 import { AppError } from '../../utils/errors';
 import {
   CreateArtisanProfileInput,
@@ -269,6 +270,134 @@ export async function getMyArtisanReviews(
         limit,
         total,
         total_pages: total === 0 ? 0 : Math.ceil(total / limit),
+      },
+    };
+  });
+}
+
+export interface PublicArtisanSummary {
+  id: string;
+  business_name: string;
+  slug: string;
+  craft_specialty: string;
+  region: string;
+  city: string;
+  profile_image_url: string | null;
+  representative_product_image_url: string | null;
+  is_accepting_orders: boolean;
+}
+
+export interface PaginatedPublicArtisansResult {
+  artisans: PublicArtisanSummary[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    total_pages: number;
+  };
+}
+
+function buildPublicStorageUrl(bucket: string, objectPath: string): string {
+  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${objectPath}`;
+}
+
+function buildProfileImageUrl(
+  bucket: string | null | undefined,
+  objectPath: string | null | undefined
+): string | null {
+  if (!bucket || !objectPath) return null;
+  return buildPublicStorageUrl(bucket, objectPath);
+}
+
+export async function listPublicArtisans(
+  query: { page: number; limit: number }
+): Promise<PaginatedPublicArtisansResult> {
+  const offset = (query.page - 1) * query.limit;
+
+  return withAnonymousUser(async (client) => {
+    const countRes = await client.query<{ total: string }>(
+      `SELECT COUNT(*)::text AS total
+       FROM public.artisan_profiles ap
+       WHERE public.is_public_eligible_artisan(ap.id) = TRUE`
+    );
+    const total = Number(countRes.rows[0]?.total ?? 0);
+
+    const rowsRes = await client.query<{
+      id: string;
+      business_name: string;
+      slug: string;
+      craft_specialty: string;
+      region: string;
+      city: string;
+      profile_image_bucket: string;
+      profile_image_path: string | null;
+      representative_product_image_bucket: string | null;
+      representative_product_image_path: string | null;
+      is_accepting_orders: boolean;
+    }>(
+      `SELECT ap.id, ap.business_name, ap.slug, ap.craft_specialty,
+              ap.region, ap.city, ap.profile_image_bucket,
+              ap.profile_image_path, ap.is_accepting_orders,
+              (
+                SELECT pimg.storage_bucket
+                FROM public.products pprod
+                JOIN public.product_images pimg ON pimg.product_id = pprod.id
+                JOIN public.categories c ON c.id = pprod.category_id
+                WHERE pprod.artisan_profile_id = ap.id
+                  AND pprod.status = 'published'
+                  AND c.is_active = TRUE
+                  AND public.is_public_eligible_artisan(pprod.artisan_profile_id) = TRUE
+                ORDER BY pimg.is_primary DESC, pimg.display_order ASC,
+                         pprod.published_at DESC NULLS LAST, pprod.created_at DESC,
+                         pprod.id ASC, pimg.id ASC
+                LIMIT 1
+              ) AS representative_product_image_bucket,
+              (
+                SELECT pimg.storage_path
+                FROM public.products pprod
+                JOIN public.product_images pimg ON pimg.product_id = pprod.id
+                JOIN public.categories c ON c.id = pprod.category_id
+                WHERE pprod.artisan_profile_id = ap.id
+                  AND pprod.status = 'published'
+                  AND c.is_active = TRUE
+                  AND public.is_public_eligible_artisan(pprod.artisan_profile_id) = TRUE
+                ORDER BY pimg.is_primary DESC, pimg.display_order ASC,
+                         pprod.published_at DESC NULLS LAST, pprod.created_at DESC,
+                         pprod.id ASC, pimg.id ASC
+                LIMIT 1
+              ) AS representative_product_image_path
+       FROM public.artisan_profiles ap
+       WHERE public.is_public_eligible_artisan(ap.id) = TRUE
+       ORDER BY ap.business_name ASC, ap.id ASC
+       LIMIT $1 OFFSET $2`,
+      [query.limit, offset]
+    );
+
+    const artisans: PublicArtisanSummary[] = rowsRes.rows.map((row) => ({
+      id: row.id,
+      business_name: row.business_name,
+      slug: row.slug,
+      craft_specialty: row.craft_specialty,
+      region: row.region,
+      city: row.city,
+      profile_image_url: buildProfileImageUrl(
+        row.profile_image_bucket,
+        row.profile_image_path
+      ),
+      representative_product_image_url: buildProfileImageUrl(
+        row.representative_product_image_bucket,
+        row.representative_product_image_path
+      ),
+      is_accepting_orders: row.is_accepting_orders,
+    }));
+
+    return {
+      artisans,
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        total_pages: total === 0 ? 0 : Math.ceil(total / query.limit),
       },
     };
   });
