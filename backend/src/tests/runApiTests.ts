@@ -7,6 +7,7 @@ import { runPhase2bArtisanProfileTests } from './phase2bArtisanProfileApiTest';
 import { runPhase2bArtisanReviewsTests } from './phase2bArtisanReviewsApiTest';
 import { runPhase2cArtisanProductsTests } from './phase2cArtisanProductsApiTest';
 import { runPhase2cAdminProductModerationTests } from './phase2cAdminProductModerationApiTest';
+import { runPhase2cPublicArtisansTests } from './phase2cPublicArtisansApiTest';
 import { runPhase2cPublicProductsTests } from './phase2cPublicProductsApiTest';
 import { runPhase3AdminOrdersTests } from './phase3AdminOrdersApiTest';
 import { runPhase3AdminPaymentsTests } from './phase3AdminPaymentsApiTest';
@@ -16,6 +17,8 @@ import { runPhase3CustomerCartTests } from './phase3CustomerCartApiTest';
 import { runPhase3CustomerOrdersTests } from './phase3CustomerOrdersApiTest';
 import { runPhase3CustomerPaymentsTests } from './phase3CustomerPaymentsApiTest';
 import { runPhase3ArtisanFulfillmentTests } from './phase3ArtisanFulfillmentApiTest';
+import { runPhase4NotificationsTests } from './phase4NotificationsApiTest';
+import { runPhase4NotificationFunctionsTests } from './phase4NotificationFunctionsTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -35,6 +38,8 @@ async function runAllApiTests(): Promise<void> {
     await runPhase2cArtisanProductsTests(false);
     console.log('\n=== Running Phase 2C Admin Product Moderation API Tests ===');
     await runPhase2cAdminProductModerationTests(false);
+    console.log('\n=== Running Phase 2C Public Artisans API Tests ===');
+    await runPhase2cPublicArtisansTests(false);
     console.log('\n=== Running Phase 2C Public Products API Tests ===');
     await runPhase2cPublicProductsTests(false);
     console.log('\n=== Running Phase 3 Admin Orders API Tests ===');
@@ -53,6 +58,10 @@ async function runAllApiTests(): Promise<void> {
     await runPhase3CustomerPaymentsTests(false);
     console.log('\n=== Running Phase 3 Artisan Fulfillment API Tests ===');
     await runPhase3ArtisanFulfillmentTests(false);
+    console.log('\n=== Running Phase 4 Notification API Tests ===');
+    await runPhase4NotificationsTests(false);
+    console.log('\n=== Running Phase 4 Notification Functions Tests ===');
+    await runPhase4NotificationFunctionsTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});

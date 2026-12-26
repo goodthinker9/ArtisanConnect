@@ -15,7 +15,7 @@ import { productModerationRouter } from './modules/admin/productModeration.route
 import { artisanDocumentsRouter } from './modules/artisans/artisanDocuments.routes';
 import { artisanFulfillmentRouter } from './modules/artisans/artisanFulfillment.routes';
 import { artisanProductsRouter } from './modules/artisans/artisanProducts.routes';
-import { artisansRouter } from './modules/artisans/artisans.routes';
+import { artisansRouter, publicArtisansRouter } from './modules/artisans/artisans.routes';
 import { authRouter } from './modules/auth/auth.routes';
 import { cartRouter } from './modules/cart/cart.routes';
 import { ordersRouter } from './modules/orders/orders.routes';
@@ -30,6 +30,7 @@ import {
 } from './modules/categories/categories.routes';
 import { publicProductsRouter } from './modules/products/products.routes';
 import { usersRouter } from './modules/users/users.routes';
+import { notificationsRouter } from './modules/notifications/notifications.routes';
 
 export interface CreateAppOptions {
   paymentsDeps?: PaymentsServiceDeps;
@@ -99,6 +100,7 @@ export function createApp(options?: CreateAppOptions): Express {
 
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/users', usersRouter);
+  app.use('/api/v1/notifications', notificationsRouter);
   app.use('/api/v1/addresses', addressesRouter);
   app.use('/api/v1/cart', cartRouter);
   app.use('/api/v1/orders', ordersRouter);
@@ -106,6 +108,7 @@ export function createApp(options?: CreateAppOptions): Express {
   app.use('/api/v1/artisans/me/documents', artisanDocumentsRouter);
   app.use('/api/v1/artisans/me/orders', artisanFulfillmentRouter);
   app.use('/api/v1/artisans/me/products', artisanProductsRouter);
+  app.use('/api/v1/artisans', publicArtisansRouter);
   app.use('/api/v1/artisans', artisansRouter);
   app.use('/api/v1/categories', categoriesPublicRouter);
   app.use('/api/v1/products', publicProductsRouter);
