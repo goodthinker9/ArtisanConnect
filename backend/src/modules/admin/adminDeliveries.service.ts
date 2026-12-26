@@ -149,6 +149,40 @@ function mapAdminDeliveryRpcError(err: unknown): AppError | null {
   return null;
 }
 
+type DeliveryNotificationMilestone =
+  | 'assigned'
+  | 'dispatched'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'cancelled'
+  | 'reopened';
+
+async function runDeliveryNotificationSavepoint(
+  client: PoolClient,
+  deliveryId: string,
+  milestone: DeliveryNotificationMilestone
+): Promise<void> {
+  const savepointName = `sp_notify_delivery_${milestone}`;
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    await client.query(
+      'SELECT public.notify_delivery_milestone($1::uuid, $2::text)',
+      [deliveryId, milestone]
+    );
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Delivery notification failed (best-effort):', {
+      deliveryId,
+      milestone,
+      function: 'notify_delivery_milestone',
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
 export async function assignAdminDelivery(
   adminUserId: string,
   deliveryId: string,
@@ -182,6 +216,10 @@ export async function assignAdminDelivery(
       const row = rpcRes.rows[0];
       if (!row) {
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to assign delivery.');
+      }
+
+      if (!Boolean(row.is_replay) && row.delivery_status === 'assigned') {
+        await runDeliveryNotificationSavepoint(client, row.delivery_id, 'assigned');
       }
 
       return {
@@ -241,6 +279,14 @@ export async function recordAdminDeliveryEvent(
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to record delivery event.');
       }
 
+      if (!Boolean(row.is_replay)) {
+        if (row.event_status === 'picked_up' || row.event_status === 'in_transit') {
+          await runDeliveryNotificationSavepoint(client, row.delivery_id, 'dispatched');
+        } else if (row.event_status === 'out_for_delivery') {
+          await runDeliveryNotificationSavepoint(client, row.delivery_id, 'out_for_delivery');
+        }
+      }
+
       return {
         event_id: row.event_id,
         delivery_id: row.delivery_id,
@@ -287,6 +333,10 @@ export async function completeAdminDelivery(
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to complete delivery.');
       }
 
+      if (!Boolean(row.is_replay)) {
+        await runDeliveryNotificationSavepoint(client, row.delivery_id, 'delivered');
+      }
+
       return {
         delivery_id: row.delivery_id,
         order_id: row.order_id,
@@ -331,6 +381,8 @@ export async function cancelAdminDelivery(
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to cancel delivery.');
       }
 
+      await runDeliveryNotificationSavepoint(client, row.delivery_id, 'cancelled');
+
       return {
         delivery_id: row.delivery_id,
         order_id: row.order_id,
@@ -373,6 +425,8 @@ export async function reopenAdminDelivery(
       if (!row) {
         throw new AppError(500, 'INTERNAL_ERROR', 'Failed to reopen delivery.');
       }
+
+      await runDeliveryNotificationSavepoint(client, row.delivery_id, 'reopened');
 
       return {
         delivery_id: row.delivery_id,
