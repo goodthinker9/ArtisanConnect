@@ -586,6 +586,30 @@ export async function getAdminProduct(
   });
 }
 
+async function runProductModerationNotificationSavepoint(
+  client: PoolClient,
+  productId: string
+): Promise<void> {
+  const savepointName = 'sp_notify_product_moderation_decision';
+  await client.query(`SAVEPOINT ${savepointName}`);
+  try {
+    await client.query(
+      'SELECT public.notify_product_moderation_decision($1::uuid)',
+      [productId]
+    );
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`);
+  } catch (err) {
+    await client.query(`ROLLBACK TO SAVEPOINT ${savepointName}`).catch(() => {});
+    await client.query(`RELEASE SAVEPOINT ${savepointName}`).catch(() => {});
+    const dbErr = err as { code?: string };
+    console.error('Product moderation notification failed (best-effort):', {
+      productId,
+      function: 'notify_product_moderation_decision',
+      code: dbErr?.code ?? null,
+    });
+  }
+}
+
 export async function approveAdminProduct(
   adminUserId: string,
   productId: string,
@@ -658,6 +682,8 @@ export async function approveAdminProduct(
         [productId, adminUserId, product.status, input.review_notes ?? null]
       );
 
+      await runProductModerationNotificationSavepoint(client, productId);
+
       return await getAdminProductByIdInternal(client, productId);
     } catch (err) {
       if (err instanceof AppError) throw err;
@@ -729,6 +755,8 @@ export async function rejectAdminProduct(
           input.rejection_reason,
         ]
       );
+
+      await runProductModerationNotificationSavepoint(client, productId);
 
       return await getAdminProductByIdInternal(client, productId);
     } catch (err) {
