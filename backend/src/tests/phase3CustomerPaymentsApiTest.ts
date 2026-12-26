@@ -237,6 +237,50 @@ export async function runPhase3CustomerPaymentsTests(
 
   await directClient.connect();
 
+  const getPaymentNotifications = async (paymentId: string) => {
+    const res = await directClient.query<{
+      id: string;
+      recipient_user_id: string;
+      notification_type: string;
+      title: string;
+      body: string;
+      related_entity_type: string | null;
+      related_entity_id: string | null;
+      metadata: Record<string, unknown>;
+      idempotency_key: string | null;
+    }>(
+      `SELECT id, recipient_user_id, notification_type, title, body,
+              related_entity_type, related_entity_id, metadata, idempotency_key
+       FROM public.notifications
+       WHERE related_entity_type = 'payment' AND related_entity_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [paymentId]
+    );
+    return res.rows;
+  };
+
+  const getArtisanOrderNotifications = async (orderId: string) => {
+    const res = await directClient.query<{
+      id: string;
+      recipient_user_id: string;
+      notification_type: string;
+      title: string;
+      body: string;
+      related_entity_type: string | null;
+      related_entity_id: string | null;
+      metadata: Record<string, unknown>;
+      idempotency_key: string | null;
+    }>(
+      `SELECT id, recipient_user_id, notification_type, title, body,
+              related_entity_type, related_entity_id, metadata, idempotency_key
+       FROM public.notifications
+       WHERE idempotency_key LIKE $1
+       ORDER BY recipient_user_id ASC, id ASC`,
+      [`new_order_received:${orderId}:%`]
+    );
+    return res.rows;
+  };
+
   try {
     console.error = (...args: unknown[]) => {
       capturedLogs.push(
@@ -262,11 +306,21 @@ export async function runPhase3CustomerPaymentsTests(
       `pay-art-${suffix}@example.com`,
       'Master Weaver'
     );
+    const artisanTwoUser = await createAndSignInSupabaseUser(
+      `pay-art2-${suffix}@example.com`,
+      'Second Weaver'
+    );
+    const unrelatedArtisanUser = await createAndSignInSupabaseUser(
+      `pay-art-unrelated-${suffix}@example.com`,
+      'Unrelated Weaver'
+    );
     createdUserIds.push(
       customerA.id,
       customerB.id,
       suspendedCust.id,
-      artisanUser.id
+      artisanUser.id,
+      artisanTwoUser.id,
+      unrelatedArtisanUser.id
     );
 
     await directClient.query(
@@ -274,8 +328,8 @@ export async function runPhase3CustomerPaymentsTests(
       [suspendedCust.id]
     );
     await directClient.query(
-      `UPDATE public.users SET role = 'artisan' WHERE id = $1`,
-      [artisanUser.id]
+      `UPDATE public.users SET role = 'artisan' WHERE id = ANY($1::uuid[])`,
+      [[artisanUser.id, artisanTwoUser.id, unrelatedArtisanUser.id]]
     );
     await directClient.query(
       `UPDATE public.users SET phone_number = '+251911223344' WHERE id = $1`,
@@ -298,6 +352,27 @@ export async function runPhase3CustomerPaymentsTests(
        RETURNING id`,
       [artisanUser.id, `Pay Shop ${suffix}`, `pay-shop-${suffix}`]
     );
+    const artisanOneProfileId = apRes.rows[0].id;
+
+    const apTwoRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.artisan_profiles (
+         user_id, business_name, slug, craft_specialty, region, city,
+         verification_status, is_accepting_orders, verified_at
+       )
+       VALUES ($1, $2, $3, 'Weaving', 'Addis Ababa', 'Bole', 'approved', TRUE, now())
+       RETURNING id`,
+      [artisanTwoUser.id, `Pay Shop Two ${suffix}`, `pay-shop-two-${suffix}`]
+    );
+    const artisanTwoProfileId = apTwoRes.rows[0].id;
+
+    await directClient.query(
+      `INSERT INTO public.artisan_profiles (
+         user_id, business_name, slug, craft_specialty, region, city,
+         verification_status, is_accepting_orders, verified_at
+       )
+       VALUES ($1, $2, $3, 'Weaving', 'Addis Ababa', 'Bole', 'approved', TRUE, now())`,
+      [unrelatedArtisanUser.id, `Pay Shop Unrelated ${suffix}`, `pay-shop-unrelated-${suffix}`]
+    );
 
     const prodRes = await directClient.query<{ id: string }>(
       `INSERT INTO public.products (
@@ -306,7 +381,7 @@ export async function runPhase3CustomerPaymentsTests(
        )
        VALUES ($1, $2, $3, $4, 'Handwoven cotton shawl', 1250.50, 'Addis Ababa', 'published', now())
        RETURNING id`,
-      [apRes.rows[0].id, catRes.rows[0].id, `Pay Shawl ${suffix}`, `pay-shawl-${suffix}`]
+      [artisanOneProfileId, catRes.rows[0].id, `Pay Shawl ${suffix}`, `pay-shawl-${suffix}`]
     );
 
     const varRes = await directClient.query<{ id: string }>(
@@ -318,6 +393,41 @@ export async function runPhase3CustomerPaymentsTests(
     );
     const variantId = varRes.rows[0].id;
 
+    const createArtisanProduct = async (
+      artisanProfileId: string,
+      name: string,
+      slug: string
+    ): Promise<string> => {
+      const productRes = await directClient.query<{ id: string }>(
+        `INSERT INTO public.products (
+           artisan_profile_id, category_id, name, slug, description,
+           base_price_etb, origin_region, status, published_at
+         )
+         VALUES ($1, $2, $3, $4, 'Handwoven cotton shawl', 1250.50, 'Addis Ababa', 'published', now())
+         RETURNING id`,
+        [artisanProfileId, catRes.rows[0].id, name, slug]
+      );
+      const variantRes = await directClient.query<{ id: string }>(
+        `UPDATE public.product_variants
+         SET price_etb = 1250.50, stock_quantity = 40, is_available = TRUE
+         WHERE product_id = $1 AND is_default = TRUE
+         RETURNING id`,
+        [productRes.rows[0].id]
+      );
+      return variantRes.rows[0].id;
+    };
+
+    const variantTwoId = await createArtisanProduct(
+      artisanTwoProfileId,
+      `Pay Shawl Two ${suffix}`,
+      `pay-shawl-two-${suffix}`
+    );
+    const variantThreeId = await createArtisanProduct(
+      artisanTwoProfileId,
+      `Pay Shawl Three ${suffix}`,
+      `pay-shawl-three-${suffix}`
+    );
+
     const createOrderViaApi = async (
       token: string,
       keySuffix: string
@@ -328,6 +438,41 @@ export async function runPhase3CustomerPaymentsTests(
       });
       assert.strictEqual(addCart.status, 201);
 
+      const orderResp = await apiRequest(baseUrl, 'POST', '/api/v1/orders', {
+        token,
+        body: {
+          delivery_address: {
+            recipient_name: 'Abebe Bikila',
+            phone_number: '+251911223344',
+            region: 'Addis Ababa',
+            city: 'Bole',
+            street_address: 'Cameroon Street 22',
+          },
+          idempotency_key: `ord-${suffix}-${keySuffix}`,
+        },
+      });
+      assert.strictEqual(orderResp.status, 201);
+      const order = orderResp.json.data.order;
+      createdOrderIds.push(order.id);
+      return {
+        id: order.id,
+        order_reference: order.order_reference,
+        total_etb: order.total_etb,
+      };
+    };
+
+    const createOrderWithItems = async (
+      token: string,
+      keySuffix: string,
+      items: Array<{ variantId: string; quantity: number }>
+    ): Promise<{ id: string; order_reference: string; total_etb: number }> => {
+      for (const item of items) {
+        const addCart = await apiRequest(baseUrl, 'POST', '/api/v1/cart/items', {
+          token,
+          body: { product_variant_id: item.variantId, quantity: item.quantity },
+        });
+        assert.strictEqual(addCart.status, 201);
+      }
       const orderResp = await apiRequest(baseUrl, 'POST', '/api/v1/orders', {
         token,
         body: {
@@ -635,6 +780,14 @@ export async function runPhase3CustomerPaymentsTests(
     assert.strictEqual(failedVerify.json.data.provider_reference, null);
     assert.ok(!JSON.stringify(failedVerify.json).includes(rawPayloadSentinel));
 
+    const failedPaymentNotifs = await getPaymentNotifications(pay1.payment_id);
+    assert.strictEqual(failedPaymentNotifs.length, 1, 'failed payment must create exactly one notification');
+    assert.strictEqual(failedPaymentNotifs[0].notification_type, 'payment_failed');
+    assert.strictEqual(failedPaymentNotifs[0].recipient_user_id, customerA.id);
+    const failedNotifText = JSON.stringify(failedPaymentNotifs[0]);
+    assert.ok(!failedNotifText.includes(rawPayloadSentinel), 'raw provider payload leaked into notification');
+    assert.ok(!failedNotifText.includes('Insufficient balance'), 'provider failure reason leaked into notification');
+
     // Customer retries orderA1 with a new idempotency key after failure, then succeeds (#11)
     const retryInit = await apiRequest(baseUrl, 'POST', '/api/v1/payments/initiate', {
       token: customerA.accessToken,
@@ -674,6 +827,32 @@ export async function runPhase3CustomerPaymentsTests(
     assert.strictEqual(okVerify.json.data.outcome, 'confirmed');
     assert.ok(!JSON.stringify(okVerify.json).includes(rawPayloadSentinel));
     assert.ok(!('raw_verification_payload' in okVerify.json.data));
+
+    const succeededPaymentNotifs = await getPaymentNotifications(pay1Retry.payment_id);
+    assert.strictEqual(succeededPaymentNotifs.length, 1, 'confirmed payment must create exactly one notification');
+    assert.strictEqual(succeededPaymentNotifs[0].notification_type, 'payment_succeeded');
+    assert.strictEqual(succeededPaymentNotifs[0].recipient_user_id, customerA.id);
+    assert.ok(!JSON.stringify(succeededPaymentNotifs[0]).includes(rawPayloadSentinel));
+
+    // Already-verified payment must not create another notification.
+    const alreadyVerifyRes = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/payments/${pay1Retry.tx_ref}/verify`,
+      { token: customerA.accessToken }
+    );
+    assert.strictEqual(alreadyVerifyRes.status, 200);
+    assert.strictEqual(alreadyVerifyRes.json.data.outcome, 'already_verified');
+    const succeededPaymentNotifsAfter = await getPaymentNotifications(pay1Retry.payment_id);
+    assert.strictEqual(succeededPaymentNotifsAfter.length, 1);
+
+    const orderA1ArtisanNotifs = await getArtisanOrderNotifications(orderA1.id);
+    assert.strictEqual(orderA1ArtisanNotifs.length, 1, 'confirmed payment must notify the artisan once');
+    assert.strictEqual(orderA1ArtisanNotifs[0].recipient_user_id, artisanUser.id);
+    assert.strictEqual(orderA1ArtisanNotifs[0].notification_type, 'new_order');
+    assert.strictEqual(orderA1ArtisanNotifs[0].title, 'New order received');
+    const orderA1ArtisanNotifsAfter = await getArtisanOrderNotifications(orderA1.id);
+    assert.strictEqual(orderA1ArtisanNotifsAfter.length, 1, 'already-verified must not duplicate artisan notification');
 
     // Order detail endpoint also never returns raw payload (#22)
     const orderDetail = await apiRequest(
@@ -921,6 +1100,15 @@ export async function runPhase3CustomerPaymentsTests(
     assert.strictEqual(onlyChapaValidRes.status, 200);
     assert.strictEqual(onlyChapaValidRes.json.data.outcome, 'already_verified');
 
+    const pay2Notifs = await getPaymentNotifications(pay2.payment_id);
+    assert.strictEqual(pay2Notifs.length, 1, 'webhook retries must not create duplicate notifications');
+    assert.strictEqual(pay2Notifs[0].notification_type, 'payment_succeeded');
+    assert.strictEqual(pay2Notifs[0].recipient_user_id, customerA.id);
+
+    const orderA2ArtisanNotifs = await getArtisanOrderNotifications(orderA2.id);
+    assert.strictEqual(orderA2ArtisanNotifs.length, 1, 'webhook retries must not duplicate artisan notification');
+    assert.strictEqual(orderA2ArtisanNotifs[0].recipient_user_id, artisanUser.id);
+
     // 7. Cancelled-order late verified success preserves refund-review flag (#24)
     const orderA3 = await createOrderViaApi(customerA.accessToken, 'a3');
     const initA3 = await apiRequest(baseUrl, 'POST', '/api/v1/payments/initiate', {
@@ -968,6 +1156,22 @@ export async function runPhase3CustomerPaymentsTests(
     assert.strictEqual(cancelWh.json.data.order_status, 'cancelled');
     assert.strictEqual(cancelWh.json.data.requires_refund_review, true);
     assert.strictEqual(cancelWh.json.data.outcome, 'flagged_for_refund_review');
+
+    const cancelledLateNotifs = await getPaymentNotifications(pay3.payment_id);
+    assert.strictEqual(cancelledLateNotifs.length, 2, 'cancelled-order late success must create two notifications');
+    assert.deepStrictEqual(
+      cancelledLateNotifs.map((n) => n.notification_type).sort(),
+      ['payment_succeeded', 'system']
+    );
+    assert.strictEqual(cancelledLateNotifs[0].recipient_user_id, customerA.id);
+    assert.strictEqual(cancelledLateNotifs[1].recipient_user_id, customerA.id);
+    assert.ok(
+      cancelledLateNotifs.some((n) => n.title === 'Refund review required'),
+      'refund review notification must be created for cancelled-order late success'
+    );
+
+    const cancelledArtisanNotifs = await getArtisanOrderNotifications(orderA3.id);
+    assert.strictEqual(cancelledArtisanNotifs.length, 0, 'cancelled order must not notify artisans');
 
     // 8. Chapa service_fee parsing & reconciliation checks (client unit + manual verify + webhook + DB RPC)
     // 8a. ChapaClient verifyPayment unit checks for zero, missing, null, valid, negative, and malformed service_fee
@@ -1446,6 +1650,320 @@ export async function runPhase3CustomerPaymentsTests(
       3126
     );
 
+    // 10. Artisan new-order notifications on a newly confirmed payment.
+    const artisanNotifyCustomer = await createAndSignInSupabaseUser(
+      `pay-artisan-notify-${suffix}@example.com`,
+      'Artisan Notify Customer'
+    );
+    createdUserIds.push(artisanNotifyCustomer.id);
+
+    const artisanNotifyOrder = await createOrderWithItems(
+      artisanNotifyCustomer.accessToken,
+      'artisan-notify',
+      [
+        { variantId, quantity: 1 },
+        { variantId: variantTwoId, quantity: 1 },
+        { variantId: variantThreeId, quantity: 1 },
+      ]
+    );
+    assert.strictEqual(artisanNotifyOrder.total_etb, 3751.5);
+
+    const artisanNotifyInit = await apiRequest(baseUrl, 'POST', '/api/v1/payments/initiate', {
+      token: artisanNotifyCustomer.accessToken,
+      body: {
+        order_id: artisanNotifyOrder.id,
+        idempotency_key: `idem-artisan-notify-${suffix}`,
+      },
+    });
+    assert.strictEqual(artisanNotifyInit.status, 201);
+    const artisanNotifyPay = artisanNotifyInit.json.data;
+    const artisanChapaRef = `CH-ARTISAN-NOTIFY-${suffix}`;
+    defaultVerifyFallback.set(artisanNotifyPay.tx_ref, {
+      kind: 'verify_response',
+      body: {
+        status: 'success',
+        data: {
+          chapa_reference: artisanChapaRef,
+          merchant_reference: artisanNotifyPay.tx_ref,
+          amount: 375150,
+          currency: 'ETB',
+          status: 'SUCCESS',
+          secret_payload: rawPayloadSentinel,
+          provider_secret: testPrivateKey,
+        },
+      },
+    });
+
+    const artisanNotifyVerify = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/payments/${artisanNotifyPay.tx_ref}/verify`,
+      { token: artisanNotifyCustomer.accessToken }
+    );
+    assert.strictEqual(artisanNotifyVerify.status, 200);
+    assert.strictEqual(artisanNotifyVerify.json.data.outcome, 'confirmed');
+    assert.strictEqual(artisanNotifyVerify.json.data.order_status, 'confirmed');
+
+    const artisanOrderItemCount = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.order_items
+       WHERE order_id = $1 AND artisan_profile_id = $2`,
+      [artisanNotifyOrder.id, artisanTwoProfileId]
+    );
+    assert.strictEqual(
+      Number(artisanOrderItemCount.rows[0].c),
+      2,
+      'artisan two must have two order items'
+    );
+
+    const multiArtisanNotifs = await getArtisanOrderNotifications(artisanNotifyOrder.id);
+    assert.strictEqual(
+      multiArtisanNotifs.length,
+      2,
+      'each eligible artisan must receive exactly one notification'
+    );
+    const byRecipient = new Map(multiArtisanNotifs.map((n) => [n.recipient_user_id, n]));
+    assert.ok(byRecipient.has(artisanUser.id), 'artisan one must be notified');
+    assert.ok(byRecipient.has(artisanTwoUser.id), 'artisan two must be notified');
+    assert.strictEqual(byRecipient.get(artisanTwoUser.id)?.notification_type, 'new_order');
+    assert.strictEqual(byRecipient.get(artisanTwoUser.id)?.title, 'New order received');
+    assert.strictEqual(byRecipient.get(artisanTwoUser.id)?.related_entity_type, 'order');
+    assert.strictEqual(byRecipient.get(artisanTwoUser.id)?.related_entity_id, artisanNotifyOrder.id);
+    assert.ok(!byRecipient.has(unrelatedArtisanUser.id), 'unrelated artisan must not be notified');
+
+    const unrelatedArtisanNotifs = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM public.notifications WHERE recipient_user_id = $1`,
+      [unrelatedArtisanUser.id]
+    );
+    assert.strictEqual(Number(unrelatedArtisanNotifs.rows[0].c), 0, 'unrelated artisan must receive nothing');
+
+    const customerArtisanStyleNotifs = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE recipient_user_id = $1 AND title = 'New order received'`,
+      [artisanNotifyCustomer.id]
+    );
+    assert.strictEqual(
+      Number(customerArtisanStyleNotifs.rows[0].c),
+      0,
+      'customer must not receive artisan notification'
+    );
+
+    const multiArtisanNotifText = JSON.stringify(multiArtisanNotifs);
+    assert.ok(!multiArtisanNotifText.includes(rawPayloadSentinel), 'raw payload leaked into artisan notification');
+    assert.ok(!multiArtisanNotifText.includes(testPrivateKey), 'provider key leaked into artisan notification');
+    assert.ok(!multiArtisanNotifText.includes(artisanChapaRef), 'provider reference leaked into artisan notification');
+    assert.ok(!multiArtisanNotifText.includes(artisanNotifyPay.tx_ref), 'tx_ref leaked into artisan notification');
+
+    const artisanNotifyCustomerPaidNotifs = await getPaymentNotifications(artisanNotifyPay.payment_id);
+    assert.strictEqual(artisanNotifyCustomerPaidNotifs.length, 1);
+    assert.strictEqual(artisanNotifyCustomerPaidNotifs[0].notification_type, 'payment_succeeded');
+    assert.strictEqual(
+      artisanNotifyCustomerPaidNotifs[0].recipient_user_id,
+      artisanNotifyCustomer.id
+    );
+
+    const artisanNotifyAlready = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/payments/${artisanNotifyPay.tx_ref}/verify`,
+      { token: artisanNotifyCustomer.accessToken }
+    );
+    assert.strictEqual(artisanNotifyAlready.status, 200);
+    assert.strictEqual(artisanNotifyAlready.json.data.outcome, 'already_verified');
+    assert.strictEqual((await getArtisanOrderNotifications(artisanNotifyOrder.id)).length, 2);
+
+    const artisanWebhookBody = JSON.stringify({
+      webhook_type: 'payment',
+      event: 'payment.success',
+      status: 'success',
+      currency: 'ETB',
+      amount: 375150,
+      merchant_reference: artisanNotifyPay.tx_ref,
+      chapa_reference: artisanChapaRef,
+    });
+    const artisanWebhookRes = await rawWebhookPost(baseUrl, artisanWebhookBody, {
+      'x-chapa-signature': signWebhookBody(artisanWebhookBody, testWebhookSecret),
+    });
+    assert.strictEqual(artisanWebhookRes.status, 200);
+    assert.strictEqual(artisanWebhookRes.json.data.outcome, 'already_verified');
+    assert.strictEqual((await getArtisanOrderNotifications(artisanNotifyOrder.id)).length, 2);
+
+    // 9. Notification insertion failure does not roll back a successful payment transition.
+    const notifyFailCustomer = await createAndSignInSupabaseUser(
+      `pay-notifyfail-${suffix}@example.com`,
+      'Notify Fail Customer'
+    );
+    createdUserIds.push(notifyFailCustomer.id);
+
+    const notifyFailOrder = await createOrderViaApi(notifyFailCustomer.accessToken, 'notify-fail');
+    const notifyFailInit = await apiRequest(baseUrl, 'POST', '/api/v1/payments/initiate', {
+      token: notifyFailCustomer.accessToken,
+      body: { order_id: notifyFailOrder.id, idempotency_key: `idem-notify-fail-${suffix}` },
+    });
+    assert.strictEqual(notifyFailInit.status, 201);
+    const notifyFailPay = notifyFailInit.json.data;
+    defaultVerifyFallback.set(notifyFailPay.tx_ref, {
+      kind: 'verify_response',
+      body: {
+        status: 'success',
+        data: {
+          chapa_reference: `CH-NOTIFY-FAIL-${suffix}`,
+          merchant_reference: notifyFailPay.tx_ref,
+          amount: 125050,
+          currency: 'ETB',
+          status: 'SUCCESS',
+          secret_payload: rawPayloadSentinel,
+        },
+      },
+    });
+
+    const failTriggerName = `trg_test_fail_pay_notify_${suffix}`;
+    const failFunctionName = `raise_test_fail_pay_notify_${suffix}`;
+    await directClient.query(
+      `CREATE OR REPLACE FUNCTION public.${failFunctionName}()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       AS $fn$
+       BEGIN
+         IF NEW.recipient_user_id = '${notifyFailCustomer.id}'::uuid THEN
+           RAISE EXCEPTION 'Injected payment notification failure';
+         END IF;
+         RETURN NEW;
+       END;
+       $fn$`
+    );
+    await directClient.query(
+      `CREATE TRIGGER ${failTriggerName}
+       BEFORE INSERT ON public.notifications
+       FOR EACH ROW
+       EXECUTE FUNCTION public.${failFunctionName}()`
+    );
+
+    const logsBeforeNotifyFail = capturedLogs.length;
+    let notifyFailVerifyRes: { status: number; json: Record<string, any> } | undefined;
+    try {
+      notifyFailVerifyRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/payments/${notifyFailPay.tx_ref}/verify`,
+        { token: notifyFailCustomer.accessToken }
+      );
+    } finally {
+      await directClient
+        .query(`DROP TRIGGER IF EXISTS ${failTriggerName} ON public.notifications`)
+        .catch(() => {});
+      await directClient
+        .query(`DROP FUNCTION IF EXISTS public.${failFunctionName}()`)
+        .catch(() => {});
+    }
+
+    assert.ok(notifyFailVerifyRes);
+    assert.strictEqual(notifyFailVerifyRes!.status, 200);
+    assert.strictEqual(notifyFailVerifyRes!.json.data.payment_status, 'succeeded');
+    assert.strictEqual(notifyFailVerifyRes!.json.data.order_status, 'confirmed');
+    assert.strictEqual(notifyFailVerifyRes!.json.data.outcome, 'confirmed');
+
+    const notifyFailNotifs = await getPaymentNotifications(notifyFailPay.payment_id);
+    assert.strictEqual(notifyFailNotifs.length, 0, 'failed notification must not insert a partial row');
+
+    const notifyFailLogs = capturedLogs.slice(logsBeforeNotifyFail).join('\n');
+    assert.ok(notifyFailLogs.includes('Payment notification failed (best-effort)'));
+    assert.ok(notifyFailLogs.includes(notifyFailPay.payment_id));
+    assert.ok(!notifyFailLogs.includes(rawPayloadSentinel));
+    assert.ok(!notifyFailLogs.includes(testPrivateKey));
+
+    // Artisan notification failure must not roll back payment confirmation either.
+    const artisanFailOrder = await createOrderViaApi(
+      notifyFailCustomer.accessToken,
+      'artisan-notify-fail'
+    );
+    const artisanFailInit = await apiRequest(baseUrl, 'POST', '/api/v1/payments/initiate', {
+      token: notifyFailCustomer.accessToken,
+      body: {
+        order_id: artisanFailOrder.id,
+        idempotency_key: `idem-artisan-notify-fail-${suffix}`,
+      },
+    });
+    assert.strictEqual(artisanFailInit.status, 201);
+    const artisanFailPay = artisanFailInit.json.data;
+    defaultVerifyFallback.set(artisanFailPay.tx_ref, {
+      kind: 'verify_response',
+      body: {
+        status: 'success',
+        data: {
+          chapa_reference: `CH-ARTISAN-FAIL-${suffix}`,
+          merchant_reference: artisanFailPay.tx_ref,
+          amount: 125050,
+          currency: 'ETB',
+          status: 'SUCCESS',
+          secret_payload: rawPayloadSentinel,
+        },
+      },
+    });
+
+    const artisanFailTriggerName = `trg_test_fail_artisan_notify_${suffix}`;
+    const artisanFailFunctionName = `raise_test_fail_artisan_notify_${suffix}`;
+    await directClient.query(
+      `CREATE OR REPLACE FUNCTION public.${artisanFailFunctionName}()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       AS $fn$
+       BEGIN
+         IF NEW.recipient_user_id = '${artisanUser.id}'::uuid THEN
+           RAISE EXCEPTION 'Injected artisan notification failure';
+         END IF;
+         RETURN NEW;
+       END;
+       $fn$`
+    );
+    await directClient.query(
+      `CREATE TRIGGER ${artisanFailTriggerName}
+       BEFORE INSERT ON public.notifications
+       FOR EACH ROW
+       EXECUTE FUNCTION public.${artisanFailFunctionName}()`
+    );
+
+    const logsBeforeArtisanFail = capturedLogs.length;
+    let artisanFailVerifyRes: { status: number; json: Record<string, any> } | undefined;
+    try {
+      artisanFailVerifyRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/payments/${artisanFailPay.tx_ref}/verify`,
+        { token: notifyFailCustomer.accessToken }
+      );
+    } finally {
+      await directClient
+        .query(`DROP TRIGGER IF EXISTS ${artisanFailTriggerName} ON public.notifications`)
+        .catch(() => {});
+      await directClient
+        .query(`DROP FUNCTION IF EXISTS public.${artisanFailFunctionName}()`)
+        .catch(() => {});
+    }
+
+    assert.ok(artisanFailVerifyRes);
+    assert.strictEqual(artisanFailVerifyRes!.status, 200);
+    assert.strictEqual(artisanFailVerifyRes!.json.data.payment_status, 'succeeded');
+    assert.strictEqual(artisanFailVerifyRes!.json.data.order_status, 'confirmed');
+    assert.strictEqual(artisanFailVerifyRes!.json.data.outcome, 'confirmed');
+
+    const artisanFailCustomerNotifs = await getPaymentNotifications(artisanFailPay.payment_id);
+    assert.strictEqual(
+      artisanFailCustomerNotifs.length,
+      1,
+      'customer payment notification must still succeed'
+    );
+    assert.strictEqual(artisanFailCustomerNotifs[0].notification_type, 'payment_succeeded');
+    assert.strictEqual((await getArtisanOrderNotifications(artisanFailOrder.id)).length, 0);
+
+    const artisanFailLogs = capturedLogs.slice(logsBeforeArtisanFail).join('\n');
+    assert.ok(artisanFailLogs.includes('Order notification failed (best-effort)'));
+    assert.ok(artisanFailLogs.includes(artisanFailOrder.id));
+    assert.ok(artisanFailLogs.includes('notify_order_paid_to_artisans'));
+    assert.ok(!artisanFailLogs.includes(rawPayloadSentinel));
+    assert.ok(!artisanFailLogs.includes(testPrivateKey));
+
     // Verify secrets never appeared in any captured console logs (#23)
     const combinedLogs = capturedLogs.join('\n');
     assert.ok(!combinedLogs.includes(testPrivateKey), 'Private key leaked to logs!');
@@ -1458,7 +1976,31 @@ export async function runPhase3CustomerPaymentsTests(
   } finally {
     console.error = origConsoleError;
 
+    await directClient
+      .query(`DROP TRIGGER IF EXISTS trg_test_fail_pay_notify_${suffix} ON public.notifications`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP FUNCTION IF EXISTS public.raise_test_fail_pay_notify_${suffix}()`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP TRIGGER IF EXISTS trg_test_fail_artisan_notify_${suffix} ON public.notifications`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP FUNCTION IF EXISTS public.raise_test_fail_artisan_notify_${suffix}()`)
+      .catch(() => {});
+    if (createdOrderIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE related_entity_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+    }
     if (createdUserIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`, [
+          createdUserIds,
+        ])
+        .catch(() => {});
       await directClient
         .query(`DELETE FROM public.payments WHERE customer_id = ANY($1::uuid[])`, [
           createdUserIds,

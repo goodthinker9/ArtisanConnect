@@ -113,6 +113,29 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
 
     await directClient.connect();
 
+    const getOrderNotifications = async (orderId: string) => {
+      const res = await directClient.query<{
+        id: string;
+        recipient_user_id: string;
+        notification_type: string;
+        title: string;
+        body: string;
+        related_entity_type: string | null;
+        related_entity_id: string | null;
+        metadata: Record<string, any>;
+        idempotency_key: string | null;
+      }>(
+        `SELECT id, recipient_user_id, notification_type, title, body,
+                related_entity_type, related_entity_id, metadata, idempotency_key
+         FROM public.notifications
+         WHERE (related_entity_type = 'order' AND related_entity_id = $1::uuid)
+            OR (metadata->>'order_id' = $1::text)
+         ORDER BY created_at ASC, id ASC`,
+        [orderId]
+      );
+      return res.rows;
+    };
+
     // Seed an active category
     const catRes = await directClient.query<{ id: string }>(
       `INSERT INTO public.categories (name, slug, is_active, display_order)
@@ -1239,6 +1262,378 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
     assert.strictEqual(ccHistCount.rows[0].cnt, '1');
     pass('39. Concurrent cancel requests serialize cleanly (1x 200, 1x 409, single stock restoration)');
 
+    // =========================================================
+    // 40. Notification Integration for Admin Order Status & Cancellation
+    // =========================================================
+    const lifecycleNotifs = await getOrderNotifications(lifecycleOrder.orderId);
+    const lifecycleStatusNotifs = lifecycleNotifs.filter(
+      (n) => n.notification_type === 'order_status_changed'
+    );
+    assert.strictEqual(
+      lifecycleStatusNotifs.length,
+      3,
+      'three genuine status changes must create three notifications'
+    );
+    assert.deepStrictEqual(
+      lifecycleStatusNotifs.map((n) => n.metadata.status),
+      ['processing', 'shipped', 'delivered']
+    );
+    for (const n of lifecycleStatusNotifs) {
+      assert.strictEqual(n.recipient_user_id, customerOne.id);
+      assert.strictEqual(n.related_entity_type, 'order');
+      assert.strictEqual(n.related_entity_id, lifecycleOrder.orderId);
+      assert.strictEqual(n.metadata.order_reference, `AC-${suffix}-T2LC`);
+      assert.ok(n.body.includes(`AC-${suffix}-T2LC`));
+      assert.strictEqual(
+        n.idempotency_key,
+        `order_status_changed:${lifecycleOrder.orderId}:${n.metadata.status}`
+      );
+    }
+    assert.ok(
+      !lifecycleNotifs.some((n) => n.title === 'Refund review required'),
+      'no refund-review notification for a non-cancelled order'
+    );
+    const lifecycleOtherRecipientNotifs = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE related_entity_id = $1 AND recipient_user_id <> $2`,
+      [lifecycleOrder.orderId, customerOne.id]
+    );
+    assert.strictEqual(Number(lifecycleOtherRecipientNotifs.rows[0].c), 0);
+
+    for (const otherToken of [customerTwo.accessToken, artisanUser.accessToken]) {
+      const otherNotifsRes = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', {
+        token: otherToken,
+      });
+      assert.strictEqual(otherNotifsRes.status, 200);
+      const otherNotifs = otherNotifsRes.json.data.notifications as Array<Record<string, any>>;
+      assert.ok(
+        !otherNotifs.some((n) => n.related_entity_id === lifecycleOrder.orderId),
+        'other users must not access another customer order notification'
+      );
+    }
+
+    // Repeated same-status request must not duplicate notifications.
+    const repeatProcessing = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${concStatusOrder.orderId}/status`,
+      { token: adminUser.accessToken, body: { target_status: 'processing' } }
+    );
+    assert.strictEqual(repeatProcessing.status, 409);
+    const concStatusNotifs = (await getOrderNotifications(concStatusOrder.orderId)).filter(
+      (n) => n.notification_type === 'order_status_changed'
+    );
+    assert.strictEqual(concStatusNotifs.length, 1, 'repeated same-status must not duplicate notification');
+    assert.strictEqual(concStatusNotifs[0].metadata.status, 'processing');
+    assert.strictEqual(concStatusNotifs[0].recipient_user_id, customerOne.id);
+
+    // Unpaid cancellation: status notification only, no refund-review notification.
+    const unpaidCancelNotifs = (await getOrderNotifications(unpaidPendingOrder.orderId)).filter(
+      (n) => n.notification_type === 'order_status_changed'
+    );
+    assert.strictEqual(unpaidCancelNotifs.length, 1);
+    assert.strictEqual(unpaidCancelNotifs[0].title, 'Order cancelled');
+    assert.strictEqual(unpaidCancelNotifs[0].metadata.status, 'cancelled');
+    assert.strictEqual(unpaidCancelNotifs[0].recipient_user_id, customerOne.id);
+    assert.ok(unpaidCancelNotifs[0].body.includes(`AC-${suffix}-T2UP`));
+    const unpaidRefundReview = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE recipient_user_id = $1
+         AND title = 'Refund review required'
+         AND metadata->>'order_id' = $2`,
+      [customerOne.id, unpaidPendingOrder.orderId]
+    );
+    assert.strictEqual(
+      Number(unpaidRefundReview.rows[0].c),
+      0,
+      'unpaid cancellation must not create refund-review notification'
+    );
+
+    // Paid cancellation: status notification + exactly one refund-review notification referencing payment.
+    const paidCancelPaymentRes = await directClient.query<{ id: string }>(
+      `SELECT id FROM public.payments WHERE order_id = $1 AND payment_status = 'succeeded'`,
+      [paidCancelOrder.orderId]
+    );
+    const paidCancelPaymentId = paidCancelPaymentRes.rows[0].id;
+    const paidCancelNotifsBeforeRepeat = await getOrderNotifications(paidCancelOrder.orderId);
+    const paidCancelStatusNotifs = paidCancelNotifsBeforeRepeat.filter(
+      (n) => n.notification_type === 'order_status_changed'
+    );
+    const paidCancelRefundNotifs = paidCancelNotifsBeforeRepeat.filter(
+      (n) => n.title === 'Refund review required'
+    );
+    assert.strictEqual(paidCancelStatusNotifs.length, 1);
+    assert.strictEqual(paidCancelStatusNotifs[0].title, 'Order cancelled');
+    assert.strictEqual(paidCancelStatusNotifs[0].metadata.status, 'cancelled');
+    assert.strictEqual(paidCancelStatusNotifs[0].recipient_user_id, customerOne.id);
+    assert.strictEqual(
+      paidCancelRefundNotifs.length,
+      1,
+      'verified paid cancellation must create exactly one refund-review notification'
+    );
+    assert.strictEqual(paidCancelRefundNotifs[0].notification_type, 'system');
+    assert.strictEqual(paidCancelRefundNotifs[0].recipient_user_id, customerOne.id);
+    assert.strictEqual(paidCancelRefundNotifs[0].related_entity_type, 'payment');
+    assert.strictEqual(paidCancelRefundNotifs[0].related_entity_id, paidCancelPaymentId);
+    assert.strictEqual(paidCancelRefundNotifs[0].metadata.payment_id, paidCancelPaymentId);
+    assert.strictEqual(paidCancelRefundNotifs[0].metadata.order_id, paidCancelOrder.orderId);
+
+    const refundOtherRecipients = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE related_entity_id = $1 AND recipient_user_id <> $2`,
+      [paidCancelPaymentId, customerOne.id]
+    );
+    assert.strictEqual(Number(refundOtherRecipients.rows[0].c), 0);
+
+    // Repeated cancellation must not duplicate refund-review notifications.
+    const dupPaidCancel = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${paidCancelOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Duplicate paid cancel' } }
+    );
+    assert.strictEqual(dupPaidCancel.status, 409);
+    const paidCancelNotifsAfterRepeat = await getOrderNotifications(paidCancelOrder.orderId);
+    assert.strictEqual(paidCancelNotifsAfterRepeat.length, paidCancelNotifsBeforeRepeat.length);
+    assert.strictEqual(
+      paidCancelNotifsAfterRepeat.filter((n) => n.title === 'Refund review required').length,
+      1
+    );
+    assert.strictEqual(
+      paidCancelNotifsAfterRepeat.filter((n) => n.title === 'Order cancelled').length,
+      1
+    );
+
+    // Failed payment cancellation: no refund-review notification.
+    const failedPayCancelOrder = await seedTask2Order('T2FP', 'confirmed', 1, false);
+    const failedPaymentRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.payments (
+         order_id, customer_id, provider, tx_ref, provider_reference,
+         amount_etb, currency, payment_status, is_server_verified, verified_at,
+         failure_reason, raw_verification_payload
+       ) VALUES ($1, $2, 'chapa', $3, NULL, 1250.00, 'ETB', 'failed', FALSE, NULL, 'Declined', $4::jsonb)
+       RETURNING id`,
+      [
+        failedPayCancelOrder.orderId,
+        customerOne.id,
+        `tx-t2fp-${suffix}`,
+        JSON.stringify({ secret: secretSentinelA }),
+      ]
+    );
+    const failedPaymentId = failedPaymentRes.rows[0].id;
+    const cancelFailed = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${failedPayCancelOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Failed payment order cancel' } }
+    );
+    assert.strictEqual(cancelFailed.status, 200);
+    assert.strictEqual(cancelFailed.json.data.transition.refund_review_flagged, false);
+    const failedOrderNotifs = await getOrderNotifications(failedPayCancelOrder.orderId);
+    assert.strictEqual(
+      failedOrderNotifs.filter((n) => n.title === 'Refund review required').length,
+      0
+    );
+    assert.strictEqual(
+      failedOrderNotifs.filter((n) => n.notification_type === 'order_status_changed').length,
+      1
+    );
+    const failedPaymentNotifs = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE related_entity_type = 'payment' AND related_entity_id = $1`,
+      [failedPaymentId]
+    );
+    assert.strictEqual(Number(failedPaymentNotifs.rows[0].c), 0);
+
+    // Unverified (initiated) payment cancellation: no refund-review notification.
+    const unverifiedPayOrder = await seedTask2Order('T2UV', 'confirmed', 1, false);
+    const unverifiedPaymentRes = await directClient.query<{ id: string }>(
+      `INSERT INTO public.payments (
+         order_id, customer_id, provider, tx_ref, provider_reference,
+         amount_etb, currency, payment_status, is_server_verified, verified_at,
+         raw_verification_payload
+       ) VALUES ($1, $2, 'chapa', $3, NULL, 1250.00, 'ETB', 'initiated', FALSE, NULL, $4::jsonb)
+       RETURNING id`,
+      [
+        unverifiedPayOrder.orderId,
+        customerOne.id,
+        `tx-t2uv-${suffix}`,
+        JSON.stringify({ secret: secretSentinelA }),
+      ]
+    );
+    const unverifiedPaymentId = unverifiedPaymentRes.rows[0].id;
+    const cancelUnverified = await apiRequest(
+      baseUrl,
+      'POST',
+      `/api/v1/admin/orders/${unverifiedPayOrder.orderId}/cancel`,
+      { token: adminUser.accessToken, body: { reason: 'Unverified payment order cancel' } }
+    );
+    assert.strictEqual(cancelUnverified.status, 200);
+    assert.strictEqual(cancelUnverified.json.data.transition.refund_review_flagged, false);
+    const unverifiedOrderNotifs = await getOrderNotifications(unverifiedPayOrder.orderId);
+    assert.strictEqual(
+      unverifiedOrderNotifs.filter((n) => n.title === 'Refund review required').length,
+      0
+    );
+    assert.strictEqual(
+      unverifiedOrderNotifs.filter((n) => n.notification_type === 'order_status_changed').length,
+      1
+    );
+    const unverifiedPaymentNotifs = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE related_entity_type = 'payment' AND related_entity_id = $1`,
+      [unverifiedPaymentId]
+    );
+    assert.strictEqual(Number(unverifiedPaymentNotifs.rows[0].c), 0);
+
+    // Status notification insertion failure must not roll back the order transition.
+    const statusFailOrder = await seedTask2Order('T2SF', 'confirmed', 1, true);
+    const statusFailTriggerName = `trg_test_fail_status_notify_${suffix}`;
+    const statusFailFunctionName = `raise_test_fail_status_notify_${suffix}`;
+    await directClient.query(
+      `CREATE OR REPLACE FUNCTION public.${statusFailFunctionName}()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       AS $fn$
+       BEGIN
+         IF NEW.recipient_user_id = '${customerOne.id}'::uuid THEN
+           RAISE EXCEPTION 'Injected status notification failure';
+         END IF;
+         RETURN NEW;
+       END;
+       $fn$`
+    );
+    await directClient.query(
+      `CREATE TRIGGER ${statusFailTriggerName}
+       BEFORE INSERT ON public.notifications
+       FOR EACH ROW
+       EXECUTE FUNCTION public.${statusFailFunctionName}()`
+    );
+    const capturedStatusFailLogs: string[] = [];
+    const origConsoleErrorStatus = console.error;
+    console.error = (...args: unknown[]) => {
+      capturedStatusFailLogs.push(
+        args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+      );
+    };
+    let statusFailRes: { status: number; json: Record<string, any> } | undefined;
+    try {
+      statusFailRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${statusFailOrder.orderId}/status`,
+        { token: adminUser.accessToken, body: { target_status: 'processing' } }
+      );
+    } finally {
+      console.error = origConsoleErrorStatus;
+      await directClient
+        .query(`DROP TRIGGER IF EXISTS ${statusFailTriggerName} ON public.notifications`)
+        .catch(() => {});
+      await directClient
+        .query(`DROP FUNCTION IF EXISTS public.${statusFailFunctionName}()`)
+        .catch(() => {});
+    }
+    assert.ok(statusFailRes);
+    assert.strictEqual(statusFailRes!.status, 200);
+    assert.strictEqual(statusFailRes!.json.data.order.order_status, 'processing');
+    const statusFailHist = await directClient.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt
+       FROM public.order_status_history
+       WHERE order_id = $1 AND new_status = 'processing'`,
+      [statusFailOrder.orderId]
+    );
+    assert.strictEqual(Number(statusFailHist.rows[0].cnt), 1);
+    assert.strictEqual((await getOrderNotifications(statusFailOrder.orderId)).length, 0);
+    const statusFailLogsText = capturedStatusFailLogs.join('\n');
+    assert.ok(statusFailLogsText.includes('Order notification failed (best-effort)'));
+    assert.ok(statusFailLogsText.includes(statusFailOrder.orderId));
+    assert.ok(statusFailLogsText.includes('notify_order_status_changed'));
+    assert.ok(!statusFailLogsText.includes(secretSentinelA));
+
+    // Refund-review notification insertion failure must not roll back cancellation.
+    const refundFailOrder = await seedTask2Order('T2RF', 'confirmed', 1, true);
+    const refundFailPaymentRes = await directClient.query<{ id: string }>(
+      `SELECT id FROM public.payments WHERE order_id = $1 AND payment_status = 'succeeded'`,
+      [refundFailOrder.orderId]
+    );
+    const refundFailPaymentId = refundFailPaymentRes.rows[0].id;
+    const refundFailTriggerName = `trg_test_fail_refund_notify_${suffix}`;
+    const refundFailFunctionName = `raise_test_fail_refund_notify_${suffix}`;
+    await directClient.query(
+      `CREATE OR REPLACE FUNCTION public.${refundFailFunctionName}()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       AS $fn$
+       BEGIN
+         IF NEW.recipient_user_id = '${customerOne.id}'::uuid
+            AND NEW.title = 'Refund review required' THEN
+           RAISE EXCEPTION 'Injected refund-review notification failure';
+         END IF;
+         RETURN NEW;
+       END;
+       $fn$`
+    );
+    await directClient.query(
+      `CREATE TRIGGER ${refundFailTriggerName}
+       BEFORE INSERT ON public.notifications
+       FOR EACH ROW
+       EXECUTE FUNCTION public.${refundFailFunctionName}()`
+    );
+    const capturedRefundFailLogs: string[] = [];
+    const origConsoleErrorRefund = console.error;
+    console.error = (...args: unknown[]) => {
+      capturedRefundFailLogs.push(
+        args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+      );
+    };
+    let refundFailRes: { status: number; json: Record<string, any> } | undefined;
+    try {
+      refundFailRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${refundFailOrder.orderId}/cancel`,
+        { token: adminUser.accessToken, body: { reason: 'Refund notification failure test' } }
+      );
+    } finally {
+      console.error = origConsoleErrorRefund;
+      await directClient
+        .query(`DROP TRIGGER IF EXISTS ${refundFailTriggerName} ON public.notifications`)
+        .catch(() => {});
+      await directClient
+        .query(`DROP FUNCTION IF EXISTS public.${refundFailFunctionName}()`)
+        .catch(() => {});
+    }
+    assert.ok(refundFailRes);
+    assert.strictEqual(refundFailRes!.status, 200);
+    assert.strictEqual(refundFailRes!.json.data.order.order_status, 'cancelled');
+    assert.strictEqual(refundFailRes!.json.data.transition.refund_review_flagged, true);
+    const refundFailOrderNotifs = await getOrderNotifications(refundFailOrder.orderId);
+    assert.strictEqual(
+      refundFailOrderNotifs.filter((n) => n.notification_type === 'order_status_changed').length,
+      1
+    );
+    assert.strictEqual(
+      refundFailOrderNotifs.filter((n) => n.title === 'Refund review required').length,
+      0
+    );
+    const refundFailPayFlag = await directClient.query<{ requires_refund_review: boolean }>(
+      `SELECT requires_refund_review FROM public.payments WHERE id = $1`,
+      [refundFailPaymentId]
+    );
+    assert.strictEqual(refundFailPayFlag.rows[0].requires_refund_review, true);
+    const refundFailLogsText = capturedRefundFailLogs.join('\n');
+    assert.ok(refundFailLogsText.includes('Order notification failed (best-effort)'));
+    assert.ok(refundFailLogsText.includes(refundFailPaymentId));
+    assert.ok(refundFailLogsText.includes('notify_refund_review'));
+    assert.ok(!refundFailLogsText.includes(secretSentinelA));
+
+    pass('40. Admin status, cancellation, refund-review, isolation, and savepoint notification checks passed');
+
     assert.strictEqual(
       pgQueryWarnings.length,
       0,
@@ -1249,6 +1644,32 @@ export async function runPhase3AdminOrdersTests(closePool = false): Promise<void
     console.log('\nAll Phase 3 Admin Orders API tests passed cleanly!');
   } finally {
     process.off('warning', onWarning);
+    await directClient
+      .query(`DROP TRIGGER IF EXISTS trg_test_fail_status_notify_${suffix} ON public.notifications`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP FUNCTION IF EXISTS public.raise_test_fail_status_notify_${suffix}()`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP TRIGGER IF EXISTS trg_test_fail_refund_notify_${suffix} ON public.notifications`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP FUNCTION IF EXISTS public.raise_test_fail_refund_notify_${suffix}()`)
+      .catch(() => {});
+    if (createdUserIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`, [
+          createdUserIds,
+        ])
+        .catch(() => {});
+    }
+    if (createdOrderIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE related_entity_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+    }
     if (createdOrderIds.length > 0) {
       try {
         await directClient.query('BEGIN');

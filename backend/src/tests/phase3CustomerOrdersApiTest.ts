@@ -560,6 +560,48 @@ export async function runPhase3CustomerOrdersTests(closePool = false): Promise<v
     const orderOneId = createdData.order.id as string;
     createdOrderIds.push(orderOneId);
 
+    // Notification: exactly one new_order notification for this order to customer A
+    const notifListA = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', {
+      token: customerA.accessToken,
+    });
+    assert.strictEqual(notifListA.status, 200);
+    const orderNotifs = (notifListA.json.data.notifications as Array<Record<string, any>>).filter(
+      (n) => n.related_entity_id === orderOneId
+    );
+    assert.strictEqual(orderNotifs.length, 1, 'expected exactly one new_order notification');
+    assert.strictEqual(orderNotifs[0].notification_type, 'new_order');
+    assert.strictEqual(orderNotifs[0].related_entity_type, 'order');
+    assert.strictEqual(orderNotifs[0].related_entity_id, orderOneId);
+
+    // Cross-customer isolation: customer B cannot see customer A's notification
+    const notifListB = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', {
+      token: customerB.accessToken,
+    });
+    assert.strictEqual(notifListB.status, 200);
+    assert.ok(
+      !(notifListB.json.data.notifications as Array<Record<string, any>>).some(
+        (n) => n.related_entity_id === orderOneId
+      ),
+      'customer B must not see customer A notification'
+    );
+
+    // Idempotency: re-invoking notify_order_created does not create a duplicate
+    await directClient.query('BEGIN');
+    await directClient.query("SET LOCAL ROLE service_role");
+    await directClient.query(
+      `SELECT set_config('request.jwt.claims', $1, true)`,
+      [JSON.stringify({ role: 'service_role' })]
+    );
+    await directClient.query('SELECT public.notify_order_created($1::uuid)', [orderOneId]);
+    await directClient.query('COMMIT');
+    const notifAfter = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', {
+      token: customerA.accessToken,
+    });
+    const orderNotifsAfter = (notifAfter.json.data.notifications as Array<Record<string, any>>).filter(
+      (n) => n.related_entity_id === orderOneId
+    );
+    assert.strictEqual(orderNotifsAfter.length, 1, 'idempotent re-invocation must not duplicate');
+
     assert.deepStrictEqual(Object.keys(createdData.order).sort(), ALLOWED_ORDER_KEYS);
     assert.strictEqual(createdData.order.customer_id, customerA.id);
     assert.strictEqual(createdData.order.order_status, 'pending');
@@ -993,6 +1035,116 @@ export async function runPhase3CustomerOrdersTests(closePool = false): Promise<v
     }
     pass('Sensitive payment, hash, internal delivery note, and staff tracking fields are strictly excluded');
 
+    // =========================================================
+    // 8. Notification Savepoint Failure Handling
+    // =========================================================
+    const failCustomer = await createAndSignInSupabaseUser(
+      `phase3-cust-orders-notifyfail-${suffix}@example.com`,
+      `Customer Notify Fail ${suffix}`
+    );
+    createdUserIds.push(failCustomer.id);
+
+    const addFailCartRes = await apiRequest(baseUrl, 'POST', '/api/v1/cart/items', {
+      token: failCustomer.accessToken,
+      body: { product_variant_id: variantTwoId, quantity: 1 },
+    });
+    assert.strictEqual(addFailCartRes.status, 201);
+
+    const failTriggerName = `trg_test_fail_notify_${suffix}`;
+    const failFunctionName = `raise_test_fail_notify_${suffix}`;
+    await directClient.query(
+      `CREATE OR REPLACE FUNCTION public.${failFunctionName}()
+       RETURNS trigger
+       LANGUAGE plpgsql
+       AS $fn$
+       BEGIN
+         IF NEW.recipient_user_id = '${failCustomer.id}'::uuid THEN
+           RAISE EXCEPTION 'Injected notification failure for savepoint test';
+         END IF;
+         RETURN NEW;
+       END;
+       $fn$`
+    );
+    await directClient.query(
+      `CREATE TRIGGER ${failTriggerName}
+       BEFORE INSERT ON public.notifications
+       FOR EACH ROW
+       EXECUTE FUNCTION public.${failFunctionName}()`
+    );
+
+    const originalConsoleError = console.error;
+    const capturedErrors: Array<unknown[]> = [];
+    console.error = (...args: unknown[]) => {
+      capturedErrors.push(args);
+    };
+
+    let failOrderRes: { status: number; json: Record<string, any> } | undefined;
+    try {
+      failOrderRes = await apiRequest(baseUrl, 'POST', '/api/v1/orders', {
+        token: failCustomer.accessToken,
+        body: { delivery_address: validInline },
+      });
+    } finally {
+      console.error = originalConsoleError;
+      await directClient
+        .query(`DROP TRIGGER IF EXISTS ${failTriggerName} ON public.notifications`)
+        .catch(() => {});
+      await directClient
+        .query(`DROP FUNCTION IF EXISTS public.${failFunctionName}()`)
+        .catch(() => {});
+    }
+
+    assert.ok(failOrderRes, 'order creation response missing');
+    assert.strictEqual(failOrderRes!.status, 201, 'order creation must succeed despite notification failure');
+    const failOrderId = failOrderRes!.json.data.order.id as string;
+    createdOrderIds.push(failOrderId);
+
+    // Order committed to database.
+    const committedOrderRes = await directClient.query<{ id: string }>(
+      `SELECT id FROM public.orders WHERE id = $1`,
+      [failOrderId]
+    );
+    assert.strictEqual(committedOrderRes.rows.length, 1, 'order must exist after commit');
+
+    // No partial notification inserted for this order.
+    const notificationCountRes = await directClient.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c
+       FROM public.notifications
+       WHERE related_entity_id = $1
+          OR idempotency_key = $2`,
+      [failOrderId, `order_created:${failOrderId}`]
+    );
+    assert.strictEqual(
+      Number(notificationCountRes.rows[0].c),
+      0,
+      'no notification may be inserted when notify_order_created fails'
+    );
+
+    // Normal order response shape preserved.
+    assert.strictEqual(failOrderRes!.json.data.order.customer_id, failCustomer.id);
+    assert.strictEqual(failOrderRes!.json.data.order.order_status, 'pending');
+
+    // Transaction remained usable: follow-up read succeeds.
+    const followUpDetailRes = await apiRequest(baseUrl, 'GET', `/api/v1/orders/${failOrderId}`, {
+      token: failCustomer.accessToken,
+    });
+    assert.strictEqual(followUpDetailRes.status, 200);
+
+    // Failure was logged without secrets or customer data.
+    const serializedLogs = JSON.stringify(capturedErrors);
+    assert.ok(
+      capturedErrors.some((entry) =>
+        String(entry[0] ?? '').includes('Notification failed (best-effort)')
+      ),
+      'notification failure must be logged'
+    );
+    assert.ok(serializedLogs.includes(failOrderId), 'log should include order id');
+    assert.ok(
+      !serializedLogs.includes(failCustomer.email),
+      'log must not expose customer email'
+    );
+    pass('Notification savepoint failure preserves successful order creation and logs concise error');
+
     assert.strictEqual(
       pgQueryWarnings.length,
       0,
@@ -1003,6 +1155,22 @@ export async function runPhase3CustomerOrdersTests(closePool = false): Promise<v
     console.log('\nAll Phase 3 Customer Orders API tests passed cleanly!');
   } finally {
     process.off('warning', onWarning);
+    await directClient
+      .query(`DROP TRIGGER IF EXISTS trg_test_fail_notify_${suffix} ON public.notifications`)
+      .catch(() => {});
+    await directClient
+      .query(`DROP FUNCTION IF EXISTS public.raise_test_fail_notify_${suffix}()`)
+      .catch(() => {});
+    await directClient
+      .query(`DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`, [
+        createdUserIds,
+      ])
+      .catch(() => {});
+    await directClient
+      .query(`DELETE FROM public.notifications WHERE related_entity_id = ANY($1::uuid[])`, [
+        createdOrderIds,
+      ])
+      .catch(() => {});
     if (createdOrderIds.length > 0) {
       await directClient
         .query(

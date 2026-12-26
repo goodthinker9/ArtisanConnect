@@ -82,6 +82,43 @@ export async function runPhase2bAdminArtisanVerificationsTests(closePool = false
 
     await directClient.connect();
 
+    const getProfileNotifications = async (profileId: string) => {
+      const res = await directClient.query<{
+        id: string;
+        recipient_user_id: string;
+        notification_type: string;
+        title: string;
+        body: string;
+        related_entity_type: string | null;
+        related_entity_id: string | null;
+        metadata: Record<string, any>;
+        idempotency_key: string | null;
+      }>(
+        `SELECT id, recipient_user_id, notification_type, title, body,
+                related_entity_type, related_entity_id, metadata, idempotency_key
+         FROM public.notifications
+         WHERE related_entity_type = 'artisan_profile' AND related_entity_id = $1::uuid
+         ORDER BY created_at ASC, id ASC`,
+        [profileId]
+      );
+      return res.rows;
+    };
+
+    const getOtherRecipientProfileNotificationCount = async (
+      profileId: string,
+      excludedRecipientId: string
+    ): Promise<number> => {
+      const res = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.notifications
+         WHERE related_entity_type = 'artisan_profile'
+           AND related_entity_id = $1::uuid
+           AND recipient_user_id <> $2::uuid`,
+        [profileId, excludedRecipientId]
+      );
+      return Number(res.rows[0].c);
+    };
+
     // Admin user
     const adminUser = await createAndSignInSupabaseUser(`phase2b-adminver-${suffix}@example.com`, 'Admin User');
     createdUserIds.push(adminUser.id);
@@ -512,9 +549,11 @@ export async function runPhase2bAdminArtisanVerificationsTests(closePool = false
       const profileId = await makePendingProfile(baseUrl, u.accessToken, suffix, 'RepeatSusp').then((r) => r.profileId);
       const first = await apiRequest(baseUrl, 'POST', `/api/v1/admin/artisans/verifications/${profileId}/suspend`, { token: adminUser.accessToken, body: { review_notes: 'first suspend' } });
       assert.strictEqual(first.status, 200);
+      assert.strictEqual((await getProfileNotifications(profileId)).length, 1);
       const second = await apiRequest(baseUrl, 'POST', `/api/v1/admin/artisans/verifications/${profileId}/suspend`, { token: adminUser.accessToken, body: { review_notes: 'second suspend' } });
       assert.strictEqual(second.status, 409);
-      pass('Repeated suspension is rejected');
+      assert.strictEqual((await getProfileNotifications(profileId)).length, 1);
+      pass('Repeated suspension is rejected without duplicate notification');
     }
 
     // Reopening a pending profile is rejected
@@ -552,8 +591,268 @@ export async function runPhase2bAdminArtisanVerificationsTests(closePool = false
       assert.strictEqual(res.status, 200);
       pass('Search input with SQL-like patterns is handled safely');
     }
+
+    // Notification integration checks
+    {
+      // Approval creates exactly one artisan_verified notification for the right artisan.
+      const targetNotifs = await getProfileNotifications(targetProfileId);
+      assert.strictEqual(targetNotifs.length, 1, 'approval must create exactly one notification');
+      const verifiedNotif = targetNotifs[0];
+      assert.strictEqual(verifiedNotif.notification_type, 'artisan_verified');
+      assert.strictEqual(verifiedNotif.recipient_user_id, targetUser.id);
+      assert.strictEqual(verifiedNotif.related_entity_type, 'artisan_profile');
+      assert.strictEqual(verifiedNotif.related_entity_id, targetProfileId);
+      assert.strictEqual(verifiedNotif.metadata.artisan_profile_id, targetProfileId);
+      assert.strictEqual(verifiedNotif.metadata.decision, 'approved');
+      assert.deepStrictEqual(
+        Object.keys(verifiedNotif.metadata).sort(),
+        ['artisan_profile_id', 'decision', 'review_id', 'submission_round']
+      );
+      assert.strictEqual(
+        await getOtherRecipientProfileNotificationCount(targetProfileId, targetUser.id),
+        0,
+        'only the target artisan may receive the verification notification'
+      );
+      const verifiedSerialized = JSON.stringify(verifiedNotif);
+      assert.ok(!verifiedSerialized.includes('All documents verified'));
+      assert.ok(!verifiedSerialized.includes('id.pdf'));
+      assert.ok(!verifiedSerialized.includes('storage_path'));
+      assert.ok(!verifiedSerialized.includes(adminUser.id));
+      assert.ok(!verifiedSerialized.includes(adminUser.email));
+
+      // Repeated same-status approval is rejected and creates no duplicate.
+      const repeatApprove = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/artisans/verifications/${targetProfileId}/approve`,
+        { token: adminUser.accessToken, body: { review_notes: 'repeat approve' } }
+      );
+      assert.strictEqual(repeatApprove.status, 409);
+      assert.strictEqual((await getProfileNotifications(targetProfileId)).length, 1);
+
+      // Rejection creates exactly one artisan_rejected notification.
+      const rejectNotifs = await getProfileNotifications(rejectProfileId);
+      assert.strictEqual(rejectNotifs.length, 1, 'rejection must create exactly one notification');
+      assert.strictEqual(rejectNotifs[0].notification_type, 'artisan_rejected');
+      assert.strictEqual(rejectNotifs[0].recipient_user_id, rejectUser.id);
+      assert.strictEqual(rejectNotifs[0].metadata.decision, 'rejected');
+      assert.strictEqual(await getOtherRecipientProfileNotificationCount(rejectProfileId, rejectUser.id), 0);
+      const rejectSerialized = JSON.stringify(rejectNotifs[0]);
+      assert.ok(!rejectSerialized.includes('Missing workshop photo'));
+      assert.ok(!rejectSerialized.includes('photo unclear'));
+      assert.ok(!rejectSerialized.includes('id expired'));
+      assert.ok(!rejectSerialized.includes('id.pdf'));
+      assert.deepStrictEqual(
+        Object.keys(rejectNotifs[0].metadata).sort(),
+        ['artisan_profile_id', 'decision', 'review_id', 'submission_round']
+      );
+      const repeatReject = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/artisans/verifications/${rejectProfileId}/reject`,
+        { token: adminUser.accessToken, body: { review_notes: 'repeat reject', rejection_reasons: [] } }
+      );
+      assert.strictEqual(repeatReject.status, 409);
+      assert.strictEqual((await getProfileNotifications(rejectProfileId)).length, 1);
+
+      // Suspension creates exactly one artisan_suspended notification (after the prior approval).
+      const suspendNotifs = await getProfileNotifications(suspendProfileId);
+      assert.strictEqual(suspendNotifs.length, 2);
+      assert.deepStrictEqual(
+        suspendNotifs.map((n) => n.notification_type).sort(),
+        ['artisan_suspended', 'artisan_verified']
+      );
+      const suspendedNotif = suspendNotifs.find((n) => n.notification_type === 'artisan_suspended')!;
+      assert.strictEqual(suspendedNotif.recipient_user_id, suspendUser.id);
+      assert.strictEqual(suspendedNotif.metadata.decision, 'suspended');
+      assert.ok(!JSON.stringify(suspendedNotif).includes('Policy violation'));
+      assert.ok(!JSON.stringify(suspendedNotif).includes('id.pdf'));
+      assert.strictEqual(await getOtherRecipientProfileNotificationCount(suspendProfileId, suspendUser.id), 0);
+
+      // Reopening creates no decision notification.
+      const reopenRejNotifs = await getProfileNotifications(reopenRejProfileId);
+      assert.strictEqual(reopenRejNotifs.length, 1);
+      assert.strictEqual(reopenRejNotifs[0].notification_type, 'artisan_rejected');
+      assert.strictEqual(reopenRejNotifs[0].recipient_user_id, reopenRejUser.id);
+      const reopenSuspNotifs = await getProfileNotifications(reopenSuspProfileId);
+      assert.strictEqual(reopenSuspNotifs.length, 2);
+      assert.ok(reopenSuspNotifs.every((n) => n.notification_type !== 'system'));
+
+      // Resubmission without a new decision creates no notification.
+      const resubmitUser = await createAndSignInSupabaseUser(
+        `phase2b-resubmit-${suffix}@example.com`,
+        'Resubmit Artisan'
+      );
+      createdUserIds.push(resubmitUser.id);
+      const { profileId: resubmitProfileId } = await makePendingProfile(
+        baseUrl,
+        resubmitUser.accessToken,
+        suffix,
+        'Resubmit'
+      );
+      const resubmitReject = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/artisans/verifications/${resubmitProfileId}/reject`,
+        { token: adminUser.accessToken, body: { review_notes: 'reject before resubmit', rejection_reasons: ['blurred'] } }
+      );
+      assert.strictEqual(resubmitReject.status, 200);
+      assert.strictEqual((await getProfileNotifications(resubmitProfileId)).length, 1);
+      const resubmitUpload = await uploadDoc(
+        baseUrl,
+        resubmitUser.accessToken,
+        { document_type: 'national_id' },
+        { name: 'resubmit.pdf', type: 'application/pdf', data: tinyPdf }
+      );
+      assert.strictEqual(resubmitUpload.status, 201);
+      const resubmitStatus = await directClient.query<{ verification_status: string }>(
+        `SELECT verification_status FROM public.artisan_profiles WHERE id = $1`,
+        [resubmitProfileId]
+      );
+      assert.strictEqual(resubmitStatus.rows[0].verification_status, 'pending');
+      const resubmitNotifs = await getProfileNotifications(resubmitProfileId);
+      assert.strictEqual(resubmitNotifs.length, 1, 'resubmission must not create a decision notification');
+      assert.strictEqual(resubmitNotifs[0].notification_type, 'artisan_rejected');
+
+      // Failed decisions create no notifications.
+      for (const failedProfileId of [
+        inactiveProfileId,
+        incompleteProfileId,
+        selfProfileId,
+        rollbackProfileId,
+      ]) {
+        assert.strictEqual((await getProfileNotifications(failedProfileId)).length, 0);
+      }
+
+      // Concurrent decisions create one notification for the single successful decision.
+      const concNotifs = await getProfileNotifications(concProfileId);
+      assert.strictEqual(concNotifs.length, 1);
+      assert.strictEqual(concNotifs[0].notification_type, 'artisan_verified');
+      assert.strictEqual(concNotifs[0].recipient_user_id, concUser.id);
+
+      // Notification access is scoped to the recipient artisan.
+      const targetList = await apiRequest(baseUrl, 'GET', '/api/v1/notifications?limit=100', {
+        token: targetUser.accessToken,
+      });
+      assert.strictEqual(targetList.status, 200);
+      assert.ok(
+        (targetList.json.data.notifications as Array<Record<string, any>>).some(
+          (n) => n.id === verifiedNotif.id
+        )
+      );
+      for (const token of [
+        rejectUser.accessToken,
+        customerUser.accessToken,
+        adminUser.accessToken,
+      ]) {
+        const res = await apiRequest(baseUrl, 'GET', '/api/v1/notifications?limit=100', { token });
+        assert.strictEqual(res.status, 200);
+        assert.ok(
+          !(res.json.data.notifications as Array<Record<string, any>>).some(
+            (n) => n.id === verifiedNotif.id
+          ),
+          'other artisans, customers, and admins must not see this notification'
+        );
+      }
+      const crossMarkRead = await apiRequest(
+        baseUrl,
+        'PATCH',
+        `/api/v1/notifications/${verifiedNotif.id}/read`,
+        { token: rejectUser.accessToken }
+      );
+      assert.strictEqual(crossMarkRead.status, 404);
+
+      // Notification insertion failure must not roll back the successful decision.
+      const notifyFailUser = await createAndSignInSupabaseUser(
+        `phase2b-notifyfail-${suffix}@example.com`,
+        'Notify Fail Artisan'
+      );
+      createdUserIds.push(notifyFailUser.id);
+      const { profileId: notifyFailProfileId } = await makePendingProfile(
+        baseUrl,
+        notifyFailUser.accessToken,
+        suffix,
+        'NotifyFail'
+      );
+      const failTriggerName = `trg_test_fail_verif_notify_${suffix}`;
+      const failFunctionName = `raise_test_fail_verif_notify_${suffix}`;
+      await directClient.query(
+        `CREATE OR REPLACE FUNCTION public.${failFunctionName}()
+         RETURNS trigger
+         LANGUAGE plpgsql
+         AS $fn$
+         BEGIN
+           IF NEW.recipient_user_id = '${notifyFailUser.id}'::uuid THEN
+             RAISE EXCEPTION 'Injected verification notification failure';
+           END IF;
+           RETURN NEW;
+         END;
+         $fn$`
+      );
+      await directClient.query(
+        `CREATE TRIGGER ${failTriggerName}
+         BEFORE INSERT ON public.notifications
+         FOR EACH ROW
+         EXECUTE FUNCTION public.${failFunctionName}()`
+      );
+      const capturedFailLogs: string[] = [];
+      const origConsoleError = console.error;
+      console.error = (...args: unknown[]) => {
+        capturedFailLogs.push(
+          args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+        );
+      };
+      let notifyFailRes: { status: number; json: any } | undefined;
+      try {
+        notifyFailRes = await apiRequest(
+          baseUrl,
+          'POST',
+          `/api/v1/admin/artisans/verifications/${notifyFailProfileId}/approve`,
+          { token: adminUser.accessToken, body: { review_notes: 'private review note for fail test' } }
+        );
+      } finally {
+        console.error = origConsoleError;
+        await directClient
+          .query(`DROP TRIGGER IF EXISTS ${failTriggerName} ON public.notifications`)
+          .catch(() => {});
+        await directClient
+          .query(`DROP FUNCTION IF EXISTS public.${failFunctionName}()`)
+          .catch(() => {});
+      }
+      assert.ok(notifyFailRes);
+      assert.strictEqual(notifyFailRes!.status, 200);
+      assert.strictEqual(notifyFailRes!.json.data.profile.verification_status, 'approved');
+      const failProfileStatus = await directClient.query<{ verification_status: string; user_id: string }>(
+        `SELECT verification_status, user_id FROM public.artisan_profiles WHERE id = $1`,
+        [notifyFailProfileId]
+      );
+      assert.strictEqual(failProfileStatus.rows[0].verification_status, 'approved');
+      const failRole = await directClient.query<{ role: string }>(
+        `SELECT role FROM public.users WHERE id = $1`,
+        [failProfileStatus.rows[0].user_id]
+      );
+      assert.strictEqual(failRole.rows[0].role, 'artisan');
+      const failReviewCount = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c FROM public.artisan_verification_reviews WHERE artisan_profile_id = $1`,
+        [notifyFailProfileId]
+      );
+      assert.strictEqual(Number(failReviewCount.rows[0].c), 1);
+      assert.strictEqual((await getProfileNotifications(notifyFailProfileId)).length, 0);
+      const failLogsText = capturedFailLogs.join('\n');
+      assert.ok(failLogsText.includes('Artisan verification notification failed (best-effort)'));
+      assert.ok(failLogsText.includes(notifyFailProfileId));
+      assert.ok(failLogsText.includes('notify_artisan_verification_decision'));
+      assert.ok(failLogsText.includes('P0001'));
+      assert.ok(!failLogsText.includes('private review note for fail test'));
+      assert.ok(!failLogsText.includes('id.pdf'));
+      assert.ok(!failLogsText.includes('storage_path'));
+
+      pass('Artisan verification notification integration, security, and savepoint checks passed');
+    }
     console.log('\\nAll Phase 2B Admin Artisan Verifications API tests passed cleanly!');
   } finally {
+    const cleanupErrors: string[] = [];
+
     for (const userId of createdUserIds) {
       const pathsRes = await directClient.query<{ storage_path: string }>(
         `SELECT d.storage_path
@@ -568,17 +867,80 @@ export async function runPhase2bAdminArtisanVerificationsTests(closePool = false
           headers: { Authorization: `Bearer ${env.SUPABASE_SECRET_KEY}` },
         }).catch(() => {});
       }
-      await directClient.query('DELETE FROM public.artisan_verification_reviews WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = $1)', [userId]).catch(() => {});
-      await directClient.query('DELETE FROM public.artisan_verification_documents WHERE uploaded_by = $1', [userId]).catch(() => {});
-      await directClient.query('DELETE FROM public.artisan_profiles WHERE user_id = $1', [userId]).catch(() => {});
-      await directClient.query('DELETE FROM public.users WHERE id = $1', [userId]).catch(() => {});
-      await deleteSupabaseUser(userId);
     }
-    // cleanup storage
-    // (best effort: collect from DB not done; rely on test user deletion? storage remains; clean known paths impossible)
+
+    try {
+      await directClient.query('BEGIN');
+      await directClient.query(
+        `DROP TRIGGER IF EXISTS trg_test_fail_verif_notify_${suffix} ON public.notifications`
+      );
+      await directClient.query(
+        `DROP FUNCTION IF EXISTS public.raise_test_fail_verif_notify_${suffix}()`
+      );
+      if (createdUserIds.length > 0) {
+        await directClient.query(
+          'ALTER TABLE public.artisan_verification_reviews DISABLE TRIGGER trg_prevent_verification_review_mutation'
+        );
+        await directClient.query(
+          `DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.artisan_verification_reviews
+           WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[]))`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.artisan_verification_documents
+           WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[]))
+              OR uploaded_by = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.users WHERE id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          'ALTER TABLE public.artisan_verification_reviews ENABLE TRIGGER trg_prevent_verification_review_mutation'
+        );
+      }
+      const trigRes = await directClient.query<{ tgenabled: string }>(
+        `SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_prevent_verification_review_mutation'`
+      );
+      if (trigRes.rows.length === 0 || trigRes.rows[0].tgenabled !== 'O') {
+        throw new Error(
+          `Review trigger verification failed (tgenabled=${trigRes.rows[0]?.tgenabled ?? 'missing'}).`
+        );
+      }
+      await directClient.query('COMMIT');
+    } catch (err) {
+      await directClient.query('ROLLBACK').catch(() => {});
+      const message = err instanceof Error ? err.message : String(err);
+      cleanupErrors.push(message);
+      console.error('[CLEANUP ERROR]', message);
+    }
+
+    for (const userId of createdUserIds) {
+      try {
+        await deleteSupabaseUser(userId);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        cleanupErrors.push(`delete auth user ${userId}: ${message}`);
+        console.error('[CLEANUP ERROR]', message);
+      }
+    }
+
     await directClient.end().catch(() => {});
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
     if (closePool) await pool.end().catch(() => {});
+
+    if (cleanupErrors.length > 0) {
+      throw new Error('Admin artisan verification test cleanup failed: ' + cleanupErrors.join('; '));
+    }
   }
 }
 

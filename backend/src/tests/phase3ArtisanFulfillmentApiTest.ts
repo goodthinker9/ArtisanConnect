@@ -32,6 +32,28 @@ export async function runPhase3ArtisanFulfillmentTests(closePool = false): Promi
 
     await directClient.connect();
 
+    const getOrderItemNotifications = async (orderItemId: string) => {
+      const res = await directClient.query<{
+        id: string;
+        recipient_user_id: string;
+        notification_type: string;
+        title: string;
+        body: string;
+        related_entity_type: string | null;
+        related_entity_id: string | null;
+        metadata: Record<string, any>;
+        idempotency_key: string | null;
+      }>(
+        `SELECT id, recipient_user_id, notification_type, title, body,
+                related_entity_type, related_entity_id, metadata, idempotency_key
+         FROM public.notifications
+         WHERE related_entity_type = 'order_item' AND related_entity_id = $1::uuid
+         ORDER BY created_at ASC, id ASC`,
+        [orderItemId]
+      );
+      return res.rows;
+    };
+
     const catRes = await directClient.query<{ id: string }>(
       `INSERT INTO public.categories (name, slug, is_active, display_order)
        VALUES ($1, $2, TRUE, 997)
@@ -1094,6 +1116,284 @@ export async function runPhase3ArtisanFulfillmentTests(closePool = false): Promi
       pass('Multi-artisan same-order isolation');
     }
 
+    // Notification integration checks
+    {
+      const eligibleNotifs = await getOrderItemNotifications(eligibleItemId);
+      assert.strictEqual(
+        eligibleNotifs.length,
+        3,
+        'three genuine transitions must create three notifications'
+      );
+      assert.deepStrictEqual(
+        eligibleNotifs.map((n) => n.notification_type),
+        ['fulfillment_accepted', 'fulfillment_preparing', 'fulfillment_ready_for_shipment']
+      );
+      assert.deepStrictEqual(
+        eligibleNotifs.map((n) => n.metadata.status),
+        ['accepted', 'preparing', 'ready_for_shipment']
+      );
+      for (const n of eligibleNotifs) {
+        assert.strictEqual(n.recipient_user_id, nonArtisanUser.id);
+        assert.strictEqual(n.related_entity_type, 'order_item');
+        assert.strictEqual(n.related_entity_id, eligibleItemId);
+        assert.strictEqual(n.metadata.order_item_id, eligibleItemId);
+        assert.strictEqual(n.metadata.order_id, eligibleOrderId);
+        assert.deepStrictEqual(
+          Object.keys(n.metadata).sort(),
+          ['fulfillment_id', 'order_id', 'order_item_id', 'status']
+        );
+        const serialized = JSON.stringify(n);
+        assert.ok(!serialized.includes(nonArtisanUser.email));
+        assert.ok(!serialized.includes('+251900000000'));
+        assert.ok(!serialized.includes('Secret Street'));
+      }
+
+      // Repeated same-status request without idempotency key must not duplicate.
+      const repeatReady = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/artisans/me/orders/${eligibleOrderId}/items/${eligibleItemId}/ready-for-shipment`,
+        { token: approvedArtisan.user.accessToken, body: {} }
+      );
+      assert.strictEqual(repeatReady.status, 200);
+      assert.strictEqual((repeatReady.json as any).fulfillment_status, 'ready_for_shipment');
+      assert.strictEqual((await getOrderItemNotifications(eligibleItemId)).length, 3);
+
+      // Idempotent replay must not duplicate.
+      const replayReady = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/artisans/me/orders/${eligibleOrderId}/items/${eligibleItemId}/ready-for-shipment`,
+        {
+          token: approvedArtisan.user.accessToken,
+          body: { idempotency_key: `ready-${suffix}` },
+        }
+      );
+      assert.strictEqual(replayReady.status, 200);
+      assert.strictEqual((replayReady.json as any).outcome, 'transitioned');
+      assert.strictEqual((await getOrderItemNotifications(eligibleItemId)).length, 3);
+
+      const secondNotifs = await getOrderItemNotifications(secondItemId);
+      assert.strictEqual(secondNotifs.length, 1);
+      assert.strictEqual(secondNotifs[0].notification_type, 'fulfillment_rejected');
+      assert.strictEqual(secondNotifs[0].metadata.status, 'rejected');
+      assert.strictEqual(secondNotifs[0].recipient_user_id, nonArtisanUser.id);
+
+      const stockNotifs = await getOrderItemNotifications(stockItemId);
+      assert.strictEqual(stockNotifs.length, 1, 'rejected replay must not duplicate notification');
+      assert.strictEqual(stockNotifs[0].notification_type, 'fulfillment_rejected');
+
+      // Multiple items in one order are independent; cross-artisan attempts created none.
+      const sharedApprovedNotifsBefore = await getOrderItemNotifications(sharedApprovedItemId);
+      assert.strictEqual(sharedApprovedNotifsBefore.length, 1);
+      assert.strictEqual(sharedApprovedNotifsBefore[0].notification_type, 'fulfillment_rejected');
+      assert.strictEqual(sharedApprovedNotifsBefore[0].metadata.order_item_id, sharedApprovedItemId);
+      assert.strictEqual((await getOrderItemNotifications(sharedOtherItemId)).length, 0);
+
+      const sharedOtherAccept = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/artisans/me/orders/${sharedOrderId}/items/${sharedOtherItemId}/accept`,
+        { token: otherArtisan.user.accessToken, body: {} }
+      );
+      assert.strictEqual(sharedOtherAccept.status, 200);
+      const sharedOtherNotifs = await getOrderItemNotifications(sharedOtherItemId);
+      assert.strictEqual(sharedOtherNotifs.length, 1);
+      assert.strictEqual(sharedOtherNotifs[0].notification_type, 'fulfillment_accepted');
+      assert.strictEqual(sharedOtherNotifs[0].metadata.order_item_id, sharedOtherItemId);
+      assert.strictEqual((await getOrderItemNotifications(sharedApprovedItemId)).length, 1);
+
+      const acceptedNoPrepareNotifs = await getOrderItemNotifications(acceptedNoPrepareItemId);
+      assert.strictEqual(acceptedNoPrepareNotifs.length, 1);
+      assert.strictEqual(acceptedNoPrepareNotifs[0].notification_type, 'fulfillment_accepted');
+      for (const itemId of [invalidPendingItemId, crossItemId, authActionItemId]) {
+        assert.strictEqual((await getOrderItemNotifications(itemId)).length, 0);
+      }
+      for (const orderId of [
+        unpaidOrderId,
+        unverifiedOrderId,
+        failedPaymentOrderId,
+        cancelledOrderId,
+      ]) {
+        const itemRes = await directClient.query<{ id: string }>(
+          `SELECT id FROM public.order_items WHERE order_id = $1`,
+          [orderId]
+        );
+        assert.strictEqual((await getOrderItemNotifications(itemRes.rows[0].id)).length, 0);
+      }
+
+      // Other customers and artisans cannot access these notifications.
+      const otherCustomer = await createAndSignInSupabaseUser(
+        `phase3-af-othercust-${suffix}@example.com`,
+        `Other Customer ${suffix}`
+      );
+      createdUserIds.push(otherCustomer.id);
+      for (const token of [
+        otherCustomer.accessToken,
+        approvedArtisan.user.accessToken,
+        otherArtisan.user.accessToken,
+      ]) {
+        const res = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', { token });
+        assert.strictEqual(res.status, 200);
+        const items = res.json.data.notifications as Array<Record<string, any>>;
+        assert.ok(!items.some((n) => n.related_entity_id === eligibleItemId));
+        assert.ok(!items.some((n) => n.related_entity_id === sharedOtherItemId));
+      }
+      const customerNotifsRes = await apiRequest(baseUrl, 'GET', '/api/v1/notifications', {
+        token: nonArtisanUser.accessToken,
+      });
+      assert.strictEqual(customerNotifsRes.status, 200);
+      assert.ok(
+        (customerNotifsRes.json.data.notifications as Array<Record<string, any>>).some(
+          (n) => n.related_entity_id === eligibleItemId
+        )
+      );
+
+      // Admin cancellation creates fulfillment_cancelled for the cancelled item once.
+      const cancelNotifyOrderId = await createOrder({
+        artisanProfileId: approvedArtisan.profileId,
+        productId: approvedProduct.productId,
+        variantId: approvedProduct.variantId,
+        orderStatus: 'confirmed',
+        paid: true,
+        verified: true,
+        productName: 'cancelnotify',
+      });
+      const cancelNotifyItemRes = await directClient.query<{ id: string }>(
+        `SELECT id FROM public.order_items WHERE order_id = $1`,
+        [cancelNotifyOrderId]
+      );
+      const cancelNotifyItemId = cancelNotifyItemRes.rows[0].id;
+      const cancelFulfillRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${cancelNotifyOrderId}/cancel`,
+        { token: adminUser.accessToken, body: { reason: 'Cancel fulfillment notification test' } }
+      );
+      assert.strictEqual(cancelFulfillRes.status, 200);
+      assert.strictEqual(cancelFulfillRes.json.data.order.order_status, 'cancelled');
+      const cancelledFulfillNotifs = (
+        await getOrderItemNotifications(cancelNotifyItemId)
+      ).filter((n) => n.notification_type === 'fulfillment_cancelled');
+      assert.strictEqual(
+        cancelledFulfillNotifs.length,
+        1,
+        'cancellation must create one fulfillment_cancelled notification'
+      );
+      assert.strictEqual(cancelledFulfillNotifs[0].recipient_user_id, nonArtisanUser.id);
+      assert.strictEqual(cancelledFulfillNotifs[0].metadata.status, 'cancelled');
+      assert.strictEqual(cancelledFulfillNotifs[0].metadata.order_item_id, cancelNotifyItemId);
+      assert.strictEqual(cancelledFulfillNotifs[0].metadata.order_id, cancelNotifyOrderId);
+      assert.ok(!JSON.stringify(cancelledFulfillNotifs[0]).includes('Secret Street'));
+      const dupCancelFulfill = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/orders/${cancelNotifyOrderId}/cancel`,
+        { token: adminUser.accessToken, body: { reason: 'Duplicate cancel fulfillment test' } }
+      );
+      assert.strictEqual(dupCancelFulfill.status, 409);
+      assert.strictEqual(
+        (await getOrderItemNotifications(cancelNotifyItemId)).filter(
+          (n) => n.notification_type === 'fulfillment_cancelled'
+        ).length,
+        1
+      );
+
+      // Notification insertion failure must not roll back the fulfillment transition.
+      const notifyFailOrderId = await createOrder({
+        artisanProfileId: approvedArtisan.profileId,
+        productId: approvedProduct.productId,
+        variantId: approvedProduct.variantId,
+        orderStatus: 'confirmed',
+        paid: true,
+        verified: true,
+        productName: 'notifyfail',
+      });
+      const notifyFailItemRes = await directClient.query<{ id: string }>(
+        `SELECT id FROM public.order_items WHERE order_id = $1`,
+        [notifyFailOrderId]
+      );
+      const notifyFailItemId = notifyFailItemRes.rows[0].id;
+      const failTriggerName = `trg_test_fail_fulfill_notify_${suffix}`;
+      const failFunctionName = `raise_test_fail_fulfill_notify_${suffix}`;
+      await directClient.query(
+        `CREATE OR REPLACE FUNCTION public.${failFunctionName}()
+         RETURNS trigger
+         LANGUAGE plpgsql
+         AS $fn$
+         BEGIN
+           IF NEW.recipient_user_id = '${nonArtisanUser.id}'::uuid THEN
+             RAISE EXCEPTION 'Injected fulfillment notification failure';
+           END IF;
+           RETURN NEW;
+         END;
+         $fn$`
+      );
+      await directClient.query(
+        `CREATE TRIGGER ${failTriggerName}
+         BEFORE INSERT ON public.notifications
+         FOR EACH ROW
+         EXECUTE FUNCTION public.${failFunctionName}()`
+      );
+      const capturedFailLogs: string[] = [];
+      const origConsoleError = console.error;
+      console.error = (...args: unknown[]) => {
+        capturedFailLogs.push(
+          args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+        );
+      };
+      let notifyFailRes: { status: number; json: Record<string, any> } | undefined;
+      try {
+        notifyFailRes = await apiRequest(
+          baseUrl,
+          'POST',
+          `/api/v1/artisans/me/orders/${notifyFailOrderId}/items/${notifyFailItemId}/accept`,
+          {
+            token: approvedArtisan.user.accessToken,
+            body: { idempotency_key: `notifyfail-${suffix}` },
+          }
+        );
+      } finally {
+        console.error = origConsoleError;
+        await directClient
+          .query(`DROP TRIGGER IF EXISTS ${failTriggerName} ON public.notifications`)
+          .catch(() => {});
+        await directClient
+          .query(`DROP FUNCTION IF EXISTS public.${failFunctionName}()`)
+          .catch(() => {});
+      }
+      assert.ok(notifyFailRes);
+      assert.strictEqual(notifyFailRes!.status, 200);
+      assert.strictEqual(notifyFailRes!.json.fulfillment_status, 'accepted');
+      const notifyFailFulfillRes = await directClient.query<{
+        id: string;
+        fulfillment_status: string;
+      }>(
+        `SELECT f.id, f.fulfillment_status
+         FROM public.order_item_fulfillments f
+         WHERE f.order_item_id = $1`,
+        [notifyFailItemId]
+      );
+      assert.strictEqual(notifyFailFulfillRes.rows[0].fulfillment_status, 'accepted');
+      const notifyFailEventCount = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.order_item_fulfillment_events
+         WHERE fulfillment_id = $1`,
+        [notifyFailFulfillRes.rows[0].id]
+      );
+      assert.strictEqual(Number(notifyFailEventCount.rows[0].c), 1);
+      assert.strictEqual((await getOrderItemNotifications(notifyFailItemId)).length, 0);
+      const failLogsText = capturedFailLogs.join('\n');
+      assert.ok(failLogsText.includes('Fulfillment notification failed (best-effort)'));
+      assert.ok(failLogsText.includes(notifyFailItemId));
+      assert.ok(failLogsText.includes('notify_fulfillment_transition'));
+      assert.ok(failLogsText.includes('P0001'));
+      assert.ok(!failLogsText.includes(nonArtisanUser.email));
+      assert.ok(!failLogsText.includes('Secret Street'));
+
+      pass('Fulfillment notification integration, security, and savepoint checks passed');
+    }
+
     pass('All artisan fulfillment API assertions passed');
   } finally {
     const cleanupErrors: string[] = [];
@@ -1119,10 +1419,25 @@ export async function runPhase3ArtisanFulfillmentTests(closePool = false): Promi
       cleanupClient = createDirectClient();
       await cleanupClient.connect();
       await cleanupClient.query('BEGIN');
+      await cleanupClient.query(
+        `DROP TRIGGER IF EXISTS trg_test_fail_fulfill_notify_${suffix} ON public.notifications`
+      );
+      await cleanupClient.query(
+        `DROP FUNCTION IF EXISTS public.raise_test_fail_fulfill_notify_${suffix}()`
+      );
+      if (trackedUserIds.length > 0) {
+        await cleanupClient.query(
+          `DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`,
+          [trackedUserIds]
+        );
+      }
 
       if (trackedOrderIds.length > 0) {
         await cleanupClient.query(
           'ALTER TABLE public.order_item_fulfillment_events DISABLE TRIGGER trg_prevent_order_item_fulfillment_events_mutation'
+        );
+        await cleanupClient.query(
+          'ALTER TABLE public.order_status_history DISABLE TRIGGER trg_prevent_order_status_history_mutation'
         );
         triggerWasDisabled = true;
       }
@@ -1167,6 +1482,10 @@ export async function runPhase3ArtisanFulfillmentTests(closePool = false): Promi
         );
         await cleanupClient.query(
           `DELETE FROM public.order_items WHERE order_id = ANY($1::uuid[])`,
+          [trackedOrderIds]
+        );
+        await cleanupClient.query(
+          `DELETE FROM public.order_status_history WHERE order_id = ANY($1::uuid[])`,
           [trackedOrderIds]
         );
         await cleanupClient.query(
@@ -1216,14 +1535,28 @@ export async function runPhase3ArtisanFulfillmentTests(closePool = false): Promi
         await cleanupClient.query(
           'ALTER TABLE public.order_item_fulfillment_events ENABLE TRIGGER trg_prevent_order_item_fulfillment_events_mutation'
         );
+        await cleanupClient.query(
+          'ALTER TABLE public.order_status_history ENABLE TRIGGER trg_prevent_order_status_history_mutation'
+        );
       }
 
-      const trigRes = await cleanupClient.query<{ tgenabled: string }>(
-        `SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_prevent_order_item_fulfillment_events_mutation'`
+      const trigRes = await cleanupClient.query<{ tgname: string; tgenabled: string }>(
+        `SELECT tgname, tgenabled FROM pg_trigger
+         WHERE tgname IN ('trg_prevent_order_item_fulfillment_events_mutation', 'trg_prevent_order_status_history_mutation')
+         ORDER BY tgname`
       );
-      if (trigRes.rows.length === 0 || trigRes.rows[0].tgenabled !== 'O') {
+      const expectedTriggers = [
+        'trg_prevent_order_item_fulfillment_events_mutation',
+        'trg_prevent_order_status_history_mutation',
+      ];
+      const foundTriggers = trigRes.rows.map((r) => `${r.tgname}:${r.tgenabled}`);
+      if (
+        expectedTriggers.some(
+          (name) => !trigRes.rows.some((r) => r.tgname === name && r.tgenabled === 'O')
+        )
+      ) {
         throw new Error(
-          `Trigger verification failed before commit (tgenabled=${trigRes.rows[0]?.tgenabled ?? 'missing'}).`
+          `Trigger verification failed before commit (found=${foundTriggers.join(',') || 'missing'}).`
         );
       }
 

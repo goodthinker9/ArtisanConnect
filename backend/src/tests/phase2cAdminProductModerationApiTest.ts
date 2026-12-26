@@ -38,6 +38,43 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
 
     await directClient.connect();
 
+    const getProductNotifications = async (productId: string) => {
+      const res = await directClient.query<{
+        id: string;
+        recipient_user_id: string;
+        notification_type: string;
+        title: string;
+        body: string;
+        related_entity_type: string | null;
+        related_entity_id: string | null;
+        metadata: Record<string, any>;
+        idempotency_key: string | null;
+      }>(
+        `SELECT id, recipient_user_id, notification_type, title, body,
+                related_entity_type, related_entity_id, metadata, idempotency_key
+         FROM public.notifications
+         WHERE related_entity_type = 'product' AND related_entity_id = $1::uuid
+         ORDER BY created_at ASC, id ASC`,
+        [productId]
+      );
+      return res.rows;
+    };
+
+    const getOtherRecipientProductNotificationCount = async (
+      productId: string,
+      excludedRecipientId: string
+    ): Promise<number> => {
+      const res = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.notifications
+         WHERE related_entity_type = 'product'
+           AND related_entity_id = $1::uuid
+           AND recipient_user_id <> $2::uuid`,
+        [productId, excludedRecipientId]
+      );
+      return Number(res.rows[0].c);
+    };
+
     const categoryRes = await directClient.query<{ id: string }>(
       `SELECT id FROM public.categories WHERE is_active = TRUE ORDER BY display_order, name LIMIT 1`
     );
@@ -82,6 +119,13 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
     };
 
     await makeApprovedArtisan(artisanUser, 'Artisan');
+
+    const otherArtisanUser = await createAndSignInSupabaseUser(
+      `phase2c-adminmod-other-${suffix}@example.com`,
+      'Other Artisan User'
+    );
+    createdUserIds.push(otherArtisanUser.id);
+    await makeApprovedArtisan(otherArtisanUser, 'Other');
 
     const createPendingProduct = async (token: string, name: string) => {
       const createRes = await apiRequest(baseUrl, 'POST', '/api/v1/artisans/me/products', {
@@ -447,16 +491,20 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
       const rollbackProductId = await createPendingProduct(artisanUser.accessToken, `Rollback Product ${suffix}`);
       const originalConnect = pool.connect.bind(pool);
       const originalConsoleError = console.error;
+      const patchedClients = new Map<any, any>();
       console.error = () => {};
       pool.connect = (async () => {
         const client = await originalConnect();
-        const originalQuery = client.query.bind(client);
-        client.query = (async (sql: any, params?: any) => {
-          if (typeof sql === 'string' && sql.includes('INSERT INTO public.product_moderation_reviews')) {
-            throw new Error('simulated moderation history insert failure');
-          }
-          return originalQuery(sql, params);
-        }) as any;
+        if (!patchedClients.has(client)) {
+          const originalQuery = client.query.bind(client);
+          patchedClients.set(client, originalQuery);
+          client.query = (async (sql: any, params?: any) => {
+            if (typeof sql === 'string' && sql.includes('INSERT INTO public.product_moderation_reviews')) {
+              throw new Error('simulated moderation history insert failure');
+            }
+            return originalQuery(sql, params);
+          }) as any;
+        }
         return client;
       }) as any;
 
@@ -470,6 +518,9 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
         status = res.status;
         code = res.json.error?.code;
       } finally {
+        for (const [client, originalQuery] of patchedClients.entries()) {
+          client.query = originalQuery;
+        }
         pool.connect = originalConnect as any;
         console.error = originalConsoleError;
       }
@@ -487,7 +538,305 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
         [rollbackProductId]
       );
       assert.strictEqual(historyCount.rows[0].count, '0');
+      assert.strictEqual((await getProductNotifications(rollbackProductId)).length, 0);
       pass('Transaction rolls back after simulated moderation failure');
+    }
+
+    // Notification integration checks
+    {
+      // Approval creates exactly one product_approved notification for the owning artisan.
+      const approvedNotifs = await getProductNotifications(productId);
+      assert.strictEqual(approvedNotifs.length, 1, 'approval must create exactly one notification');
+      const approvedNotif = approvedNotifs[0];
+      assert.strictEqual(approvedNotif.notification_type, 'product_approved');
+      assert.strictEqual(approvedNotif.recipient_user_id, artisanUser.id);
+      assert.strictEqual(approvedNotif.related_entity_type, 'product');
+      assert.strictEqual(approvedNotif.related_entity_id, productId);
+      assert.strictEqual(approvedNotif.metadata.product_id, productId);
+      assert.strictEqual(approvedNotif.metadata.status, 'published');
+      assert.deepStrictEqual(
+        Object.keys(approvedNotif.metadata).sort(),
+        ['product_id', 'product_name', 'status']
+      );
+      assert.strictEqual(
+        await getOtherRecipientProductNotificationCount(productId, artisanUser.id),
+        0,
+        'only the product-owning artisan may receive the notification'
+      );
+      const approvedSerialized = JSON.stringify(approvedNotif);
+      assert.ok(!approvedSerialized.includes(adminUser.id));
+      assert.ok(!approvedSerialized.includes(adminUser.email));
+      assert.ok(!approvedSerialized.includes(artisanUser.email));
+      assert.ok(!approvedSerialized.includes('review_notes'));
+
+      // Rejection creates exactly one product_rejected notification and hides private moderation details.
+      const rejectedNotifs = await getProductNotifications(rejectProductId);
+      assert.strictEqual(rejectedNotifs.length, 1, 'rejection must create exactly one notification');
+      assert.strictEqual(rejectedNotifs[0].notification_type, 'product_rejected');
+      assert.strictEqual(rejectedNotifs[0].recipient_user_id, artisanUser.id);
+      assert.strictEqual(rejectedNotifs[0].related_entity_id, rejectProductId);
+      assert.strictEqual(rejectedNotifs[0].metadata.status, 'rejected');
+      assert.deepStrictEqual(
+        Object.keys(rejectedNotifs[0].metadata).sort(),
+        ['product_id', 'product_name', 'status']
+      );
+      assert.strictEqual(
+        await getOtherRecipientProductNotificationCount(rejectProductId, artisanUser.id),
+        0
+      );
+      const rejectedSerialized = JSON.stringify(rejectedNotifs[0]);
+      assert.ok(!rejectedSerialized.includes('Please upload clearer photos'));
+      assert.ok(!rejectedSerialized.includes('Images do not match product'));
+      assert.ok(!rejectedSerialized.includes(adminUser.id));
+      assert.ok(!rejectedSerialized.includes(adminUser.email));
+      assert.ok(!rejectedSerialized.includes('review_notes'));
+      assert.ok(!rejectedSerialized.includes('rejection_reason'));
+
+      // Repeated decisions and invalid bodies create no duplicate notifications.
+      const invalidProductId = await createPendingProduct(
+        artisanUser.accessToken,
+        `Invalid Moderation Product ${suffix}`
+      );
+      const invalidRejectBody = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/products/${invalidProductId}/reject`,
+        { token: adminUser.accessToken, body: {} }
+      );
+      assert.strictEqual(invalidRejectBody.status, 400);
+      const invalidApproveBody = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/products/${invalidProductId}/approve`,
+        { token: adminUser.accessToken, body: { unexpected: true } }
+      );
+      assert.strictEqual(invalidApproveBody.status, 400);
+      assert.strictEqual((await getProductNotifications(invalidProductId)).length, 0);
+      assert.strictEqual((await getProductNotifications(selfProductId)).length, 0);
+      assert.strictEqual((await getProductNotifications(bareProductId)).length, 0);
+      assert.strictEqual((await getProductNotifications(productId)).length, 1);
+      assert.strictEqual((await getProductNotifications(rejectProductId)).length, 1);
+
+      // Concurrent moderation creates one notification for the single successful decision.
+      const concurrentNotifs = await getProductNotifications(concurrentProductId);
+      assert.strictEqual(concurrentNotifs.length, 1);
+      assert.strictEqual(concurrentNotifs[0].notification_type, 'product_approved');
+      assert.strictEqual(concurrentNotifs[0].recipient_user_id, artisanUser.id);
+
+      // Successful rejection of an ineligible artisan's product still notifies the owner once.
+      const inactiveNotifs = await getProductNotifications(inactiveProductId);
+      assert.strictEqual(inactiveNotifs.length, 1);
+      assert.strictEqual(inactiveNotifs[0].notification_type, 'product_rejected');
+      assert.strictEqual(inactiveNotifs[0].recipient_user_id, inactiveArtisan.id);
+      assert.ok(!inactiveNotifs.some((n) => n.notification_type === 'product_approved'));
+
+      // Product edits and resubmissions do not create decision notifications.
+      // A new genuine decision after resubmission uses the database idempotency key rule.
+      const flowProductId = await createPendingProduct(
+        artisanUser.accessToken,
+        `Flow Moderation Product ${suffix}`
+      );
+      assert.strictEqual((await getProductNotifications(flowProductId)).length, 0);
+      const flowRejectOne = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/products/${flowProductId}/reject`,
+        {
+          token: adminUser.accessToken,
+          body: {
+            rejection_reason: 'Private internal rejection reason one',
+            review_notes: 'Admin-only private note one',
+          },
+        }
+      );
+      assert.strictEqual(flowRejectOne.status, 200);
+      const afterFlowRejectOne = await getProductNotifications(flowProductId);
+      assert.strictEqual(afterFlowRejectOne.length, 1);
+      assert.strictEqual(afterFlowRejectOne[0].notification_type, 'product_rejected');
+      assert.ok(!JSON.stringify(afterFlowRejectOne[0]).includes('Admin-only private note one'));
+      assert.ok(!JSON.stringify(afterFlowRejectOne[0]).includes('Private internal rejection reason one'));
+
+      const flowEdit = await apiRequest(
+        baseUrl,
+        'PATCH',
+        `/api/v1/artisans/me/products/${flowProductId}`,
+        { token: artisanUser.accessToken, body: { description: 'Edited after rejection' } }
+      );
+      assert.strictEqual(flowEdit.status, 200);
+      assert.strictEqual((await getProductNotifications(flowProductId)).length, 1);
+
+      const flowResubmitOne = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/artisans/me/products/${flowProductId}/submit`,
+        { token: artisanUser.accessToken }
+      );
+      assert.strictEqual(flowResubmitOne.status, 200);
+      assert.strictEqual(flowResubmitOne.json.data.product.status, 'pending');
+      assert.strictEqual((await getProductNotifications(flowProductId)).length, 1);
+
+      const flowRejectTwo = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/products/${flowProductId}/reject`,
+        {
+          token: adminUser.accessToken,
+          body: { rejection_reason: 'Second genuine rejection reason' },
+        }
+      );
+      assert.strictEqual(flowRejectTwo.status, 200);
+      const afterFlowRejectTwo = await getProductNotifications(flowProductId);
+      assert.strictEqual(
+        afterFlowRejectTwo.length,
+        2,
+        'a new decision after resubmission must create a new notification'
+      );
+      assert.ok(afterFlowRejectTwo.every((n) => n.notification_type === 'product_rejected'));
+      assert.notStrictEqual(afterFlowRejectTwo[0].id, afterFlowRejectTwo[1].id);
+      assert.notStrictEqual(
+        afterFlowRejectTwo[0].idempotency_key,
+        afterFlowRejectTwo[1].idempotency_key
+      );
+
+      const flowResubmitTwo = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/artisans/me/products/${flowProductId}/submit`,
+        { token: artisanUser.accessToken }
+      );
+      assert.strictEqual(flowResubmitTwo.status, 200);
+      assert.strictEqual((await getProductNotifications(flowProductId)).length, 2);
+      const flowApprove = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/products/${flowProductId}/approve`,
+        { token: adminUser.accessToken, body: {} }
+      );
+      assert.strictEqual(flowApprove.status, 200);
+      const afterFlowApprove = await getProductNotifications(flowProductId);
+      assert.strictEqual(afterFlowApprove.length, 3);
+      assert.strictEqual(
+        afterFlowApprove.filter((n) => n.notification_type === 'product_approved').length,
+        1
+      );
+      assert.strictEqual(
+        afterFlowApprove.filter((n) => n.notification_type === 'product_rejected').length,
+        2
+      );
+      assert.strictEqual(
+        await getOtherRecipientProductNotificationCount(flowProductId, artisanUser.id),
+        0
+      );
+
+      // Notification access is scoped to the owning artisan.
+      const ownerList = await apiRequest(baseUrl, 'GET', '/api/v1/notifications?limit=100', {
+        token: artisanUser.accessToken,
+      });
+      assert.strictEqual(ownerList.status, 200);
+      assert.ok(
+        (ownerList.json.data.notifications as Array<Record<string, any>>).some(
+          (n) => n.id === approvedNotif.id
+        )
+      );
+      for (const token of [
+        otherArtisanUser.accessToken,
+        customerUser.accessToken,
+        adminUser.accessToken,
+      ]) {
+        const res = await apiRequest(baseUrl, 'GET', '/api/v1/notifications?limit=100', { token });
+        assert.strictEqual(res.status, 200);
+        assert.ok(
+          !(res.json.data.notifications as Array<Record<string, any>>).some(
+            (n) => n.id === approvedNotif.id
+          ),
+          'other artisans, customers, and admins must not see this notification'
+        );
+      }
+      const crossMarkRead = await apiRequest(
+        baseUrl,
+        'PATCH',
+        `/api/v1/notifications/${approvedNotif.id}/read`,
+        { token: otherArtisanUser.accessToken }
+      );
+      assert.strictEqual(crossMarkRead.status, 404);
+
+      // Notification insertion failure must not roll back the successful moderation decision.
+      const notifyFailProductId = await createPendingProduct(
+        artisanUser.accessToken,
+        `Notify Fail Product ${suffix}`
+      );
+      const failTriggerName = `trg_test_fail_product_notify_${suffix}`;
+      const failFunctionName = `raise_test_fail_product_notify_${suffix}`;
+      await directClient.query(
+        `CREATE OR REPLACE FUNCTION public.${failFunctionName}()
+         RETURNS trigger
+         LANGUAGE plpgsql
+         AS $fn$
+         BEGIN
+           IF NEW.recipient_user_id = '${artisanUser.id}'::uuid THEN
+             RAISE EXCEPTION 'Injected product notification failure';
+           END IF;
+           RETURN NEW;
+         END;
+         $fn$`
+      );
+      await directClient.query(
+        `CREATE TRIGGER ${failTriggerName}
+         BEFORE INSERT ON public.notifications
+         FOR EACH ROW
+         EXECUTE FUNCTION public.${failFunctionName}()`
+      );
+      const capturedFailLogs: string[] = [];
+      const origConsoleError = console.error;
+      console.error = (...args: unknown[]) => {
+        capturedFailLogs.push(
+          args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')
+        );
+      };
+      let notifyFailRes: { status: number; json: any } | undefined;
+      try {
+        notifyFailRes = await apiRequest(
+          baseUrl,
+          'POST',
+          `/api/v1/admin/products/${notifyFailProductId}/approve`,
+          {
+            token: adminUser.accessToken,
+            body: { review_notes: 'private moderation note for fail test' },
+          }
+        );
+      } finally {
+        console.error = origConsoleError;
+        await directClient
+          .query(`DROP TRIGGER IF EXISTS ${failTriggerName} ON public.notifications`)
+          .catch(() => {});
+        await directClient
+          .query(`DROP FUNCTION IF EXISTS public.${failFunctionName}()`)
+          .catch(() => {});
+      }
+      assert.ok(notifyFailRes);
+      assert.strictEqual(notifyFailRes!.status, 200);
+      assert.strictEqual(notifyFailRes!.json.data.product.status, 'published');
+      const failProductStatus = await directClient.query<{ status: string }>(
+        `SELECT status FROM public.products WHERE id = $1`,
+        [notifyFailProductId]
+      );
+      assert.strictEqual(failProductStatus.rows[0].status, 'published');
+      const failReviewCount = await directClient.query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM public.product_moderation_reviews WHERE product_id = $1`,
+        [notifyFailProductId]
+      );
+      assert.strictEqual(failReviewCount.rows[0].count, '1');
+      assert.strictEqual((await getProductNotifications(notifyFailProductId)).length, 0);
+      const failLogsText = capturedFailLogs.join('\n');
+      assert.ok(failLogsText.includes('Product moderation notification failed (best-effort)'));
+      assert.ok(failLogsText.includes(notifyFailProductId));
+      assert.ok(failLogsText.includes('notify_product_moderation_decision'));
+      assert.ok(failLogsText.includes('P0001'));
+      assert.ok(!failLogsText.includes('private moderation note for fail test'));
+      assert.ok(!failLogsText.includes(adminUser.email));
+      assert.ok(!failLogsText.includes(adminUser.id));
+
+      pass('Product moderation notification integration, security, and savepoint checks passed');
     }
 
     assert.strictEqual(
@@ -500,30 +849,86 @@ export async function runPhase2cAdminProductModerationTests(closePool = false): 
     console.log('\\nAll Phase 2C Admin Product Moderation API tests passed cleanly!');
   } finally {
     process.off('warning', onWarning);
-    for (const userId of createdUserIds) {
-      await directClient
-        .query(
-          `DELETE FROM public.product_moderation_reviews WHERE product_id IN (SELECT id FROM public.products WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = $1))`,
-          [userId]
-        )
-        .catch(() => {});
-      await directClient
-        .query(
-          `DELETE FROM public.products WHERE artisan_profile_id IN (SELECT id FROM public.artisan_profiles WHERE user_id = $1)`,
-          [userId]
-        )
-        .catch(() => {});
-      await directClient
-        .query('DELETE FROM public.artisan_profiles WHERE user_id = $1', [userId])
-        .catch(() => {});
-      await directClient
-        .query('DELETE FROM public.users WHERE id = $1', [userId])
-        .catch(() => {});
-      await deleteSupabaseUser(userId);
+    const cleanupErrors: string[] = [];
+
+    try {
+      await directClient.query('BEGIN');
+      await directClient.query(
+        `DROP TRIGGER IF EXISTS trg_test_fail_product_notify_${suffix} ON public.notifications`
+      );
+      await directClient.query(
+        `DROP FUNCTION IF EXISTS public.raise_test_fail_product_notify_${suffix}()`
+      );
+      if (createdUserIds.length > 0) {
+        await directClient.query(
+          'ALTER TABLE public.product_moderation_reviews DISABLE TRIGGER trg_prevent_product_moderation_review_mutation'
+        );
+        await directClient.query(
+          `DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.product_moderation_reviews
+           WHERE product_id IN (
+             SELECT id FROM public.products
+             WHERE artisan_profile_id IN (
+               SELECT id FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[])
+             )
+           )`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.products
+           WHERE artisan_profile_id IN (
+             SELECT id FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[])
+           )`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.artisan_profiles WHERE user_id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          `DELETE FROM public.users WHERE id = ANY($1::uuid[])`,
+          [createdUserIds]
+        );
+        await directClient.query(
+          'ALTER TABLE public.product_moderation_reviews ENABLE TRIGGER trg_prevent_product_moderation_review_mutation'
+        );
+      }
+      const trigRes = await directClient.query<{ tgenabled: string }>(
+        `SELECT tgenabled FROM pg_trigger WHERE tgname = 'trg_prevent_product_moderation_review_mutation'`
+      );
+      if (trigRes.rows.length === 0 || trigRes.rows[0].tgenabled !== 'O') {
+        throw new Error(
+          `Moderation review trigger verification failed (tgenabled=${trigRes.rows[0]?.tgenabled ?? 'missing'}).`
+        );
+      }
+      await directClient.query('COMMIT');
+    } catch (err) {
+      await directClient.query('ROLLBACK').catch(() => {});
+      const message = err instanceof Error ? err.message : String(err);
+      cleanupErrors.push(message);
+      console.error('[CLEANUP ERROR]', message);
     }
+
+    for (const userId of createdUserIds) {
+      try {
+        await deleteSupabaseUser(userId);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        cleanupErrors.push(`delete auth user ${userId}: ${message}`);
+        console.error('[CLEANUP ERROR]', message);
+      }
+    }
+
     await directClient.end().catch(() => {});
     if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
     if (closePool) await pool.end().catch(() => {});
+
+    if (cleanupErrors.length > 0) {
+      throw new Error('Admin product moderation test cleanup failed: ' + cleanupErrors.join('; '));
+    }
   }
 }
 

@@ -127,6 +127,23 @@ export async function runPhase3AdminPaymentsTests(
 
   await directClient.connect();
 
+  const getPaymentNotifications = async (paymentId: string) => {
+    const res = await directClient.query<{
+      id: string;
+      recipient_user_id: string;
+      notification_type: string;
+      title: string;
+      related_entity_id: string | null;
+    }>(
+      `SELECT id, recipient_user_id, notification_type, title, related_entity_id
+       FROM public.notifications
+       WHERE related_entity_type = 'payment' AND related_entity_id = $1
+       ORDER BY created_at ASC, id ASC`,
+      [paymentId]
+    );
+    return res.rows;
+  };
+
   try {
     // Seed users
     const adminUser = await createAndSignInSupabaseUser(
@@ -778,6 +795,26 @@ export async function runPhase3AdminPaymentsTests(
       // Successful verification
       const okTx = `TX-${suffix}-OK`;
       const okId = await makePayment(okTx);
+      const okOrderIdRes = await directClient.query<{ order_id: string }>(
+        `SELECT order_id FROM public.payments WHERE id = $1`,
+        [okId]
+      );
+      const okOrderId = okOrderIdRes.rows[0].order_id;
+      await directClient.query(
+        `INSERT INTO public.order_items (
+           order_id, product_id, product_variant_id, artisan_profile_id,
+           product_name_snapshot, artisan_name_snapshot, variant_title_snapshot,
+           selected_variations_snapshot, quantity, unit_price_etb, line_total_etb
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'Default', '{}'::jsonb, 1, 1250.50, 1250.50)`,
+        [
+          okOrderId,
+          productId,
+          variantId,
+          artisanProfileId,
+          `Pay Shawl ${suffix}`,
+          `Pay Shop ${suffix}`,
+        ]
+      );
       verifyScenariosByTxRef.set(okTx, [
         {
           kind: 'verify_response',
@@ -800,6 +837,57 @@ export async function runPhase3AdminPaymentsTests(
       assert.strictEqual(okRes.status, 200);
       assert.strictEqual(okRes.json.data.verification.payment_status, 'succeeded');
       assert.strictEqual(okRes.json.data.verification.is_server_verified, true);
+
+      const okNotifs = await getPaymentNotifications(okId);
+      assert.strictEqual(okNotifs.length, 1, 'first admin verification must create one notification');
+      assert.strictEqual(okNotifs[0].notification_type, 'payment_succeeded');
+      assert.strictEqual(okNotifs[0].recipient_user_id, customerTwo.id);
+
+      const okArtisanNotifs = await directClient.query<{
+        recipient_user_id: string;
+        notification_type: string;
+        title: string;
+        related_entity_id: string | null;
+      }>(
+        `SELECT recipient_user_id, notification_type, title, related_entity_id
+         FROM public.notifications
+         WHERE idempotency_key LIKE $1`,
+        [`new_order_received:${okOrderId}:%`]
+      );
+      assert.strictEqual(okArtisanNotifs.rows.length, 1, 'first admin verification must notify artisan once');
+      assert.strictEqual(okArtisanNotifs.rows[0].recipient_user_id, artisanUser.id);
+      assert.strictEqual(okArtisanNotifs.rows[0].notification_type, 'new_order');
+      assert.strictEqual(okArtisanNotifs.rows[0].title, 'New order received');
+      assert.strictEqual(okArtisanNotifs.rows[0].related_entity_id, okOrderId);
+
+      const okCustomerArtisanStyle = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.notifications
+         WHERE recipient_user_id = $1 AND title = 'New order received'`,
+        [customerTwo.id]
+      );
+      assert.strictEqual(Number(okCustomerArtisanStyle.rows[0].c), 0);
+
+      // Admin re-verification must not create a duplicate notification.
+      const okReverifyRes = await apiRequest(
+        baseUrl,
+        'POST',
+        `/api/v1/admin/payments/${okId}/verify`,
+        { token: adminUser.accessToken, body: {} }
+      );
+      assert.strictEqual(okReverifyRes.status, 200);
+      assert.strictEqual(okReverifyRes.json.data.verification.outcome, 'already_verified');
+      const okNotifsAfter = await getPaymentNotifications(okId);
+      assert.strictEqual(okNotifsAfter.length, 1);
+
+      // Admin re-verification must not duplicate artisan notifications either.
+      const okReverifyArtisan = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.notifications
+         WHERE idempotency_key LIKE $1`,
+        [`new_order_received:${okOrderId}:%`]
+      );
+      assert.strictEqual(Number(okReverifyArtisan.rows[0].c), 1);
 
       // Merchant reference mismatch
       const refTx = `TX-${suffix}-REFMISMATCH`;
@@ -1023,6 +1111,30 @@ export async function runPhase3AdminPaymentsTests(
       assert.strictEqual(lateRes.json.data.verification.requires_refund_review, true);
       assert.strictEqual(lateRes.json.data.payment.requires_refund_review, true);
       assert.ok(!JSON.stringify(lateRes.json).includes(rawPayloadSentinel));
+
+      const lateNotifs = await getPaymentNotifications(latePaymentId);
+      assert.strictEqual(lateNotifs.length, 2, 'cancelled-order late success must create two notifications');
+      assert.deepStrictEqual(
+        lateNotifs.map((n) => n.notification_type).sort(),
+        ['payment_succeeded', 'system']
+      );
+      assert.strictEqual(lateNotifs[0].recipient_user_id, customerOne.id);
+      assert.strictEqual(lateNotifs[1].recipient_user_id, customerOne.id);
+      assert.ok(lateNotifs.some((n) => n.title === 'Refund review required'));
+
+      const cancelledArtisanNotifs = await directClient.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c
+         FROM public.notifications
+         WHERE related_entity_id = $1
+           AND notification_type = 'new_order'
+           AND title = 'New order received'`,
+        [cancelledOrderId]
+      );
+      assert.strictEqual(
+        Number(cancelledArtisanNotifs.rows[0].c),
+        0,
+        'cancelled order must not notify artisans'
+      );
       pass('H. Cancelled-order late payment');
     }
 
@@ -1107,7 +1219,26 @@ export async function runPhase3AdminPaymentsTests(
     console.log('\nAll Phase 3 Admin Payments API tests passed cleanly!');
   } finally {
     process.off('warning', onWarning);
+    if (createdUserIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE recipient_user_id = ANY($1::uuid[])`, [
+          createdUserIds,
+        ])
+        .catch(() => {});
+    }
     if (createdOrderIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.notifications WHERE related_entity_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
+    }
+    if (createdOrderIds.length > 0) {
+      await directClient
+        .query(`DELETE FROM public.order_items WHERE order_id = ANY($1::uuid[])`, [
+          createdOrderIds,
+        ])
+        .catch(() => {});
       await directClient
         .query(`DELETE FROM public.payments WHERE order_id = ANY($1::uuid[])`, [
           createdOrderIds,
