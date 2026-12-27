@@ -19,6 +19,7 @@ import { runPhase3CustomerPaymentsTests } from './phase3CustomerPaymentsApiTest'
 import { runPhase3ArtisanFulfillmentTests } from './phase3ArtisanFulfillmentApiTest';
 import { runPhase4NotificationsTests } from './phase4NotificationsApiTest';
 import { runPhase4NotificationFunctionsTests } from './phase4NotificationFunctionsTest';
+import { runPhase5DevicePushTokensTests } from './phase5DevicePushTokensApiTest';
 
 async function runAllApiTests(): Promise<void> {
   try {
@@ -62,6 +63,8 @@ async function runAllApiTests(): Promise<void> {
     await runPhase4NotificationsTests(false);
     console.log('\n=== Running Phase 4 Notification Functions Tests ===');
     await runPhase4NotificationFunctionsTests(false);
+    console.log('\n=== Running Phase 5 Device Push Token API Tests ===');
+    await runPhase5DevicePushTokensTests(false);
     console.log('\nALL API TEST SUITES PASSED.');
   } finally {
     await pool.end().catch(() => {});
