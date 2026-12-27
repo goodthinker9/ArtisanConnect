@@ -109,3 +109,20 @@ export interface UploadDocumentMetadata {
   document_type: ArtisanDocumentType;
   notes?: string;
 }
+
+export interface PublicArtisanSummary {
+  id: string;
+  business_name: string;
+  slug: string;
+  craft_specialty: string;
+  region: string;
+  city: string;
+  profile_image_url: string | null;
+  representative_product_image_url: string | null;
+  is_accepting_orders: boolean;
+}
+
+export interface PublicArtisanListData {
+  artisans: PublicArtisanSummary[];
+  pagination: Pagination;
+}

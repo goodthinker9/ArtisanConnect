@@ -508,7 +508,7 @@ export async function runPhase2bArtisanDocumentsTests(
       assert.strictEqual(code, 'DATABASE_ERROR');
       // Cleanup failure was logged with object path and status, not raw DB details.
       const cleanupLog = errorLogs.find((e) =>
-        String(e?.[0] ?? '').includes('Storage cleanup failed')
+        String(e?.[0] ?? '').includes('Document storage cleanup failed')
       );
       assert.ok(cleanupLog, 'Storage cleanup failure was not logged');
       const cleanupText = JSON.stringify(cleanupLog);

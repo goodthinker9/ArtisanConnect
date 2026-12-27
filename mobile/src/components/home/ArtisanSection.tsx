@@ -25,7 +25,10 @@ export function ArtisanSection({ artisans, onPressArtisan }: ArtisanSectionProps
       </View>
 
       <ScrollView
+        testID="artisan-horizontal-scroll"
         horizontal
+        nestedScrollEnabled
+        directionalLockEnabled
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}>
         {artisans.map((artisan) => (

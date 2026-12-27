@@ -30,6 +30,7 @@ import { Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
+import { NotificationsProvider } from '@/context/NotificationsContext';
 import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
 
 SplashScreen.preventAutoHideAsync();
@@ -125,6 +126,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="product/[id]" />
         <Stack.Screen name="cart" />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="artisan/apply" />
         <Stack.Screen name="artisan/profile" />
         <Stack.Screen name="artisan/documents" />
@@ -192,16 +194,18 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <FavoritesProvider>
-          <CartProvider>
-            <ThemeProvider value={ArtisanConnectNavTheme}>
-              <StatusBar style="dark" />
-              <SplashScreenController fontsReady={fontsReady} />
-              <SessionResetBridge />
-              <RootNavigator />
-            </ThemeProvider>
-          </CartProvider>
-        </FavoritesProvider>
+        <NotificationsProvider>
+          <FavoritesProvider>
+            <CartProvider>
+              <ThemeProvider value={ArtisanConnectNavTheme}>
+                <StatusBar style="dark" />
+                <SplashScreenController fontsReady={fontsReady} />
+                <SessionResetBridge />
+                <RootNavigator />
+              </ThemeProvider>
+            </CartProvider>
+          </FavoritesProvider>
+        </NotificationsProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

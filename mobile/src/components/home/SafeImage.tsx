@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image, ImageContentFit, ImageSource } from 'expo-image';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageStyle,
@@ -14,7 +14,7 @@ import {
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
 
 interface SafeImageProps {
-  source: ImageSource | number | string;
+  source: ImageSource | number | string | null;
   alt: string;
   style?: StyleProp<ImageStyle>;
   containerStyle?: StyleProp<ViewStyle>;
@@ -39,9 +39,15 @@ export function SafeImage({
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(showLoadingIndicator);
 
+  useEffect(() => {
+    setHasError(false);
+    setIsLoading(showLoadingIndicator);
+  }, [source, showLoadingIndicator]);
+
   if (hasError || !source) {
     return (
       <View
+        testID="safe-image-fallback"
         style={[styles.fallback, containerStyle, style as StyleProp<ViewStyle>]}
         accessible
         accessibilityRole="image"
@@ -57,7 +63,9 @@ export function SafeImage({
   }
 
   return (
-    <View style={[styles.wrapper, containerStyle, style as StyleProp<ViewStyle>]}>
+    <View
+      testID="safe-image"
+      style={[styles.wrapper, containerStyle, style as StyleProp<ViewStyle>]}>
       <Image
         source={source}
         style={styles.fillImage}
@@ -76,7 +84,10 @@ export function SafeImage({
         }}
       />
       {showLoadingIndicator && isLoading ? (
-        <View style={styles.loadingOverlay} pointerEvents="none">
+        <View
+          testID="safe-image-loading"
+          style={styles.loadingOverlay}
+          pointerEvents="none">
           <ActivityIndicator size="small" color={Palette.terracotta} />
         </View>
       ) : null}

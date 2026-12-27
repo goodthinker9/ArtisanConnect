@@ -9,12 +9,14 @@ import { TibebAccentStrip } from './TibebAccentStrip';
 
 interface HomeHeaderProps {
   cartCount: number;
+  unreadCount?: number;
   onPressCart: () => void;
   onPressNotifications: () => void;
 }
 
 export function HomeHeader({
   cartCount,
+  unreadCount = 0,
   onPressCart,
   onPressNotifications,
 }: HomeHeaderProps) {
@@ -41,8 +43,20 @@ export function HomeHeader({
             onPress={onPressNotifications}
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel="Notifications">
+            accessibilityLabel="Notifications"
+            accessibilityHint={
+              unreadCount > 0
+                ? `${unreadCount > 99 ? '99+' : unreadCount} unread notifications`
+                : undefined
+            }>
             <Ionicons name="notifications-outline" size={22} color={Palette.charcoal} />
+            {unreadCount > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
         </View>
       </View>
