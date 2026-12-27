@@ -26,6 +26,8 @@ const EXPECTED_TABLES = [
   'deliveries',
   'delivery_tracking_events',
   'reviews',
+  'device_push_tokens',
+  'notification_push_deliveries',
 ];
 
 async function expectSqlError(
@@ -95,7 +97,7 @@ async function runDatabaseTests(): Promise<void> {
     for (const row of tablesRes.rows) {
       assert.strictEqual(row.rowsecurity, true, `RLS not enabled on ${row.tablename}`);
     }
-    pass('All 21 required tables exist with Row-Level Security enabled');
+    pass('All 23 required tables exist with Row-Level Security enabled');
 
     // 2. Verify runtime pooler (port 6543) query works
     const poolPing = await runtimePool.query<{ cnt: string }>(
@@ -944,6 +946,245 @@ async function runDatabaseTests(): Promise<void> {
     await client.query('RELEASE SAVEPOINT sp_catalog_rls');
 
     pass('Public catalog RLS verified for anon and authenticated customer across products, profiles, and all 5 child tables');
+
+    // Phase 5.2: device push tokens and push delivery tracking
+    await expectSqlError(client, 'duplicate device push token rejected', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[test]', 'android'),
+                ($1, 'ExponentPushToken[test]', 'android')`,
+        [customerAId]
+      )
+    );
+    pass('Device push token uniqueness is enforced');
+
+    await expectSqlError(client, 'device push token invalid user rejected', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[orphan]', 'ios')`,
+        [crypto.randomUUID()]
+      )
+    );
+    pass('Device push token foreign key rejects unknown user');
+
+    await expectSqlError(client, 'invalid device push platform rejected', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[bad-platform]', 'windows')`,
+        [customerAId]
+      )
+    );
+    pass('Invalid device push platform rejected');
+
+    await expectSqlError(client, 'negative device failure count rejected', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform, failure_count)
+         VALUES ($1, 'ExponentPushToken[negative]', 'android', -1)`,
+        [customerAId]
+      )
+    );
+    pass('Negative device push failure count rejected');
+
+    await setAuthActor(client, customerAId);
+    const ownTokenRes = await client.query<{ id: string }>(
+      `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+       VALUES ($1, 'ExponentPushToken[own]', 'android')
+       RETURNING id`,
+      [customerAId]
+    );
+    const ownTokenId = ownTokenRes.rows[0].id;
+    const ownSelectRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.device_push_tokens WHERE id = $1`,
+      [ownTokenId]
+    );
+    assert.strictEqual(ownSelectRes.rows.length, 1, 'Owner cannot read own device push token');
+    await resetActor(client);
+
+    await setAuthActor(client, customerBId);
+    const crossSelectRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.device_push_tokens WHERE id = $1`,
+      [ownTokenId]
+    );
+    assert.strictEqual(crossSelectRes.rows.length, 0, 'Cross-account device push token read was allowed');
+    const crossUpdateRes = await client.query(
+      `UPDATE public.device_push_tokens SET app_version = '9.9.9' WHERE id = $1`,
+      [ownTokenId]
+    );
+    assert.strictEqual(crossUpdateRes.rowCount ?? 0, 0, 'Cross-account device push token update was allowed');
+    const crossDeleteRes = await client.query(
+      `DELETE FROM public.device_push_tokens WHERE id = $1`,
+      [ownTokenId]
+    );
+    assert.strictEqual(crossDeleteRes.rowCount ?? 0, 0, 'Cross-account device push token delete was allowed');
+    await resetActor(client);
+
+    await setAuthActor(client, customerBId);
+    await expectSqlError(client, 'cross-account device push token insert rejected', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[cross-insert]', 'android')`,
+        [customerAId]
+      )
+    );
+    await resetActor(client);
+
+    await setAnonActor(client);
+    await expectSqlError(client, 'anon device push token access denied', () =>
+      client.query(`SELECT id FROM public.device_push_tokens LIMIT 1`)
+    );
+    await resetActor(client);
+
+    pass('Device push token RLS and grants verified');
+
+    const deliveryTokenRes = await client.query<{ id: string }>(
+      `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+       VALUES ($1, 'ExponentPushToken[delivery]', 'android')
+       RETURNING id`,
+      [customerAId]
+    );
+    const deliveryTokenId = deliveryTokenRes.rows[0].id;
+
+    const notificationRes = await client.query<{ id: string }>(
+      `INSERT INTO public.notifications (recipient_user_id, notification_type, title, body)
+       VALUES ($1, 'system', 'Push test', 'Push test body')
+       RETURNING id`,
+      [customerAId]
+    );
+    const notificationId = notificationRes.rows[0].id;
+
+    await expectSqlError(client, 'duplicate push delivery rejected', () =>
+      client.query(
+        `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id)
+         VALUES ($1, $2), ($1, $2)`,
+        [notificationId, deliveryTokenId]
+      )
+    );
+    pass('Push delivery idempotency constraint is enforced');
+
+    await expectSqlError(client, 'invalid push delivery status rejected', () =>
+      client.query(
+        `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id, status)
+         VALUES ($1, $2, 'queued')`,
+        [notificationId, deliveryTokenId]
+      )
+    );
+    pass('Invalid push delivery status rejected');
+
+    await expectSqlError(client, 'negative push delivery attempt count rejected', () =>
+      client.query(
+        `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id, attempt_count)
+         VALUES ($1, $2, -1)`,
+        [notificationId, deliveryTokenId]
+      )
+    );
+    pass('Negative push delivery attempt count rejected');
+
+    await expectSqlError(client, 'push delivery invalid notification rejected', () =>
+      client.query(
+        `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id)
+         VALUES ($1, $2)`,
+        [crypto.randomUUID(), deliveryTokenId]
+      )
+    );
+    pass('Push delivery notification foreign key rejects unknown notification');
+
+    await expectSqlError(client, 'push delivery invalid token rejected', () =>
+      client.query(
+        `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id)
+         VALUES ($1, $2)`,
+        [notificationId, crypto.randomUUID()]
+      )
+    );
+    pass('Push delivery token foreign key rejects unknown token');
+
+    const deliveryRes = await client.query<{ id: string }>(
+      `INSERT INTO public.notification_push_deliveries (notification_id, device_push_token_id, status)
+       VALUES ($1, $2, 'pending')
+       RETURNING id`,
+      [notificationId, deliveryTokenId]
+    );
+    const deliveryId = deliveryRes.rows[0].id;
+    await client.query(
+      `UPDATE public.notification_push_deliveries
+       SET status = 'sent', attempt_count = 1, last_attempt_at = now()
+       WHERE id = $1`,
+      [deliveryId]
+    );
+    const sentRes = await client.query<{ status: string; attempt_count: number }>(
+      `SELECT status, attempt_count FROM public.notification_push_deliveries WHERE id = $1`,
+      [deliveryId]
+    );
+    assert.strictEqual(sentRes.rows[0].status, 'sent');
+    assert.strictEqual(sentRes.rows[0].attempt_count, 1);
+    pass('Trusted backend can create and update push delivery rows');
+
+    await setAnonActor(client);
+    await expectSqlError(client, 'anon push delivery access denied', () =>
+      client.query(`SELECT id FROM public.notification_push_deliveries LIMIT 1`)
+    );
+    await resetActor(client);
+
+    await setAuthActor(client, customerBId);
+    await expectSqlError(client, 'authenticated push delivery table access denied', () =>
+      client.query(`SELECT id FROM public.notification_push_deliveries LIMIT 1`)
+    );
+    await resetActor(client);
+
+    pass('Push delivery RLS and grants verified');
+
+    // Phase 5.2.1: global Expo push-token uniqueness
+    await expectSqlError(client, 'same Expo push token cannot belong to two users', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[global-shared]', 'android'),
+                ($2, 'ExponentPushToken[global-shared]', 'ios')`,
+        [customerAId, customerBId]
+      )
+    );
+    pass('Global Expo push-token uniqueness is enforced across users');
+
+    await setAuthActor(client, customerAId);
+    await client.query(
+      `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+       VALUES ($1, 'ExponentPushToken[global-a]', 'android')`,
+      [customerAId]
+    );
+    await resetActor(client);
+
+    await expectSqlError(client, 'same user cannot insert duplicate Expo push token', () =>
+      client.query(
+        `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+         VALUES ($1, 'ExponentPushToken[global-a]', 'ios')`,
+        [customerAId]
+      )
+    );
+    pass('Per-user Expo push-token uniqueness remains enforced');
+
+    await setAuthActor(client, customerBId);
+    await client.query(
+      `INSERT INTO public.device_push_tokens (user_id, expo_push_token, platform)
+       VALUES ($1, 'ExponentPushToken[global-b]', 'android')`,
+      [customerBId]
+    );
+    await resetActor(client);
+
+    const distinctTokensRes = await client.query<{ count: string }>(
+      `SELECT COUNT(DISTINCT expo_push_token)::text AS count
+       FROM public.device_push_tokens
+       WHERE expo_push_token IN ('ExponentPushToken[global-a]', 'ExponentPushToken[global-b]')`
+    );
+    assert.strictEqual(Number(distinctTokensRes.rows[0].count), 2, 'Different users should retain different Expo push tokens');
+
+    await setAuthActor(client, customerAId);
+    const ownGlobalTokenRes = await client.query<{ id: string }>(
+      `SELECT id FROM public.device_push_tokens
+       WHERE user_id = $1 AND expo_push_token = 'ExponentPushToken[global-a]'`,
+      [customerAId]
+    );
+    assert.strictEqual(ownGlobalTokenRes.rows.length, 1, 'Existing token ownership changed unexpectedly');
+    await resetActor(client);
+
+    pass('Global Expo push-token ownership and isolation verified');
 
     await client.query('ROLLBACK');
     console.log('\nAll database tests passed cleanly (test transaction rolled back; zero test rows persisted).');
