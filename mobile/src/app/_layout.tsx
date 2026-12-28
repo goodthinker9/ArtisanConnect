@@ -31,6 +31,7 @@ import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
+import { PushNotificationProvider } from '@/context/PushNotificationProvider';
 import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
 
 SplashScreen.preventAutoHideAsync();
@@ -194,8 +195,9 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <NotificationsProvider>
-          <FavoritesProvider>
+        <PushNotificationProvider>
+          <NotificationsProvider>
+            <FavoritesProvider>
             <CartProvider>
               <ThemeProvider value={ArtisanConnectNavTheme}>
                 <StatusBar style="dark" />
@@ -206,6 +208,7 @@ export default function RootLayout() {
             </CartProvider>
           </FavoritesProvider>
         </NotificationsProvider>
+        </PushNotificationProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

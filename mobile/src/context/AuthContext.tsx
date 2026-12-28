@@ -11,6 +11,7 @@ import React, {
 import { AppState, AppStateStatus, Platform } from 'react-native';
 
 import { ApiError, ApiNetworkError, fetchAuthMe } from '@/lib/api';
+import { cleanupCurrentRegistration } from '@/services/pushRegistration';
 import { getArtisanProfile } from '@/services/artisanApi';
 import { readOnboardingComplete, writeOnboardingComplete } from '@/lib/authStorage';
 import {
@@ -646,6 +647,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     verifiedTokenRef.current = null;
     activeVerificationRef.current = null;
 
+    const signingOutUserId = user?.id ?? null;
+    const signingOutAccessToken = session?.access_token ?? null;
+    if (signingOutUserId && signingOutAccessToken) {
+      await cleanupCurrentRegistration(
+        signingOutUserId,
+        signingOutAccessToken
+      ).catch(() => {});
+    }
+
     if (isSupabaseConfigured) {
       const client = getSupabaseClient();
       try {
@@ -671,7 +681,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setArtisanProfile(null);
     setPhaseSafe('unauthenticated');
     markBootstrapped();
-  }, [markBootstrapped, setPhaseSafe]);
+  }, [markBootstrapped, setPhaseSafe, session, user]);
 
   const retryIdentityVerification = useCallback(async () => {
     if (!session || !isSupabaseConfigured) {
