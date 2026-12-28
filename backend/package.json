@@ -5,6 +5,8 @@
   "description": "ArtisanConnect Ethiopia PostgreSQL database setup, migrations, and backend tooling",
   "scripts": {
     "dev": "tsx watch src/server.ts",
+    "worker": "node dist/src/pushWorker.js",
+    "worker:dev": "tsx src/pushWorker.ts",
     "build": "tsc",
     "start": "node dist/src/server.js",
     "typecheck": "tsc --noEmit",

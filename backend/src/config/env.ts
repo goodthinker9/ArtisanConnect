@@ -29,6 +29,37 @@ const envSchema = z.object({
     (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
     z.string().trim().min(1, 'CHAPA_WEBHOOK_SECRET cannot be blank').optional()
   ),
+  EXPO_ACCESS_TOKEN: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().min(1, 'EXPO_ACCESS_TOKEN cannot be blank').optional()
+  ),
+  PUSH_WORKER_ENABLED: z.preprocess(
+    (val) => {
+      if (val === undefined) return false;
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'string') return val.trim().toLowerCase() === 'true';
+      return val;
+    },
+    z.boolean().default(false)
+  ),
+  PUSH_WORKER_POLL_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(300000)
+    .default(5000),
+  PUSH_WORKER_BATCH_SIZE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(50),
+  PUSH_WORKER_LEASE_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(3600)
+    .default(300),
 });
 
 const parsed = envSchema.safeParse(process.env);
