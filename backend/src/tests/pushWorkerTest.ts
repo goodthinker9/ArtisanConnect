@@ -1,0 +1,183 @@
+import assert from 'assert';
+
+import {
+  PushWorker,
+  generateWorkerId,
+  resolvePushWorkerConfig,
+  validatePushWorkerConfig,
+  type ProcessPushDeliveriesResult,
+} from '../pushWorker';
+
+function makeConfig(overrides: Partial<Parameters<typeof validatePushWorkerConfig>[0]> = {}) {
+  return {
+    workerId: 'push-worker-test-1',
+    pollIntervalMs: 5000,
+    batchSize: 50,
+    leaseSeconds: 300,
+    ...overrides,
+  };
+}
+
+function makeDeps(processDeliveries: () => Promise<ProcessPushDeliveriesResult>) {
+  let closeCount = 0;
+  const deps = {
+    processDeliveries: async () => processDeliveries(),
+    closePool: async () => {
+      closeCount += 1;
+    },
+    logger: {
+      info: () => {},
+      error: () => {},
+    },
+  };
+
+  return { deps, getCloseCount: () => closeCount };
+}
+
+async function main(): Promise<void> {
+  // Worker ID uniqueness and maximum length.
+  {
+    const ids = new Set(Array.from({ length: 100 }, () => generateWorkerId()));
+    assert.strictEqual(ids.size, 100);
+    for (const id of ids) {
+      assert.ok(id.length <= 128);
+      assert.ok(id.startsWith('push-worker-'));
+    }
+  }
+
+  // Configuration validation.
+  {
+    assert.throws(
+      () =>
+        validatePushWorkerConfig(
+          makeConfig({ pollIntervalMs: 0 }) as any
+        ),
+      /pollIntervalMs/
+    );
+    assert.throws(
+      () =>
+        validatePushWorkerConfig(
+          makeConfig({ batchSize: 101 }) as any
+        ),
+      /batchSize/
+    );
+    assert.throws(
+      () =>
+        validatePushWorkerConfig(
+          makeConfig({ leaseSeconds: 3601 }) as any
+        ),
+      /leaseSeconds/
+    );
+  }
+
+  // Disabled worker configuration.
+  {
+    const resolved = resolvePushWorkerConfig({ PUSH_WORKER_ENABLED: 'false' });
+    assert.strictEqual(resolved.enabled, false);
+    assert.strictEqual(resolved.pollIntervalMs, 5000);
+    assert.strictEqual(resolved.batchSize, 50);
+    assert.strictEqual(resolved.leaseSeconds, 300);
+  }
+
+  // Empty polling cycle.
+  {
+    let calls = 0;
+    const { deps } = makeDeps(async () => {
+      calls += 1;
+      return { claimed: 0, sent: 0, failed: 0, retried: 0 };
+    });
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    await worker.runOnce();
+    assert.strictEqual(calls, 1);
+    assert.strictEqual(worker.isRunning, false);
+  }
+
+  // Polling does not overlap.
+  {
+    let calls = 0;
+    const { deps } = makeDeps(
+      () =>
+        new Promise((resolve) => {
+          calls += 1;
+          setTimeout(() => {
+            resolve({ claimed: 1, sent: 1, failed: 0, retried: 0 });
+          }, 50);
+        })
+    );
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    const first = worker.runOnce();
+    const second = worker.runOnce();
+    await Promise.all([first, second]);
+    assert.strictEqual(calls, 1);
+  }
+
+  // Polling continues after database errors.
+  {
+    let calls = 0;
+    const { deps } = makeDeps(async () => {
+      calls += 1;
+      if (calls === 1) {
+        throw new Error('database unavailable');
+      }
+      return { claimed: 0, sent: 0, failed: 0, retried: 0 };
+    });
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    await worker.runOnce();
+    await worker.runOnce();
+    assert.strictEqual(calls, 2);
+  }
+
+  // Shutdown waits for an active cycle.
+  {
+    let finished = false;
+    const { deps, getCloseCount } = makeDeps(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            finished = true;
+            resolve({ claimed: 1, sent: 1, failed: 0, retried: 0 });
+          }, 50);
+        })
+    );
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    const cycle = worker.runOnce();
+    const stopPromise = worker.stop();
+    await Promise.all([cycle, stopPromise]);
+    assert.strictEqual(finished, true);
+    assert.strictEqual(getCloseCount(), 1);
+  }
+
+  // Pool closes once and duplicate shutdown is safe.
+  {
+    const { deps, getCloseCount } = makeDeps(async () => ({
+      claimed: 0,
+      sent: 0,
+      failed: 0,
+      retried: 0,
+    }));
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    await worker.stop();
+    await worker.stop();
+    assert.strictEqual(getCloseCount(), 1);
+  }
+
+  // Shutdown prevents future cycles.
+  {
+    const { deps } = makeDeps(async () => ({
+      claimed: 0,
+      sent: 0,
+      failed: 0,
+      retried: 0,
+    }));
+    const worker = new PushWorker(makeConfig() as any, deps as any);
+    await worker.stop();
+    await assert.rejects(() => worker.runOnce(), /stopping/);
+  }
+
+  console.log('All push worker tests passed cleanly.');
+}
+
+main().catch((err) => {
+  console.error('Push worker test suite failed:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});
