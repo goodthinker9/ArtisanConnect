@@ -169,13 +169,13 @@ When a guest opens a protected route, Expo Router redirects to the auth stack wi
 - **Identity unavailable:** Shows the full-screen identity verification error screen while keeping the saved session.
 - **Sign-out or account switch:** Cart and favorites are cleared. A guest's cart and favorites are kept on their first sign-in.
 
-## Current limitations
+## Current status
 
-- Orders are not connected to a backend API. The Orders screen shows **Order History Coming Soon**, and Order Details is a placeholder.
-- Payment is a placeholder UI. Chapa is not integrated.
-- Product lists, product details, search, and wishlist use local sample data in `src/data/homeData.ts`.
-- Backend product, order, payment, delivery, review, and notification endpoints are not implemented yet.
-- The Categories API exists in the backend, but the mobile app does not consume it yet.
+The mobile app includes service modules for products, cart, orders, payments, addresses, notifications, and push registration. Several screens use these services. Some screens still use local sample data, and payment UI is not a complete production checkout flow.
+
+- Push registration requires a physical device and a registered Expo push token.
+- Real-device push delivery has not been verified.
+- Product push notification navigation is implemented in the app, but end-to-end delivery is deferred.
 
 ## Checks
 
@@ -183,9 +183,10 @@ Run TypeScript checks before submitting changes:
 
 ```bash
 npx tsc --noEmit
+npm test
 ```
 
-ESLint and automated mobile tests are not configured in this milestone.
+Automated mobile tests are configured with Jest.
 
 ## Troubleshooting sign-in verification
 

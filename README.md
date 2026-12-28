@@ -1,71 +1,83 @@
 # ArtisanConnect Ethiopia
 
-ArtisanConnect Ethiopia is a mobile marketplace that connects Ethiopian artisans directly with customers. Artisans can showcase handmade goods, and buyers can browse products, manage a cart, and sign in to their accounts.
+ArtisanConnect Ethiopia is a marketplace application for Ethiopian artisans and customers. It includes a mobile app, a Node.js backend API, an admin dashboard, a PostgreSQL database on Supabase, and a dedicated push-notification worker.
 
 ## Architecture
-
-ArtisanConnect is a monorepo with a mobile app, an API backend, and shared project documentation.
 
 ```text
 ArtisanConnect/
 ├── mobile/                  # Expo + React Native + TypeScript app
-│   ├── src/app/             # Expo Router screens ((auth), (tabs), cart, checkout, product, etc.)
-│   ├── src/components/      # Auth, cart, checkout, product, home, and order UI components
-│   ├── src/context/         # Auth, cart, and favorites state
-│   ├── src/lib/             # API client, Supabase client, and secure session storage
-│   ├── src/data/            # Local sample catalog and order data
-│   └── .env.example         # Public mobile environment template (no real keys)
 ├── backend/                 # Node.js + Express + TypeScript API
-│   ├── src/modules/         # Auth, users, addresses, and categories endpoints
-│   ├── src/middleware/      # JWT/JWKS authentication, validation, and error handling
-│   ├── src/tests/           # Live Phase 1 and Phase 2A API tests
-│   └── database/            # PostgreSQL migrations, scripts, and database docs
-├── docs/                    # Reserved for project documentation
-├── README.md                # Project overview and architecture
-└── .gitignore               # Root rules for dependencies, env files, builds, and secrets
+├── admin/                   # React + Vite admin dashboard
+├── docs/                    # Project documentation
+└── backend/database/        # SQL migrations, scripts, and database docs
 ```
 
-### Mobile application (`mobile/`)
-- **Framework:** React Native with Expo (SDK 58)
-- **Language:** TypeScript
-- **Navigation:** Expo Router with protected route groups
-- **Authentication client:** Supabase Auth (`@supabase/supabase-js`)
-- **Session storage:** `expo-secure-store` on native devices; browser `localStorage` fallback on web
-- **Current backend integration:** Authentication only (`GET /api/v1/auth/me`)
-- **Catalog, cart, wishlist, and order screens:** Use local sample data or placeholder UI. They are not connected to backend catalog, cart, orders, or payment APIs.
+## Implemented areas
 
-### Backend API (`backend/`)
-- **Runtime and framework:** Node.js, Express 5, TypeScript
-- **Database:** Supabase PostgreSQL with row-level security (RLS), triggers, and migrations (`001` to `011`)
-- **Media storage:** Supabase Storage buckets configured by migrations. Upload flows are not part of the mobile app yet.
-- **Authentication:** Supabase Auth JWTs verified with the project JWKS endpoint; account role and status are read from `public.users`
-- **Validation and security:** Zod validation, Helmet, CORS allow-list configuration, and sanitized error responses
-- **Implemented API areas:** Health check, `/api/v1/auth/me`, user profile read/update, saved addresses CRUD, public categories, admin category management, artisan profile read/create/update, and artisan verification document upload/list/download
+- Authentication with Supabase Auth and backend account verification.
+- User profiles, addresses, categories, artisan profiles, and verification documents.
+- Product catalog, variants, images, cart, orders, payments, deliveries, reviews, and notifications.
+- Device push-token registration and transactional push delivery.
+- Dedicated push worker with retry, lease, and completion handling.
+- Chapa payment verification and webhook handling.
+- Admin order, payment, refund, delivery, product, and artisan verification management.
 
-### Planned integrations (not implemented yet)
-- Product catalog API and product management flows in mobile
-- Orders, checkout submission, deliveries, reviews, and payments APIs
-- Chapa payment integration
-- Firebase Cloud Messaging (FCM) notifications
-- Artisan and administrator mobile tools
+## Current limitations
 
-## Completed milestones
+- Real-device push delivery has not been verified. No development device push token is registered.
+- The push worker is disabled by default.
+- Some mobile screens still use local sample data. Backend service modules exist for products, cart, orders, payments, addresses, notifications, and push registration.
+- The admin bundle build emits a large chunk size warning.
+- Several README files were written during earlier phases and are being aligned with the implemented application.
 
-- **Phase 0 — Repository and environment foundation:** Monorepo layout, Git ignore rules, Expo mobile project, backend TypeScript project, and database tooling.
-- **Phase 1 — Database and core backend API:** PostgreSQL schema, RLS policies, storage buckets, and migrations. Implemented backend endpoints for health, authenticated account verification, user profiles, and saved addresses, plus live API tests.
-- **Phase 1 — Mobile marketplace UI foundation:** Onboarding, home, explore/search, product details, cart, wishlist, profile, checkout form, and order placeholder screens. Catalog and order content use local sample data where backend APIs are not connected.
-- **Phase 2A — Categories API:** Public active-category endpoints and admin-only category management with role checks, pagination, and soft deactivation.
-- **Authentication milestone (in final review):** Supabase email/password sign-up and sign-in, email confirmation and resend, persistent sessions, backend account verification on startup, customer role assignment, suspended and unavailable account states, guest access, protected checkout routes, profile account details, and account-scoped cart and favorites reset.
+## Testing
 
-## Getting started
+Backend:
 
-### Mobile app
-See [`mobile/README.md`](mobile/README.md) for prerequisites, Expo Go setup, Supabase environment variables, physical Android testing, authentication behavior, and protected routes.
+```bash
+cd backend
+npm run typecheck
+npm run build
+npm run db:test
+PORT=4000 npm run api:test
+PORT=4000 npx tsx src/tests/pushWorkerTest.ts
+PORT=4000 npx tsx src/tests/expoPushClientTest.ts
+PORT=4000 npx tsx src/tests/pushDeliveryServiceTest.ts
+git diff --check
+```
 
-### Backend API and database
-See [`backend/README.md`](backend/README.md) for backend environment variables, API endpoints, and API tests. See [`backend/database/README.md`](backend/database/README.md) for the database schema, migrations, RLS policies, and Storage setup.
+Mobile:
 
-### Environment and secret rules
-- Never commit `mobile/.env`, `backend/.env`, access tokens, passwords, database URLs, or server secret keys.
-- Only the Supabase Project URL and publishable key belong in `mobile/.env`. Never put `SUPABASE_SECRET_KEY`, `service_role` keys, `DATABASE_URL`, or `DIRECT_URL` in mobile variables.
-- `mobile/.env.example` and `backend/.env.example` contain placeholders only.
+```bash
+cd mobile
+npm test
+npx tsc --noEmit
+npx expo export --platform web
+```
+
+Admin:
+
+```bash
+cd admin
+npm run typecheck
+npm run build
+```
+
+Verified results include passing backend database tests, API phase suites, focused push tests, mobile Jest tests, mobile TypeScript validation, mobile web export, admin typecheck, and admin build.
+
+## Deployment notes
+
+- Backend and worker are separate processes.
+- Apply database migrations through `032` before starting the backend.
+- Set production environment variables before deployment.
+- Set the mobile production API URL in `expo.extra.apiUrl`.
+- Set the admin production API URL in `VITE_API_BASE_URL`.
+- Keep `PUSH_WORKER_ENABLED=false` until push testing and worker supervision are ready.
+
+## Documentation
+
+- Backend setup: `backend/README.md`
+- Database setup: `backend/database/README.md`
+- Mobile setup: `mobile/README.md`
+- Admin setup: `admin/README.md`

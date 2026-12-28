@@ -46,6 +46,27 @@ Copy [backend/.env.example](file:///c:/Users/kalid/mobileAppProject/ArtisanConne
 | `009_fix_orders_rls_recursion.sql` | Non-recursive `SECURITY DEFINER` order/artisan ownership helpers (`customer_owns_order`, `artisan_has_order`) for `orders`, `order_items`, `order_addresses`, `deliveries`, and `delivery_tracking_events` |
 | `010_table_grants_and_permissions.sql` | Explicit least-privilege `GRANT`/`REVOKE` table, sequence, and function permissions for `anon`, `authenticated`, and `service_role` |
 | `011_fix_trusted_actor_check.sql` | Sets `is_trusted_backend_actor()` to `SECURITY INVOKER` so `current_user` accurately enforces anti-escalation triggers |
+| `012_product_rls_approved_artisan.sql` | Product RLS and approved artisan access rules |
+| `013_product_moderation_reviews.sql` | Product moderation review records |
+| `014_product_moderation_history_fk.sql` | Product moderation history foreign key correction |
+| `015_public_catalog_rls.sql` | Public catalog RLS rules |
+| `016_fix_cart_trigger_rls.sql` | Cart trigger RLS correction |
+| `017_customer_orders_rpc_and_idempotency.sql` | Customer order creation RPC and idempotency |
+| `018_chapa_payments_rpc_and_guards.sql` | Chapa payment RPC and verification guards |
+| `019_admin_order_payment_delivery_management.sql` | Admin order, payment, and delivery management |
+| `020_delivery_assignment_and_append_only_events.sql` | Delivery assignment and append-only tracking events |
+| `021_fix_admin_assign_delivery_conflict.sql` | Admin delivery assignment conflict fix |
+| `022_fix_delivery_delete_guard.sql` | Delivery delete guard fix |
+| `023_artisan_order_item_fulfillment.sql` | Artisan order item fulfillment |
+| `024_artisan_order_item_fulfillment_transition.sql` | Artisan fulfillment transition rules |
+| `025_notifications_foundation.sql` | In-app notification foundation and RLS |
+| `026_secure_notification_creation.sql` | Secure notification creation functions |
+| `027_device_push_tokens_and_push_delivery_tracking.sql` | Device push tokens and push delivery tracking |
+| `028_global_unique_expo_push_tokens.sql` | Global uniqueness for Expo push tokens |
+| `029_transactional_push_delivery_outbox.sql` | Transactional push delivery outbox |
+| `030_reliable_push_delivery_state.sql` | Reliable push delivery state, lease, retry, ticket, and receipt fields |
+| `031_push_delivery_claim_operations.sql` | Atomic service-role push delivery claim operations |
+| `032_push_delivery_completion_operations.sql` | Push delivery completion, failure, deactivation, attempt limits, and expired-lease reap |
 
 ---
 
