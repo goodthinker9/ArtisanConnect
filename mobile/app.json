@@ -38,7 +38,7 @@
       "expo-notifications"
     ],
     "extra": {
-      "apiUrl": "",
+      "apiUrl": "https://artisanconnect-bsys.onrender.com",
       "router": {
         "asyncRoutes": {
           "web": true
