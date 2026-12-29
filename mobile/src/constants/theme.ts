@@ -30,14 +30,14 @@ export const Colors = {
     border: Palette.border,
   },
   dark: {
-    text: Palette.charcoal,
-    background: Palette.warmIvory,
-    backgroundElement: Palette.surface,
-    backgroundSelected: Palette.terracottaSoft,
-    textSecondary: Palette.textSecondary,
-    accent: Palette.terracotta,
-    secondaryAccent: Palette.forestGreen,
-    border: Palette.border,
+    text: '#F4EFE4',
+    background: '#171512',
+    backgroundElement: '#24201A',
+    backgroundSelected: '#2F2A23',
+    textSecondary: '#C8C0B2',
+    accent: '#D47A56',
+    secondaryAccent: '#6FA08F',
+    border: '#3A342C',
   },
 } as const;
 
