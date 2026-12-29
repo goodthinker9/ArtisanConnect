@@ -4,6 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 
 import { SafeImage } from './SafeImage';
@@ -32,10 +33,11 @@ export function ProductCard({
   onPressProduct,
 }: ProductCardProps) {
   const isOutOfStock = product.inStock === false;
+  const colors = useThemeColors();
 
   return (
-    <View style={styles.card}>
-      <View style={styles.imageWrapper}>
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+      <View style={[styles.imageWrapper, { backgroundColor: colors.backgroundSelected }]}>
         <Pressable
           onPress={() => onPressProduct(product)}
           style={({ pressed }) => [styles.imagePressable, pressed && styles.pressed]}
@@ -57,7 +59,7 @@ export function ProductCard({
 
         <Pressable
           onPress={() => onToggleFavorite(product.id)}
-          style={({ pressed }) => [styles.favoriteButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.favoriteButton, { backgroundColor: colors.background, borderColor: colors.border }, pressed && styles.pressed]}
           hitSlop={6}
           accessibilityRole="button"
           accessibilityState={{ selected: isFavorite }}
@@ -69,7 +71,7 @@ export function ProductCard({
           <Ionicons
             name={isFavorite ? 'heart' : 'heart-outline'}
             size={18}
-            color={isFavorite ? Palette.terracotta : Palette.charcoal}
+            color={isFavorite ? colors.accent : colors.text}
           />
         </Pressable>
       </View>
@@ -79,13 +81,13 @@ export function ProductCard({
         style={({ pressed }) => [styles.body, pressed && styles.pressed]}
         accessibilityRole="button"
         accessibilityLabel={`${product.name}, ${formatEtbPrice(product.priceEtb)}, by ${product.artisanName}`}>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
           {product.name}
         </Text>
-        <Text style={styles.artisan} numberOfLines={1}>
+        <Text style={[styles.artisan, { color: colors.textSecondary }]} numberOfLines={1}>
           {product.artisanName}
         </Text>
-        <Text style={styles.price}>{formatEtbPrice(product.priceEtb)}</Text>
+        <Text style={[styles.price, { color: colors.secondaryAccent }]}>{formatEtbPrice(product.priceEtb)}</Text>
       </Pressable>
     </View>
   );

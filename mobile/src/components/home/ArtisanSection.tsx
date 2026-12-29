@@ -2,6 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 import { ArtisanCard, CatalogArtisanCardItem } from './ArtisanCard';
 
@@ -11,6 +12,7 @@ interface ArtisanSectionProps {
 }
 
 export function ArtisanSection({ artisans, onPressArtisan }: ArtisanSectionProps) {
+  const colors = useThemeColors();
   if (artisans.length === 0) {
     return null;
   }
@@ -19,8 +21,8 @@ export function ArtisanSection({ artisans, onPressArtisan }: ArtisanSectionProps
     <View style={styles.section}>
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.heading}>Verified Ethiopian Artisans</Text>
-          <Text style={styles.subtitle}>Handloom weavers, potters, and makers</Text>
+          <Text style={[styles.heading, { color: colors.text }]}>Verified Ethiopian Artisans</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Handloom weavers, potters, and makers</Text>
         </View>
       </View>
 

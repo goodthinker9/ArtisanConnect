@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface SearchBarProps {
   value: string;
@@ -11,21 +12,22 @@ interface SearchBarProps {
 }
 
 export function SearchBar({ value, onChangeText, onClear }: SearchBarProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.container}>
-      <View style={styles.inputShell}>
+      <View style={[styles.inputShell, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         <Ionicons
           name="search-outline"
           size={19}
-          color={Palette.textSecondary}
+          color={colors.textSecondary}
           style={styles.searchIcon}
         />
         <TextInput
           value={value}
           onChangeText={onChangeText}
           placeholder="Search products and artisans..."
-          placeholderTextColor={Palette.textMuted}
-          style={styles.input}
+          placeholderTextColor={colors.textSecondary}
+          style={[styles.input, { color: colors.text }]}
           returnKeyType="search"
           autoCorrect={false}
           clearButtonMode="never"
@@ -41,7 +43,7 @@ export function SearchBar({ value, onChangeText, onClear }: SearchBarProps) {
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Clear search query">
-            <Ionicons name="close-circle" size={18} color={Palette.textMuted} />
+            <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
           </Pressable>
         ) : null}
       </View>

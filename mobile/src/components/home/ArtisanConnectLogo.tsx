@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Polygon } from 'react-native-svg';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface ArtisanConnectLogoProps {
   compact?: boolean;
@@ -13,6 +14,7 @@ interface ArtisanConnectLogoProps {
  * diamond loom frame with interlocking craft threads.
  */
 export function ArtisanConnectLogo({ compact = false }: ArtisanConnectLogoProps) {
+  const colors = useThemeColors();
   return (
     <View
       style={styles.container}
@@ -56,10 +58,10 @@ export function ArtisanConnectLogo({ compact = false }: ArtisanConnectLogoProps)
 
       {!compact && (
         <View style={styles.wordmarkGroup}>
-          <Text style={styles.brandTitle} numberOfLines={1}>
-            Artisan<Text style={styles.brandAccent}>Connect</Text>
+          <Text style={[styles.brandTitle, { color: colors.text }]} numberOfLines={1}>
+            Artisan<Text style={[styles.brandAccent, { color: colors.accent }]}>Connect</Text>
           </Text>
-          <Text style={styles.brandSubtitle} numberOfLines={1}>
+          <Text style={[styles.brandSubtitle, { color: colors.secondaryAccent }]} numberOfLines={1}>
             ETHIOPIA
           </Text>
         </View>

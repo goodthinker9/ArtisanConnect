@@ -3,15 +3,20 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 import { ArtisanConnectLogo } from './ArtisanConnectLogo';
 import { TibebAccentStrip } from './TibebAccentStrip';
+
+import { useRef } from 'react';
 
 interface HomeHeaderProps {
   cartCount: number;
   unreadCount?: number;
   onPressCart: () => void;
   onPressNotifications: () => void;
+  appearancePreference?: 'light' | 'dark' | 'system';
+  onCycleAppearance?: () => void;
 }
 
 export function HomeHeader({
@@ -19,19 +24,45 @@ export function HomeHeader({
   unreadCount = 0,
   onPressCart,
   onPressNotifications,
+  appearancePreference = 'system',
+  onCycleAppearance,
 }: HomeHeaderProps) {
+  const colors = useThemeColors();
+  const lastTapRef = useRef<number>(0);
+
+  const handlePress = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 350) {
+      lastTapRef.current = 0;
+      onCycleAppearance?.();
+    } else {
+      lastTapRef.current = now;
+    }
+  };
+
+  const appearanceIcon =
+    appearancePreference === 'light'
+      ? 'sunny-outline'
+      : appearancePreference === 'dark'
+        ? 'moon-outline'
+        : 'desktop-outline';
+  const appearanceLabel = `Appearance, current mode ${appearancePreference}. Double tap to cycle.`;
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
       <View style={styles.row}>
         <ArtisanConnectLogo />
 
         <View style={styles.actions}>
           <Pressable
             onPress={onPressCart}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel={`Shopping cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}`}>
-            <Ionicons name="bag-outline" size={22} color={Palette.charcoal} />
+            <Ionicons name="bag-outline" size={22} color={colors.text} />
             {cartCount > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
@@ -41,7 +72,11 @@ export function HomeHeader({
 
           <Pressable
             onPress={onPressNotifications}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Notifications"
             accessibilityHint={
@@ -49,7 +84,7 @@ export function HomeHeader({
                 ? `${unreadCount > 99 ? '99+' : unreadCount} unread notifications`
                 : undefined
             }>
-            <Ionicons name="notifications-outline" size={22} color={Palette.charcoal} />
+            <Ionicons name="notifications-outline" size={22} color={colors.text} />
             {unreadCount > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>
@@ -57,6 +92,19 @@ export function HomeHeader({
                 </Text>
               </View>
             ) : null}
+          </Pressable>
+
+          <Pressable
+            testID="home-appearance-control"
+            onPress={handlePress}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={appearanceLabel}>
+            <Ionicons name={appearanceIcon} size={22} color={colors.text} />
           </Pressable>
         </View>
       </View>

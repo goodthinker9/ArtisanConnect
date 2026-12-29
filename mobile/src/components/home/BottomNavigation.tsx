@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export type BottomNavTabKey = 'home' | 'explore' | 'wishlist' | 'orders' | 'profile';
 
@@ -34,8 +35,9 @@ export function BottomNavButton({
   isFocused,
   ...props
 }: BottomNavButtonProps) {
+  const colors = useThemeColors();
   const icons = TAB_ICONS[tabKey];
-  const color = isFocused ? Palette.terracotta : Palette.textSecondary;
+  const color = isFocused ? colors.accent : colors.textSecondary;
 
   return (
     <Pressable
@@ -46,20 +48,20 @@ export function BottomNavButton({
       accessibilityLabel={
         badgeCount && badgeCount > 0 ? `${label}, ${badgeCount} saved` : label
       }>
-      <View style={[styles.iconPill, isFocused && styles.iconPillActive]}>
+      <View style={[styles.iconPill, { backgroundColor: isFocused ? colors.backgroundSelected : 'transparent' }]}>
         <Ionicons
           name={isFocused ? icons.active : icons.inactive}
           size={21}
           color={color}
         />
         {badgeCount && badgeCount > 0 ? (
-          <View style={styles.dotBadge}>
-            <Text style={styles.dotBadgeText}>{badgeCount > 9 ? '9+' : badgeCount}</Text>
+          <View style={[styles.dotBadge, { backgroundColor: colors.secondaryAccent }]}>
+            <Text style={[styles.dotBadgeText, { color: colors.background }]}>{badgeCount > 9 ? '9+' : badgeCount}</Text>
           </View>
         ) : null}
       </View>
       <Text
-        style={[styles.tabLabel, isFocused && styles.tabLabelActive]}
+        style={[styles.tabLabel, { color: colors.textSecondary }, isFocused && [styles.tabLabelActive, { color: colors.accent }]]}
         numberOfLines={1}>
         {label}
       </Text>
@@ -68,6 +70,7 @@ export function BottomNavButton({
 }
 
 export function BottomNavigation({ style, ...props }: TabListProps) {
+  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 10 : 8);
 
@@ -76,6 +79,7 @@ export function BottomNavigation({ style, ...props }: TabListProps) {
       {...props}
       style={[
         styles.bar,
+        { backgroundColor: colors.backgroundElement, borderTopColor: colors.border },
         style,
         {
           paddingBottom: bottomPadding,

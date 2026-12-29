@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 import { CatalogProductCardItem, ProductCard } from './ProductCard';
 
@@ -28,12 +29,13 @@ export function ProductGrid({
   emptyMessage,
   onResetFilters,
 }: ProductGridProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.heading}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          <Text style={[styles.heading, { color: colors.text }]}>{title}</Text>
+          {subtitle ? <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{subtitle}</Text> : null}
         </View>
 
         {badgeLabel ? (
@@ -44,8 +46,8 @@ export function ProductGrid({
       </View>
 
       {products.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Text style={styles.emptyText}>
+        <View style={[styles.emptyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
             {emptyMessage ?? 'No matching products found.'}
           </Text>
           {onResetFilters ? (

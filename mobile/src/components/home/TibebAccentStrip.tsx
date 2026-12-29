@@ -3,11 +3,13 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Path, Polygon, Rect } from 'react-native-svg';
 
 import { Palette } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 /**
  * Subtle geometric Ethiopian Tibeb-inspired woven trim accent.
  */
 export function TibebAccentStrip() {
+  const colors = useThemeColors();
   const motifCount = 16;
   const motifWidth = 24;
   const totalWidth = motifCount * motifWidth;
@@ -19,8 +21,8 @@ export function TibebAccentStrip() {
         height={8}
         viewBox={`0 0 ${totalWidth} 8`}
         preserveAspectRatio="xMidYMid slice">
-        <Rect x={0} y={0} width={totalWidth} height={8} fill={Palette.warmIvory} />
-        <Rect x={0} y={0} width={totalWidth} height={1} fill={Palette.border} />
+        <Rect x={0} y={0} width={totalWidth} height={8} fill={colors.background} />
+        <Rect x={0} y={0} width={totalWidth} height={1} fill={colors.border} />
         {Array.from({ length: motifCount }).map((_, index) => {
           const x = index * motifWidth;
           return (
@@ -38,7 +40,7 @@ export function TibebAccentStrip() {
             </React.Fragment>
           );
         })}
-        <Rect x={0} y={7} width={totalWidth} height={1} fill={Palette.border} />
+        <Rect x={0} y={7} width={totalWidth} height={1} fill={colors.border} />
       </Svg>
     </View>
   );

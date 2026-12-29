@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface SafeImageProps {
   source: ImageSource | number | string | null;
@@ -36,6 +37,7 @@ export function SafeImage({
   fallbackLabel,
   showLoadingIndicator = false,
 }: SafeImageProps) {
+  const colors = useThemeColors();
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(showLoadingIndicator);
 
@@ -48,13 +50,13 @@ export function SafeImage({
     return (
       <View
         testID="safe-image-fallback"
-        style={[styles.fallback, containerStyle, style as StyleProp<ViewStyle>]}
+        style={[styles.fallback, { backgroundColor: colors.backgroundSelected }, containerStyle, style as StyleProp<ViewStyle>]}
         accessible
         accessibilityRole="image"
         accessibilityLabel={alt}>
-        <Ionicons name="image-outline" size={24} color={Palette.terracotta} />
+        <Ionicons name="image-outline" size={24} color={colors.accent} />
         {fallbackLabel ? (
-          <Text style={styles.fallbackText} numberOfLines={2}>
+          <Text style={[styles.fallbackText, { color: colors.textSecondary }]} numberOfLines={2}>
             {fallbackLabel}
           </Text>
         ) : null}
@@ -65,7 +67,7 @@ export function SafeImage({
   return (
     <View
       testID="safe-image"
-      style={[styles.wrapper, containerStyle, style as StyleProp<ViewStyle>]}>
+      style={[styles.wrapper, { backgroundColor: colors.backgroundSelected }, containerStyle, style as StyleProp<ViewStyle>]}>
       <Image
         source={source}
         style={styles.fillImage}
@@ -81,14 +83,20 @@ export function SafeImage({
         onError={() => {
           setIsLoading(false);
           setHasError(true);
+          if (__DEV__) {
+            console.warn(
+              'SafeImage failed to load image:',
+              typeof source === 'string' ? source : 'non-string source'
+            );
+          }
         }}
       />
       {showLoadingIndicator && isLoading ? (
         <View
           testID="safe-image-loading"
-          style={styles.loadingOverlay}
+          style={[styles.loadingOverlay, { backgroundColor: colors.backgroundSelected }]}
           pointerEvents="none">
-          <ActivityIndicator size="small" color={Palette.terracotta} />
+          <ActivityIndicator size="small" color={colors.accent} />
         </View>
       ) : null}
     </View>

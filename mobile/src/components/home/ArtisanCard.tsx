@@ -4,6 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 import { SafeImage } from './SafeImage';
 
@@ -22,13 +23,14 @@ interface ArtisanCardProps {
 }
 
 export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
+  const colors = useThemeColors();
   return (
     <Pressable
       onPress={() => onPressArtisan(artisan)}
-      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
       accessibilityRole="button"
       accessibilityLabel={`${artisan.name}, ${artisan.specialty}, ${artisan.location}`}>
-      <View style={styles.portraitContainer}>
+      <View style={[styles.portraitContainer, { backgroundColor: colors.backgroundSelected }]}>
         <SafeImage
           source={artisan.portrait ?? ''}
           alt={artisan.portraitAlt}
@@ -38,15 +40,15 @@ export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
       </View>
 
       <View style={styles.content}>
-        <Text style={styles.name} numberOfLines={1}>
+        <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
           {artisan.name}
         </Text>
-        <Text style={styles.specialty} numberOfLines={2}>
+        <Text style={[styles.specialty, { color: colors.accent }]} numberOfLines={2}>
           {artisan.specialty}
         </Text>
         <View style={styles.locationRow}>
-          <Ionicons name="location-outline" size={13} color={Palette.textSecondary} />
-          <Text style={styles.location} numberOfLines={1}>
+          <Ionicons name="location-outline" size={13} color={colors.textSecondary} />
+          <Text style={[styles.location, { color: colors.textSecondary }]} numberOfLines={1}>
             {artisan.location}
           </Text>
         </View>
