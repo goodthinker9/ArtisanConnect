@@ -6,15 +6,20 @@ import React from 'react';
 
 import HomeScreen from '@/app/(tabs)/index';
 
-jest.mock('expo-router', () => ({
-  router: {
-    push: jest.fn(),
-    navigate: jest.fn(),
-    replace: jest.fn(),
-    back: jest.fn(),
-    canGoBack: jest.fn(() => false),
-  },
-}));
+jest.mock('expo-router', () => {
+  const React = require('react');
+  return {
+    router: {
+      push: jest.fn(),
+      navigate: jest.fn(),
+      replace: jest.fn(),
+      back: jest.fn(),
+      canGoBack: jest.fn(() => false),
+    },
+    useFocusEffect: (effect: () => void | (() => void)) =>
+      React.useEffect(effect, [effect]),
+  };
+});
 
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: () => null,

@@ -6,15 +6,20 @@ import React from 'react';
 
 import HomeScreen from '@/app/(tabs)/index';
 
-jest.mock('expo-router', () => ({
-  router: {
-    push: jest.fn(),
-    navigate: jest.fn(),
-    replace: jest.fn(),
-    back: jest.fn(),
-    canGoBack: jest.fn(() => false),
-  },
-}));
+jest.mock('expo-router', () => {
+  const React = require('react');
+  return {
+    router: {
+      push: jest.fn(),
+      navigate: jest.fn(),
+      replace: jest.fn(),
+      back: jest.fn(),
+      canGoBack: jest.fn(() => false),
+    },
+    useFocusEffect: (effect: () => void | (() => void)) =>
+      React.useEffect(effect, [effect]),
+  };
+});
 
 jest.mock('@expo/vector-icons', () => ({
   Ionicons: () => null,
@@ -30,6 +35,11 @@ jest.mock('@/context/FavoritesContext', () => ({
 
 jest.mock('@/context/NotificationsContext', () => ({
   useNotifications: jest.fn(),
+}));
+
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeContext: jest.fn(),
+  useThemeColors: jest.fn(),
 }));
 
 jest.mock('@/services/categoriesApi', () => ({
@@ -58,13 +68,22 @@ jest.mock('@/services/publicArtisansApi', () => ({
 import { useCart } from '@/context/CartContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useNotifications } from '@/context/NotificationsContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { listPublicCategories } from '@/services/categoriesApi';
 import { formatCatalogError, listPublicProducts, toProductCardItem } from '@/services/productsApi';
 import { formatPublicArtisansError, listPublicArtisans } from '@/services/publicArtisansApi';
 
 const mockedUseCart = useCart as jest.MockedFunction<typeof useCart>;
 const mockedUseFavorites = useFavorites as jest.MockedFunction<typeof useFavorites>;
-const mockedUseNotifications = useNotifications as jest.MockedFunction<typeof useNotifications>;
+const mockedUseNotifications = useNotifications as jest.MockedFunction<
+  typeof useNotifications
+>;
+const mockedUseThemeContext = useThemeContext as jest.MockedFunction<
+  typeof useThemeContext
+>;
+const mockedUseThemeColors = useThemeColors as jest.MockedFunction<
+  typeof useThemeColors
+>;
 const mockedListPublicCategories = listPublicCategories as jest.MockedFunction<
   typeof listPublicCategories
 >;
@@ -119,6 +138,22 @@ beforeEach(() => {
   } as any);
   mockedUseNotifications.mockReturnValue({
     unreadCount: 5,
+  } as any);
+  mockedUseThemeContext.mockReturnValue({
+    preference: 'system',
+    setPreference: jest.fn(async () => {}),
+    resolvedTheme: 'light',
+    isThemeReady: true,
+  } as any);
+  mockedUseThemeColors.mockReturnValue({
+    background: '#F7F3EA',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#F3E3DA',
+    text: '#292824',
+    textSecondary: '#666259',
+    accent: '#B85C38',
+    secondaryAccent: '#244A3D',
+    border: '#E4DDD0',
   } as any);
   mockedListPublicCategories.mockResolvedValue({
     categories: [],
@@ -197,7 +232,7 @@ describe('HomeScreen pull-to-refresh race guards', () => {
 
     await waitFor(() => {
       expect(mockedListPublicProducts).toHaveBeenLastCalledWith(
-        expect.objectContaining({ page: 1, limit: 12 }),
+        expect.objectContaining({ page: 1, limit: 12, sort: 'newest_images_first' }),
         expect.anything()
       );
     });

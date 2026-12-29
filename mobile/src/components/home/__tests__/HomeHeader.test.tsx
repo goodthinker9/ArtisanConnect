@@ -9,6 +9,25 @@ jest.mock('@expo/vector-icons', () => ({
   Ionicons: () => null,
 }));
 
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeColors: jest.fn(() => ({
+    background: '#F7F3EA',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#F3E3DA',
+    text: '#292824',
+    textSecondary: '#666259',
+    accent: '#B85C38',
+    secondaryAccent: '#244A3D',
+    border: '#E4DDD0',
+  })),
+  useThemeContext: jest.fn(() => ({
+    preference: 'system',
+    setPreference: jest.fn(),
+    resolvedTheme: 'light',
+    isThemeReady: true,
+  })),
+}));
+
 describe('HomeHeader notification badge', () => {
   it('hides the badge when unreadCount is 0', async () => {
     await render(

@@ -14,6 +14,7 @@ jest.mock('expo-router', () => ({
     back: jest.fn(),
     canGoBack: jest.fn(() => false),
   },
+  useFocusEffect: jest.fn(),
 }));
 
 jest.mock('@expo/vector-icons', () => ({
