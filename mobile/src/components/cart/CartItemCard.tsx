@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { CustomerCartItem, MAX_CART_ITEM_QUANTITY } from '@/types/cart';
 
@@ -26,6 +27,7 @@ export function CartItemCard({
   onDecrement,
   onRemove,
 }: CartItemCardProps) {
+  const colors = useThemeColors();
   const productName = item.product_name ?? 'Unavailable item';
   const artisanName = item.artisan_name ?? 'Artisan workshop unavailable';
   const canOpenProduct = Boolean(item.product_id);
@@ -52,13 +54,13 @@ export function CartItemCard({
     item.variant_title && item.variant_title !== 'Standard' ? item.variant_title : null;
 
   return (
-    <View style={[styles.card, !item.is_purchasable && styles.cardUnavailable]}>
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, !item.is_purchasable && [styles.cardUnavailable, { borderColor: colors.accent }]]}>
       {!item.is_purchasable ? (
-        <View style={styles.unavailableBanner}>
-          <Ionicons name="warning-outline" size={16} color={Palette.error} />
+        <View style={[styles.unavailableBanner, { backgroundColor: colors.backgroundSelected }]}>
+          <Ionicons name="warning-outline" size={16} color={colors.accent} />
           <View style={styles.unavailableCopy}>
-            <Text style={styles.unavailableBadgeText}>Unavailable</Text>
-            <Text style={styles.unavailableReason}>
+            <Text style={[styles.unavailableBadgeText, { color: colors.accent }]}>Unavailable</Text>
+            <Text style={[styles.unavailableReason, { color: colors.text }]}>
               {item.unavailable_reason ??
                 'This item is currently unavailable for checkout. Remove it to continue.'}
             </Text>
@@ -76,7 +78,7 @@ export function CartItemCard({
             <SafeImage
               source={item.primary_image_url ?? ''}
               alt={productName}
-              style={styles.image}
+              style={[styles.image, { backgroundColor: colors.backgroundSelected }]}
               fallbackLabel={productName}
             />
           </Pressable>
@@ -85,7 +87,7 @@ export function CartItemCard({
             <SafeImage
               source={item.primary_image_url ?? ''}
               alt={productName}
-              style={styles.image}
+              style={[styles.image, { backgroundColor: colors.backgroundSelected }]}
               fallbackLabel={productName}
             />
           </View>
@@ -98,22 +100,22 @@ export function CartItemCard({
               style={({ pressed }) => [pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel={`${productName}, open product details`}>
-              <Text style={styles.productName} numberOfLines={2}>
+              <Text style={[styles.productName, { color: colors.text }]} numberOfLines={2}>
                 {productName}
               </Text>
             </Pressable>
           ) : (
-            <Text style={styles.productName} numberOfLines={2}>
+            <Text style={[styles.productName, { color: colors.text }]} numberOfLines={2}>
               {productName}
             </Text>
           )}
 
-          <Text style={styles.artisanName} numberOfLines={1}>
+          <Text style={[styles.artisanName, { color: colors.textSecondary }]} numberOfLines={1}>
             {artisanName}
           </Text>
 
           {variantTitle ? (
-            <Text style={styles.variantTitle} numberOfLines={1}>
+            <Text style={[styles.variantTitle, { color: colors.textSecondary }]} numberOfLines={1}>
               Variant: {variantTitle}
             </Text>
           ) : null}
@@ -123,8 +125,8 @@ export function CartItemCard({
               {item.selected_options.map((option) => (
                 <View
                   key={`${option.option_name}:${option.value}`}
-                  style={styles.variationPill}>
-                  <Text style={styles.variationText}>
+                  style={[styles.variationPill, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <Text style={[styles.variationText, { color: colors.text }]}>
                     {option.option_name}: {option.value}
                   </Text>
                 </View>
@@ -133,11 +135,11 @@ export function CartItemCard({
           ) : null}
 
           <View style={styles.priceRow}>
-            <Text style={styles.unitPrice}>{unitPriceText}</Text>
+            <Text style={[styles.unitPrice, { color: colors.textSecondary }]}>{unitPriceText}</Text>
             <Text
               style={[
                 styles.lineTotal,
-                !item.is_purchasable && styles.lineTotalMuted,
+                !item.is_purchasable && [styles.lineTotalMuted, { color: colors.textSecondary }],
               ]}>
               {lineTotalText}
             </Text>
@@ -145,11 +147,11 @@ export function CartItemCard({
         </View>
       </View>
 
-      <View style={styles.divider} />
+      <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
       <View style={styles.actionsRow}>
         <View style={styles.qtySection}>
-          <View style={[styles.stepper, !item.is_purchasable && styles.stepperMuted]}>
+          <View style={[styles.stepper, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, !item.is_purchasable && styles.stepperMuted]}>
             <Pressable
               disabled={!canDecrement}
               onPress={() => onDecrement(item.id, item.quantity)}
@@ -164,15 +166,15 @@ export function CartItemCard({
               <Ionicons
                 name="remove"
                 size={16}
-                color={canDecrement ? Palette.charcoal : Palette.textMuted}
+                color={canDecrement ? colors.text : colors.textSecondary}
               />
             </Pressable>
 
             <View style={styles.qtyBox}>
               {pending ? (
-                <ActivityIndicator size="small" color={Palette.terracotta} />
+                <ActivityIndicator size="small" color={colors.accent} />
               ) : (
-                <Text style={styles.qtyText} accessibilityLabel={`Quantity ${item.quantity}`}>
+                <Text style={[styles.qtyText, { color: colors.text }]} accessibilityLabel={`Quantity ${item.quantity}`}>
                   {item.quantity}
                 </Text>
               )}
@@ -192,13 +194,13 @@ export function CartItemCard({
               <Ionicons
                 name="add"
                 size={16}
-                color={canIncrement ? Palette.charcoal : Palette.textMuted}
+                color={canIncrement ? colors.text : colors.textSecondary}
               />
             </Pressable>
           </View>
 
           {item.is_purchasable && item.quantity >= effectiveMax ? (
-            <Text style={styles.stockLimitHint}>
+            <Text style={[styles.stockLimitHint, { color: colors.accent }]}>
               {item.stock_quantity !== null && item.stock_quantity <= MAX_CART_ITEM_QUANTITY
                 ? `Max stock (${item.stock_quantity})`
                 : `Max ${MAX_CART_ITEM_QUANTITY} per item`}
@@ -211,14 +213,15 @@ export function CartItemCard({
           onPress={() => onRemove(item.id)}
           style={({ pressed }) => [
             styles.removeButton,
+            { backgroundColor: colors.backgroundSelected },
             controlsLocked && styles.stepButtonDisabled,
             pressed && !controlsLocked && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityState={{ disabled: controlsLocked }}
           accessibilityLabel={`Remove ${productName} from cart`}>
-          <Ionicons name="trash-outline" size={16} color={Palette.error} />
-          <Text style={styles.removeText}>Remove</Text>
+          <Ionicons name="trash-outline" size={16} color={colors.accent} />
+          <Text style={[styles.removeText, { color: colors.accent }]}>Remove</Text>
         </Pressable>
       </View>
     </View>

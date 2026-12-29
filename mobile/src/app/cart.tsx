@@ -29,6 +29,7 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface FeedbackBannerState {
   tone: 'error' | 'success';
@@ -36,6 +37,7 @@ interface FeedbackBannerState {
 }
 
 export default function CartScreen() {
+  const colors = useThemeColors();
   const { isAuthenticated, user } = useAuth();
   const {
     items,
@@ -163,7 +165,7 @@ export default function CartScreen() {
 
   if (isGuest) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
         <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
         <ScrollView
           style={styles.scrollView}
@@ -181,23 +183,23 @@ export default function CartScreen() {
 
   if (isNonCustomerRole) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
         <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
-            <View style={styles.iconCircleInfo}>
-              <Ionicons name="person-circle-outline" size={32} color={Palette.forestGreen} />
+          <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <View style={[styles.iconCircleInfo, { backgroundColor: colors.backgroundSelected }]}>
+              <Ionicons name="person-circle-outline" size={32} color={colors.secondaryAccent} />
             </View>
-            <Text style={styles.statusTitle}>Customer Account Required</Text>
-            <Text style={styles.statusText}>
+            <Text style={[styles.statusTitle, { color: colors.text }]}>Customer Account Required</Text>
+            <Text style={[styles.statusText, { color: colors.textSecondary }]}>
               Shopping cart and checkout features are available for customer accounts only.
             </Text>
             <Pressable
               onPress={handleExplore}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Explore Products">
-              <Text style={styles.primaryButtonText}>Browse Catalog</Text>
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Browse Catalog</Text>
             </Pressable>
           </View>
         </View>
@@ -207,13 +209,13 @@ export default function CartScreen() {
 
   if (loading && items.length === 0) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
         <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
-            <ActivityIndicator size="large" color={Palette.terracotta} />
-            <Text style={styles.statusTitle}>Loading Shopping Cart</Text>
-            <Text style={styles.statusText}>
+          <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <ActivityIndicator size="large" color={colors.accent} />
+            <Text style={[styles.statusTitle, { color: colors.text }]}>Loading Shopping Cart</Text>
+            <Text style={[styles.statusText, { color: colors.textSecondary }]}>
               Syncing your saved items, current stock, and ETB pricing...
             </Text>
           </View>
@@ -224,21 +226,21 @@ export default function CartScreen() {
 
   if (error && items.length === 0) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
         <CartHeader totalQuantity={0} onPressBack={handleGoBack} />
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
-            <View style={styles.iconCircleError}>
-              <Ionicons name="cloud-offline-outline" size={32} color={Palette.error} />
+          <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <View style={[styles.iconCircleError, { backgroundColor: colors.backgroundSelected }]}>
+              <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
             </View>
-            <Text style={styles.statusTitle}>Could Not Load Cart</Text>
-            <Text style={styles.statusText}>{error}</Text>
+            <Text style={[styles.statusTitle, { color: colors.text }]}>Could Not Load Cart</Text>
+            <Text style={[styles.statusText, { color: colors.textSecondary }]}>{error}</Text>
             <Pressable
               onPress={() => void refreshCart()}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Retry loading cart">
-              <Text style={styles.primaryButtonText}>Retry</Text>
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Retry</Text>
             </Pressable>
           </View>
         </View>
@@ -264,7 +266,7 @@ export default function CartScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refreshCart()}
-              tintColor={Palette.terracotta}
+              tintColor={colors.accent}
             />
           }>
           {feedback ? (
@@ -272,12 +274,14 @@ export default function CartScreen() {
               <View
                 style={[
                   styles.noticeBanner,
-                  feedback.tone === 'success' && styles.successBanner,
+                  { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                  feedback.tone === 'success' && [styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }],
                 ]}>
                 <Text
                   style={[
                     styles.noticeText,
-                    feedback.tone === 'success' && styles.successText,
+                    { color: colors.textSecondary },
+                    feedback.tone === 'success' && [styles.successText, { color: colors.secondaryAccent }],
                   ]}>
                   {feedback.message}
                 </Text>
@@ -301,8 +305,8 @@ export default function CartScreen() {
             }>
             <View style={styles.innerColumn}>
               {confirmClearWeb ? (
-                <View style={styles.confirmClearBox}>
-                  <Text style={styles.confirmClearText}>
+                <View style={[styles.confirmClearBox, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.confirmClearText, { color: colors.text }]}>
                     Clear all items from your shopping cart?
                   </Text>
                   <View style={styles.confirmClearActions}>
@@ -311,18 +315,20 @@ export default function CartScreen() {
                       onPress={() => setConfirmClearWeb(false)}
                       style={({ pressed }) => [
                         styles.confirmCancelButton,
+                        { backgroundColor: colors.background, borderColor: colors.border },
                         pressed && styles.pressed,
                       ]}>
-                      <Text style={styles.confirmCancelText}>Cancel</Text>
+                      <Text style={[styles.confirmCancelText, { color: colors.text }]}>Cancel</Text>
                     </Pressable>
                     <Pressable
                       disabled={clearingCart}
                       onPress={() => void executeClearCart()}
                       style={({ pressed }) => [
                         styles.confirmDangerButton,
+                        { backgroundColor: colors.accent },
                         pressed && styles.pressed,
                       ]}>
-                      <Text style={styles.confirmDangerText}>
+                      <Text style={[styles.confirmDangerText, { color: colors.background }]}>
                         {clearingCart ? 'Clearing...' : 'Clear Cart'}
                       </Text>
                     </Pressable>
@@ -331,8 +337,8 @@ export default function CartScreen() {
               ) : null}
 
               {error ? (
-                <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeText}>{error}</Text>
+                <View style={[styles.noticeBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{error}</Text>
                 </View>
               ) : null}
 
@@ -340,12 +346,14 @@ export default function CartScreen() {
                 <View
                   style={[
                     styles.noticeBanner,
-                    feedback.tone === 'success' && styles.successBanner,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                    feedback.tone === 'success' && [styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }],
                   ]}>
                   <Text
                     style={[
                       styles.noticeText,
-                      feedback.tone === 'success' && styles.successText,
+                      { color: colors.textSecondary },
+                      feedback.tone === 'success' && [styles.successText, { color: colors.secondaryAccent }],
                     ]}>
                     {feedback.message}
                   </Text>

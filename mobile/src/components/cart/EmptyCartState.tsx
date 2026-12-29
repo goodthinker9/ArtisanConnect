@@ -3,32 +3,34 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface EmptyCartStateProps {
   onPressExplore: () => void;
 }
 
 export function EmptyCartState({ onPressExplore }: EmptyCartStateProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.wrapper}>
-      <View style={styles.card}>
-        <View style={styles.iconCircle}>
-          <Ionicons name="bag-outline" size={32} color={Palette.terracotta} />
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+        <View style={[styles.iconCircle, { backgroundColor: colors.backgroundSelected }]}>
+          <Ionicons name="bag-outline" size={32} color={colors.accent} />
         </View>
 
-        <Text style={styles.title}>Your Cart is Empty</Text>
-        <Text style={styles.description}>
+        <Text style={[styles.title, { color: colors.text }]}>Your Cart is Empty</Text>
+        <Text style={[styles.description, { color: colors.textSecondary }]}>
           Browse handwoven Ethiopian Netela, Gabi, Habesha Kemis, pottery, jewelry, and
           woven baskets crafted by local artisans.
         </Text>
 
         <Pressable
           onPress={onPressExplore}
-          style={({ pressed }) => [styles.exploreButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.exploreButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Explore Products">
-          <Ionicons name="compass-outline" size={18} color={Palette.surface} />
-          <Text style={styles.exploreText}>Explore Products</Text>
+          <Ionicons name="compass-outline" size={18} color={colors.background} />
+          <Text style={[styles.exploreText, { color: colors.background }]}>Explore Products</Text>
         </Pressable>
       </View>
     </View>

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface CartHeaderProps {
   totalQuantity: number;
@@ -20,18 +21,19 @@ export function CartHeader({
   clearing = false,
   onPressClear,
 }: CartHeaderProps) {
+  const colors = useThemeColors();
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
       <View style={styles.row}>
         <Pressable
           onPress={onPressBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.backButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={colors.text} />
         </Pressable>
 
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
           Shopping Cart
         </Text>
 
@@ -49,15 +51,15 @@ export function CartHeader({
               accessibilityState={{ disabled: clearing, busy: clearing }}
               accessibilityLabel="Clear cart">
               {clearing ? (
-                <ActivityIndicator size="small" color={Palette.error} />
+                <ActivityIndicator size="small" color={colors.accent} />
               ) : (
-                <Text style={styles.clearText}>Clear</Text>
+                <Text style={[styles.clearText, { color: colors.accent }]}>Clear</Text>
               )}
             </Pressable>
           ) : null}
 
-          <View style={styles.countBadge}>
-            <Text style={styles.countText}>
+          <View style={[styles.countBadge, { backgroundColor: colors.backgroundSelected }]}>
+            <Text style={[styles.countText, { color: colors.secondaryAccent }]}>
               {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
             </Text>
           </View>

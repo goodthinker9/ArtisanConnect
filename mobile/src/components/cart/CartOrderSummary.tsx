@@ -4,6 +4,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 
 interface CartOrderSummaryProps {
@@ -25,6 +26,7 @@ export function CartOrderSummary({
   busy = false,
   onPressCheckout,
 }: CartOrderSummaryProps) {
+  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 12);
 
@@ -32,43 +34,43 @@ export function CartOrderSummary({
     busy || hasUnavailableItems || availableItemCount <= 0;
 
   return (
-    <View style={[styles.wrapper, { paddingBottom: bottomPadding }]}>
+    <View style={[styles.wrapper, { backgroundColor: colors.backgroundElement, borderTopColor: colors.border, paddingBottom: bottomPadding }]}>
       <View style={styles.inner}>
-        <Text style={styles.sectionTitle}>Cart Summary</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Cart Summary</Text>
 
         <View style={styles.row}>
-          <Text style={styles.label}>Total Quantity</Text>
-          <Text style={styles.value}>
+          <Text style={[styles.label, { color: colors.textSecondary }]}>Total Quantity</Text>
+          <Text style={[styles.value, { color: colors.text }]}>
             {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
           </Text>
         </View>
 
         {hasUnavailableItems ? (
           <View style={styles.row}>
-            <Text style={styles.warningLabel}>Unavailable Items</Text>
-            <Text style={styles.warningValue}>{unavailableItemCount}</Text>
+            <Text style={[styles.warningLabel, { color: colors.accent }]}>Unavailable Items</Text>
+            <Text style={[styles.warningValue, { color: colors.accent }]}>{unavailableItemCount}</Text>
           </View>
         ) : null}
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
         <View style={styles.row}>
-          <Text style={styles.totalLabel}>
+          <Text style={[styles.totalLabel, { color: colors.text }]}>
             {hasUnavailableItems ? 'Subtotal (Purchasable)' : 'Subtotal'}
           </Text>
-          <Text style={styles.totalValue}>{formatEtbPrice(subtotalEtb)}</Text>
+          <Text style={[styles.totalValue, { color: colors.secondaryAccent }]}>{formatEtbPrice(subtotalEtb)}</Text>
         </View>
 
         {hasUnavailableItems ? (
-          <View style={styles.blockNotice}>
-            <Ionicons name="alert-circle-outline" size={16} color={Palette.error} />
-            <Text style={styles.blockNoticeText}>
+          <View style={[styles.blockNotice, { backgroundColor: colors.backgroundSelected }]}>
+            <Ionicons name="alert-circle-outline" size={16} color={colors.accent} />
+            <Text style={[styles.blockNoticeText, { color: colors.textSecondary }]}>
               Remove unavailable items before proceeding to checkout. Unavailable items are
               excluded from the subtotal.
             </Text>
           </View>
         ) : (
-          <Text style={styles.note}>
+          <Text style={[styles.note, { color: colors.textSecondary }]}>
             Delivery fees and final order totals are calculated during checkout.
           </Text>
         )}
@@ -78,16 +80,17 @@ export function CartOrderSummary({
           onPress={onPressCheckout}
           style={({ pressed }) => [
             styles.checkoutButton,
-            checkoutDisabled && styles.checkoutButtonDisabled,
+            { backgroundColor: colors.accent },
+            checkoutDisabled && [styles.checkoutButtonDisabled, { backgroundColor: colors.textSecondary }],
             pressed && !checkoutDisabled && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityState={{ disabled: checkoutDisabled }}
           accessibilityLabel="Proceed to Checkout">
-          <Text style={styles.checkoutText}>
+          <Text style={[styles.checkoutText, { color: colors.background }]}>
             {hasUnavailableItems ? 'Remove Unavailable Items First' : 'Proceed to Checkout'}
           </Text>
-          <Ionicons name="arrow-forward" size={18} color={Palette.surface} />
+          <Ionicons name="arrow-forward" size={18} color={colors.background} />
         </Pressable>
       </View>
     </View>
