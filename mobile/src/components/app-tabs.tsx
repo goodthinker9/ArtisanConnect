@@ -5,12 +5,14 @@ import { StyleSheet } from 'react-native';
 import { BottomNavButton, BottomNavigation } from '@/components/home/BottomNavigation';
 import { Palette } from '@/constants/theme';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export default function AppTabs() {
+  const colors = useThemeColors();
   const { favoriteIds } = useFavorites();
 
   return (
-    <Tabs style={styles.root}>
+    <Tabs style={[styles.root, { backgroundColor: colors.background }]}>
       <TabSlot style={styles.slot} />
       <TabList asChild>
         <BottomNavigation>

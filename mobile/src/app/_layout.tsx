@@ -28,6 +28,7 @@ import { SessionResetBridge } from '@/components/SessionResetBridge';
 import { IdentityUnavailableScreen } from '@/components/auth/IdentityUnavailableScreen';
 import { Palette } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { ThemeProvider as AppThemeProvider, useThemeContext } from '@/context/ThemeContext';
 import { CartProvider } from '@/context/CartContext';
 import { FavoritesProvider } from '@/context/FavoritesContext';
 import { NotificationsProvider } from '@/context/NotificationsContext';
@@ -193,7 +194,8 @@ export default function RootLayout() {
   }
 
   return (
-    <SafeAreaProvider>
+    <AppThemeProvider>
+      <SafeAreaProvider>
       <AuthProvider>
         <PushNotificationProvider>
           <NotificationsProvider>
@@ -210,6 +212,7 @@ export default function RootLayout() {
         </NotificationsProvider>
         </PushNotificationProvider>
       </AuthProvider>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </AppThemeProvider>
   );
 }
