@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -26,6 +26,8 @@ import { PromotionalBanner } from '@/components/home/PromotionalBanner';
 import { SearchBar } from '@/components/home/SearchBar';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/CartContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
+import { AppearancePreference } from '@/lib/themeStorage';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useNotifications } from '@/context/NotificationsContext';
 import { listPublicCategories } from '@/services/categoriesApi';
@@ -46,10 +48,20 @@ const HOME_ARTISANS_IMAGE_TARGET = 4;
 const HOME_ARTISANS_MAX_PAGES = 10;
 const SCROLL_THRESHOLD_PX = 120;
 
+
+function hasArtisanImage(artisan: PublicArtisanSummary): boolean {
+  return Boolean(
+    artisan.profile_image_url?.trim() ||
+      artisan.representative_product_image_url?.trim()
+  );
+}
+
 export default function HomeScreen() {
   const { isFavorite, toggleFavorite } = useFavorites();
   const { totalQuantity } = useCart();
   const { unreadCount } = useNotifications();
+  const { preference, setPreference } = useThemeContext();
+  const colors = useThemeColors();
 
   const [searchInput, setSearchInput] = useState('');
   const [committedSearch, setCommittedSearch] = useState('');
@@ -71,6 +83,8 @@ export default function HomeScreen() {
   const [artisansError, setArtisansError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
+  const firstFocusSkippedRef = useRef(false);
+  const hasLoadedProductsRef = useRef(false);
   const categoriesSeqRef = useRef(0);
   const productsSeqRef = useRef(0);
   const loadMoreSeqRef = useRef(0);
@@ -161,7 +175,7 @@ export default function HomeScreen() {
             limit: HOME_PRODUCTS_LIMIT,
             category_id: selectedCategoryId ?? undefined,
             search: committedSearch || undefined,
-            sort: 'newest',
+            sort: 'newest_images_first',
           },
           controller.signal
         );
@@ -175,6 +189,7 @@ export default function HomeScreen() {
         }
 
         setProducts(result.products);
+        hasLoadedProductsRef.current = true;
         setPagination(result.pagination);
       } catch (err) {
         if (
@@ -202,6 +217,11 @@ export default function HomeScreen() {
     [committedSearch, selectedCategoryId]
   );
 
+  const loadProductsRef = useRef(loadProducts);
+  useEffect(() => {
+    loadProductsRef.current = loadProducts;
+  }, [loadProducts]);
+
   const loadArtisans = useCallback(async (options?: { isRefresh?: boolean }) => {
     artisansAbortRef.current?.abort();
     const controller = new AbortController();
@@ -218,7 +238,7 @@ export default function HomeScreen() {
     let imageBearingCount = 0;
 
     const hasImage = (artisan: PublicArtisanSummary): boolean =>
-      Boolean(artisan.profile_image_url || artisan.representative_product_image_url);
+      hasArtisanImage(artisan);
 
     const buildDisplayList = (): PublicArtisanSummary[] => {
       const withImages = collected.filter(hasImage);
@@ -320,7 +340,7 @@ export default function HomeScreen() {
           limit: HOME_PRODUCTS_LIMIT,
           category_id: selectedCategoryId ?? undefined,
           search: committedSearch || undefined,
-          sort: 'newest',
+          sort: 'newest_images_first',
         },
         controller.signal
       );
@@ -390,6 +410,19 @@ export default function HomeScreen() {
     void loadProducts();
   }, [loadProducts]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (!firstFocusSkippedRef.current) {
+        firstFocusSkippedRef.current = true;
+        return;
+      }
+      if (!hasLoadedProductsRef.current) {
+        return;
+      }
+      void loadProductsRef.current();
+    }, [])
+  );
+
   useEffect(() => {
     void loadArtisans();
   }, [loadArtisans]);
@@ -432,23 +465,31 @@ export default function HomeScreen() {
 
   const artisanItems = useMemo<CatalogArtisanCardItem[]>(() => {
     const seen = new Set<string>();
-    const list: CatalogArtisanCardItem[] = [];
+    const withImages: CatalogArtisanCardItem[] = [];
+    const withoutImages: CatalogArtisanCardItem[] = [];
     for (const artisan of artisans) {
       if (seen.has(artisan.id)) continue;
       seen.add(artisan.id);
-      list.push({
+      const item: CatalogArtisanCardItem = {
         id: artisan.id,
         name: artisan.business_name,
         specialty: artisan.craft_specialty,
         location: `${artisan.city}, ${artisan.region}`,
         portrait:
-          artisan.profile_image_url ??
-          artisan.representative_product_image_url ??
-          null,
+          artisan.profile_image_url?.trim()
+            ? artisan.profile_image_url
+            : artisan.representative_product_image_url?.trim()
+              ? artisan.representative_product_image_url
+              : null,
         portraitAlt: `${artisan.business_name} workshop`,
-      });
+      };
+      if (hasArtisanImage(artisan)) {
+        withImages.push(item);
+      } else {
+        withoutImages.push(item);
+      }
     }
-    return list;
+    return [...withImages, ...withoutImages];
   }, [artisans]);
 
   const handleSelectCategory = (categoryId: string) => {
@@ -490,8 +531,21 @@ export default function HomeScreen() {
     router.push('/notifications');
   };
 
+  const handleCycleAppearance = async () => {
+    const nextPreference: AppearancePreference =
+      preference === 'light' ? 'dark' : preference === 'dark' ? 'system' : 'light';
+    try {
+      await setPreference(nextPreference);
+    } catch {
+      // Ignore storage errors to avoid crashing the Home screen.
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="home-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       {process.env.NODE_ENV !== 'production' ? (
         <Pressable
           testID="home-refresh-trigger"
@@ -512,7 +566,7 @@ export default function HomeScreen() {
             testID="home-refresh"
             refreshing={refreshing}
             onRefresh={handleRefresh}
-            tintColor={Palette.terracotta}
+            tintColor={colors.accent}
           />
         }>
         <View style={styles.innerColumn}>
@@ -521,6 +575,8 @@ export default function HomeScreen() {
             unreadCount={unreadCount}
             onPressCart={handlePressCart}
             onPressNotifications={handlePressNotifications}
+            appearancePreference={preference}
+            onCycleAppearance={() => void handleCycleAppearance()}
           />
 
           <SearchBar
@@ -530,10 +586,10 @@ export default function HomeScreen() {
           />
 
           {categoriesError && categories.length === 0 ? (
-            <View style={styles.inlineNotice}>
-              <Text style={styles.inlineNoticeText}>{categoriesError}</Text>
+            <View style={[styles.inlineNotice, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+              <Text style={[styles.inlineNoticeText, { color: colors.textSecondary }]}>{categoriesError}</Text>
               <Pressable onPress={() => void loadCategories()}>
-                <Text style={styles.inlineRetryText}>Retry Categories</Text>
+                <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry Categories</Text>
               </Pressable>
             </View>
           ) : (
@@ -547,33 +603,33 @@ export default function HomeScreen() {
           <PromotionalBanner onPressExplore={() => router.navigate('/explore')} />
 
           {loadingProducts && products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="large" color={Palette.terracotta} />
-              <Text style={styles.stateTitle}>Loading Ethiopian Crafts...</Text>
-              <Text style={styles.stateText}>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="large" color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Loading Ethiopian Crafts...</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>
                 Fetching published artisan products from the catalog.
               </Text>
             </View>
           ) : productsError && products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="cloud-offline-outline" size={32} color={Palette.terracotta} />
-              <Text style={styles.stateTitle}>Could Not Load Catalog</Text>
-              <Text style={styles.stateText}>{productsError}</Text>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Catalog</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>{productsError}</Text>
               <Pressable
                 onPress={() => void loadProducts()}
                 style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading products">
-                <Text style={styles.retryButtonText}>Retry</Text>
+                <Text style={[styles.retryButtonText, { color: colors.background }]}>Retry</Text>
               </Pressable>
             </View>
           ) : (
             <>
               {productsError ? (
-                <View style={styles.inlineNotice}>
-                  <Text style={styles.inlineNoticeText}>{productsError}</Text>
+                <View style={[styles.inlineNotice, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <Text style={[styles.inlineNoticeText, { color: colors.textSecondary }]}>{productsError}</Text>
                   <Pressable onPress={() => void loadProducts()}>
-                    <Text style={styles.inlineRetryText}>Retry</Text>
+                    <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -601,20 +657,20 @@ export default function HomeScreen() {
 
               {loadingArtisans ? (
                 <View style={styles.stateCard}>
-                  <ActivityIndicator size="small" color={Palette.terracotta} />
-                  <Text style={styles.stateText}>Loading verified artisans...</Text>
+                  <ActivityIndicator size="small" color={colors.accent} />
+                  <Text style={[styles.stateText, { color: colors.textSecondary }]}>Loading verified artisans...</Text>
                 </View>
               ) : artisansError ? (
-                <View style={styles.inlineNotice}>
-                  <Text style={styles.inlineNoticeText}>{artisansError}</Text>
+                <View style={[styles.inlineNotice, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <Text style={[styles.inlineNoticeText, { color: colors.textSecondary }]}>{artisansError}</Text>
                   <Pressable onPress={() => void loadArtisans()}>
-                    <Text style={styles.inlineRetryText}>Retry</Text>
+                    <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : artisanItems.length === 0 ? (
-                <View style={styles.stateCard}>
-                  <Text style={styles.stateTitle}>No Verified Artisans Yet</Text>
-                  <Text style={styles.stateText}>
+                <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.stateTitle, { color: colors.text }]}>No Verified Artisans Yet</Text>
+                  <Text style={[styles.stateText, { color: colors.textSecondary }]}>
                     Verified Ethiopian artisans will appear here.
                   </Text>
                 </View>
@@ -638,16 +694,16 @@ export default function HomeScreen() {
 
               {loadingMore ? (
                 <View style={styles.loadMoreWrap} testID="home-loading-more">
-                  <ActivityIndicator size="small" color={Palette.forestGreen} />
-                  <Text style={styles.loadMoreText}>Loading more...</Text>
+                  <ActivityIndicator size="small" color={colors.secondaryAccent} />
+                  <Text style={[styles.loadMoreText, { color: colors.secondaryAccent }]}>Loading more...</Text>
                 </View>
               ) : null}
 
               {loadMoreError ? (
-                <View style={styles.inlineNotice}>
-                  <Text style={styles.inlineNoticeText}>{loadMoreError}</Text>
+                <View style={[styles.inlineNotice, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <Text style={[styles.inlineNoticeText, { color: colors.textSecondary }]}>{loadMoreError}</Text>
                   <Pressable onPress={() => void handleLoadMore()}>
-                    <Text style={styles.inlineRetryText}>Retry</Text>
+                    <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -655,6 +711,7 @@ export default function HomeScreen() {
           )}
         </View>
       </ScrollView>
+
     </SafeAreaView>
   );
 }
@@ -737,6 +794,70 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.85,
+  },
+  appearanceOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  appearanceModal: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Palette.surface,
+    borderRadius: Radius.xl,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  appearanceModalTitle: {
+    fontFamily: FontFamilies.headingBold,
+    fontSize: 18,
+    color: Palette.charcoal,
+  },
+  appearanceFeedback: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12.5,
+    color: Palette.textSecondary,
+  },
+  appearanceModalRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    justifyContent: 'space-between',
+  },
+  appearanceModalOption: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.lg,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
+    backgroundColor: Palette.surface,
+  },
+  appearanceModalOptionSelected: {
+    borderColor: Palette.terracotta,
+    backgroundColor: Palette.terracottaSoft,
+  },
+  appearanceModalOptionLabel: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 11,
+    color: Palette.charcoal,
+  },
+  appearanceModalOptionLabelSelected: {
+    color: Palette.terracottaDark,
+  },
+  appearanceModalClose: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
+  },
+  appearanceModalCloseText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 13.5,
+    color: Palette.terracotta,
   },
   loadMoreWrap: {
     paddingHorizontal: Spacing.lg,

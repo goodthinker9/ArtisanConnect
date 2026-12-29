@@ -23,6 +23,7 @@ import { SearchBar } from '@/components/home/SearchBar';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { listPublicCategories } from '@/services/categoriesApi';
 import {
   formatCatalogError,
@@ -47,6 +48,7 @@ const SORT_OPTIONS: Array<{ value: PublicProductSort; label: string }> = [
 
 export default function ExploreScreen() {
   const { isFavorite, toggleFavorite } = useFavorites();
+  const colors = useThemeColors();
 
   const [searchInput, setSearchInput] = useState('');
   const [committedSearch, setCommittedSearch] = useState('');
@@ -290,12 +292,12 @@ export default function ExploreScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Explore Crafts</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Explore Crafts</Text>
         {pagination ? (
-          <View style={styles.countBadge}>
-            <Text style={styles.countBadgeText}>
+          <View style={[styles.countBadge, { backgroundColor: colors.backgroundSelected }]}>
+            <Text style={[styles.countBadgeText, { color: colors.secondaryAccent }]}>
               {pagination.total} {pagination.total === 1 ? 'item' : 'items'}
             </Text>
           </View>
@@ -315,7 +317,7 @@ export default function ExploreScreen() {
               void loadCategories();
               void loadFirstPage({ isRefresh: true });
             }}
-            tintColor={Palette.terracotta}
+            tintColor={colors.accent}
           />
         }>
         <View style={styles.innerColumn}>
@@ -345,7 +347,9 @@ export default function ExploreScreen() {
                   onPress={() => setSort(option.value)}
                   style={({ pressed }) => [
                     styles.sortChip,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
                     selected && styles.sortChipSelected,
+                    selected && { backgroundColor: colors.secondaryAccent, borderColor: colors.secondaryAccent },
                     pressed && styles.pressed,
                   ]}
                   accessibilityRole="button"
@@ -353,7 +357,9 @@ export default function ExploreScreen() {
                   <Text
                     style={[
                       styles.sortChipText,
+                      { color: colors.text },
                       selected && styles.sortChipTextSelected,
+                      selected && { color: colors.background },
                     ]}>
                     {option.label}
                   </Text>
@@ -363,31 +369,31 @@ export default function ExploreScreen() {
           </ScrollView>
 
           {loading && products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="large" color={Palette.terracotta} />
-              <Text style={styles.stateTitle}>Searching Catalog...</Text>
-              <Text style={styles.stateText}>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="large" color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Searching Catalog...</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>
                 Loading verified Ethiopian crafts from the backend.
               </Text>
             </View>
           ) : error && products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="cloud-offline-outline" size={32} color={Palette.terracotta} />
-              <Text style={styles.stateTitle}>Could Not Load Crafts</Text>
-              <Text style={styles.stateText}>{error}</Text>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Crafts</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>{error}</Text>
               <Pressable
                 onPress={() => void loadFirstPage()}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-                <Text style={styles.primaryButtonText}>Retry</Text>
+                style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
+                <Text style={[styles.primaryButtonText, { color: colors.background }]}>Retry</Text>
               </Pressable>
             </View>
           ) : (
             <>
               {error ? (
-                <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeText}>{error}</Text>
+                <View style={[styles.noticeBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{error}</Text>
                   <Pressable onPress={() => void loadFirstPage()}>
-                    <Text style={styles.noticeAction}>Retry</Text>
+                    <Text style={[styles.noticeAction, { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -408,10 +414,10 @@ export default function ExploreScreen() {
               />
 
               {loadMoreError ? (
-                <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeText}>{loadMoreError}</Text>
+                <View style={[styles.noticeBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Text style={[styles.noticeText, { color: colors.textSecondary }]}>{loadMoreError}</Text>
                   <Pressable onPress={() => void handleLoadMore()}>
-                    <Text style={styles.noticeAction}>Retry</Text>
+                    <Text style={[styles.noticeAction, { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -423,15 +429,16 @@ export default function ExploreScreen() {
                     onPress={() => void handleLoadMore()}
                     style={({ pressed }) => [
                       styles.loadMoreButton,
+                      { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent },
                       loadingMore && styles.disabledButton,
                       pressed && !loadingMore && styles.pressed,
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Load more products">
                     {loadingMore ? (
-                      <ActivityIndicator size="small" color={Palette.forestGreen} />
+                      <ActivityIndicator size="small" color={colors.secondaryAccent} />
                     ) : null}
-                    <Text style={styles.loadMoreText}>
+                    <Text style={[styles.loadMoreText, { color: colors.secondaryAccent }]}>
                       {loadingMore ? 'Loading more...' : 'Load More Crafts'}
                     </Text>
                   </Pressable>
