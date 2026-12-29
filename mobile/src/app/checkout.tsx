@@ -39,6 +39,7 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import {
@@ -84,6 +85,7 @@ export default function CheckoutScreen() {
     refreshCart,
   } = useCart();
   const { isAuthenticated, user, accessToken } = useAuth();
+  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
 
   const isCustomer =
@@ -715,20 +717,20 @@ export default function CheckoutScreen() {
   const bottomPadding = Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 12);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
         <Pressable
           onPress={handleGoBack}
           style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={colors.text} />
         </Pressable>
 
-        <Text style={styles.headerTitle}>Checkout</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Checkout</Text>
 
-        <View style={styles.countBadge}>
-          <Text style={styles.countText}>
+        <View style={[styles.countBadge, { backgroundColor: colors.backgroundSelected }]}>
+          <Text style={[styles.countText, { color: colors.secondaryAccent }]}>
             {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
           </Text>
         </View>
@@ -737,18 +739,18 @@ export default function CheckoutScreen() {
 
       {!isCustomer ? (
         <View style={styles.blockedWrapper}>
-          <View style={styles.blockedCard}>
-            <Ionicons name="person-circle-outline" size={34} color={Palette.forestGreen} />
-            <Text style={styles.blockedTitle}>Customer Account Required</Text>
-            <Text style={styles.blockedText}>
+          <View style={[styles.blockedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="person-circle-outline" size={34} color={colors.secondaryAccent} />
+            <Text style={[styles.blockedTitle, { color: colors.text }]}>Customer Account Required</Text>
+            <Text style={[styles.blockedText, { color: colors.textSecondary }]}>
               Checkout is available for active customer accounts only.
             </Text>
             <Pressable
               onPress={() => router.replace('/explore')}
-              style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.blockedButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Browse catalog">
-              <Text style={styles.blockedButtonText}>Browse Catalog</Text>
+              <Text style={[styles.blockedButtonText, { color: colors.background }]}>Browse Catalog</Text>
             </Pressable>
           </View>
         </View>
@@ -758,35 +760,36 @@ export default function CheckoutScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
-            <View style={styles.blockedCard}>
+            <View style={[styles.blockedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
               <Ionicons
                 name="checkmark-circle-outline"
                 size={42}
-                color={Palette.forestGreen}
+                color={colors.secondaryAccent}
               />
-              <Text style={styles.blockedTitle}>Order Placed</Text>
-              <Text style={styles.orderRefText}>{placedOrder.order.order_reference}</Text>
-              <Text style={styles.blockedText}>
+              <Text style={[styles.blockedTitle, { color: colors.text }]}>Order Placed</Text>
+              <Text style={[styles.orderRefText, { color: colors.secondaryAccent }]}>{placedOrder.order.order_reference}</Text>
+              <Text style={[styles.blockedText, { color: colors.textSecondary }]}>
                 Your order has been placed ({formatEtbPrice(placedOrder.order.total_etb)})
                 and is awaiting Chapa payment.
               </Text>
 
               {postOrderCartWarning ? (
-                <View style={styles.warningCard}>
-                  <Text style={styles.warningCardText}>{postOrderCartWarning}</Text>
+                <View style={[styles.warningCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                  <Text style={[styles.warningCardText, { color: colors.text }]}>{postOrderCartWarning}</Text>
                   <Pressable
                     onPress={() => void handleRetryPostOrderCartRefresh()}
                     disabled={refreshingPostOrderCart}
                     style={({ pressed }) => [
                       styles.secondaryActionBtn,
+                      { borderColor: colors.secondaryAccent },
                       pressed && styles.pressed,
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Refresh Cart">
                     {refreshingPostOrderCart ? (
-                      <ActivityIndicator size="small" color={Palette.forestGreen} />
+                      <ActivityIndicator size="small" color={colors.secondaryAccent} />
                     ) : (
-                      <Text style={styles.secondaryActionBtnText}>Refresh Cart</Text>
+                      <Text style={[styles.secondaryActionBtnText, { color: colors.secondaryAccent }]}>Refresh Cart</Text>
                     )}
                   </Pressable>
                 </View>
@@ -804,10 +807,10 @@ export default function CheckoutScreen() {
                     },
                   })
                 }
-                style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.blockedButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Proceed to Chapa Payment">
-                <Text style={styles.blockedButtonText}>Proceed to Chapa Payment</Text>
+                <Text style={[styles.blockedButtonText, { color: colors.background }]}>Proceed to Chapa Payment</Text>
               </Pressable>
 
               <Pressable
@@ -822,36 +825,36 @@ export default function CheckoutScreen() {
                     },
                   })
                 }
-                style={({ pressed }) => [styles.secondaryActionBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.secondaryActionBtn, { borderColor: colors.secondaryAccent }, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="View Order Details">
-                <Text style={styles.secondaryActionBtnText}>View Order Details</Text>
+                <Text style={[styles.secondaryActionBtnText, { color: colors.secondaryAccent }]}>View Order Details</Text>
               </Pressable>
             </View>
           </View>
         </ScrollView>
       ) : loading && items.length === 0 ? (
         <View style={styles.blockedWrapper}>
-          <View style={styles.blockedCard}>
-            <ActivityIndicator size="large" color={Palette.terracotta} />
-            <Text style={styles.blockedTitle}>Verifying Your Cart</Text>
-            <Text style={styles.blockedText}>
+          <View style={[styles.blockedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <ActivityIndicator size="large" color={colors.accent} />
+            <Text style={[styles.blockedTitle, { color: colors.text }]}>Verifying Your Cart</Text>
+            <Text style={[styles.blockedText, { color: colors.textSecondary }]}>
               Checking live stock, product availability, and server pricing...
             </Text>
           </View>
         </View>
       ) : error && items.length === 0 ? (
         <View style={styles.blockedWrapper}>
-          <View style={styles.blockedCard}>
-            <Ionicons name="cloud-offline-outline" size={34} color={Palette.error} />
-            <Text style={styles.blockedTitle}>Could Not Verify Cart</Text>
-            <Text style={styles.blockedText}>{error}</Text>
+          <View style={[styles.blockedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="cloud-offline-outline" size={34} color={colors.accent} />
+            <Text style={[styles.blockedTitle, { color: colors.text }]}>Could Not Verify Cart</Text>
+            <Text style={[styles.blockedText, { color: colors.textSecondary }]}>{error}</Text>
             <Pressable
               onPress={() => void refreshCart()}
-              style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.blockedButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Retry loading cart">
-              <Text style={styles.blockedButtonText}>Retry</Text>
+              <Text style={[styles.blockedButtonText, { color: colors.background }]}>Retry</Text>
             </Pressable>
           </View>
         </View>
@@ -859,20 +862,20 @@ export default function CheckoutScreen() {
         <EmptyCartState onPressExplore={() => router.replace('/explore')} />
       ) : hasUnavailableItems || availableItemCount <= 0 ? (
         <View style={styles.blockedWrapper}>
-          <View style={styles.blockedCard}>
-            <Ionicons name="warning-outline" size={34} color={Palette.error} />
-            <Text style={styles.blockedTitle}>Unavailable Items in Cart</Text>
-            <Text style={styles.blockedText}>
+          <View style={[styles.blockedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="warning-outline" size={34} color={colors.accent} />
+            <Text style={[styles.blockedTitle, { color: colors.text }]}>Unavailable Items in Cart</Text>
+            <Text style={[styles.blockedText, { color: colors.textSecondary }]}>
               {unavailableItemCount} {unavailableItemCount === 1 ? 'item' : 'items'} in your
               cart cannot be purchased right now. Return to your cart and remove unavailable
               items before continuing to checkout.
             </Text>
             <Pressable
               onPress={() => router.replace('/cart')}
-              style={({ pressed }) => [styles.blockedButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.blockedButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Return to Shopping Cart">
-              <Text style={styles.blockedButtonText}>Return to Cart</Text>
+              <Text style={[styles.blockedButtonText, { color: colors.background }]}>Return to Cart</Text>
             </Pressable>
           </View>
         </View>
@@ -887,21 +890,22 @@ export default function CheckoutScreen() {
             showsVerticalScrollIndicator={false}>
             <View style={styles.innerColumn}>
               {error ? (
-                <View style={styles.validationBanner}>
-                  <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                  <Text style={styles.validationBannerText}>{error}</Text>
+                <View style={[styles.validationBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Ionicons name="alert-circle-outline" size={17} color={colors.accent} />
+                  <Text style={[styles.validationBannerText, { color: colors.accent }]}>{error}</Text>
                 </View>
               ) : null}
 
-              <View style={styles.modeCard}>
-                <Text style={styles.modeHeading}>Delivery Method</Text>
+              <View style={[styles.modeCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                <Text style={[styles.modeHeading, { color: colors.text }]}>Delivery Method</Text>
                 <View style={styles.modeToggleRow}>
                   <Pressable
                     onPress={() => handleSelectMode('saved')}
                     disabled={submitting}
                     style={[
                       styles.modeOption,
-                      addressMode === 'saved' && styles.modeOptionSelected,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      addressMode === 'saved' && [styles.modeOptionSelected, { backgroundColor: colors.secondaryAccent, borderColor: colors.secondaryAccent }],
                     ]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: addressMode === 'saved' }}
@@ -911,14 +915,15 @@ export default function CheckoutScreen() {
                       size={16}
                       color={
                         addressMode === 'saved'
-                          ? Palette.surface
-                          : Palette.charcoal
+                          ? colors.background
+                          : colors.text
                       }
                     />
                     <Text
                       style={[
                         styles.modeOptionText,
-                        addressMode === 'saved' && styles.modeOptionTextSelected,
+                        { color: colors.text },
+                        addressMode === 'saved' && [styles.modeOptionTextSelected, { color: colors.background }],
                       ]}>
                       Saved Address
                     </Text>
@@ -929,7 +934,8 @@ export default function CheckoutScreen() {
                     disabled={submitting}
                     style={[
                       styles.modeOption,
-                      addressMode === 'inline' && styles.modeOptionSelected,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      addressMode === 'inline' && [styles.modeOptionSelected, { backgroundColor: colors.secondaryAccent, borderColor: colors.secondaryAccent }],
                     ]}
                     accessibilityRole="button"
                     accessibilityState={{ selected: addressMode === 'inline' }}
@@ -939,14 +945,15 @@ export default function CheckoutScreen() {
                       size={16}
                       color={
                         addressMode === 'inline'
-                          ? Palette.surface
-                          : Palette.charcoal
+                          ? colors.background
+                          : colors.text
                       }
                     />
                     <Text
                       style={[
                         styles.modeOptionText,
-                        addressMode === 'inline' && styles.modeOptionTextSelected,
+                        { color: colors.text },
+                        addressMode === 'inline' && [styles.modeOptionTextSelected, { color: colors.background }],
                       ]}>
                       One-time Address
                     </Text>
@@ -991,13 +998,13 @@ export default function CheckoutScreen() {
                     onBlurField={handleBlurField}
                   />
 
-                  <View style={styles.saveAddressCard}>
+                  <View style={[styles.saveAddressCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                     <View style={styles.saveAddressRow}>
                       <View style={styles.saveAddressCopy}>
-                        <Text style={styles.saveAddressTitle}>
+                        <Text style={[styles.saveAddressTitle, { color: colors.text }]}>
                           Save this address for future orders
                         </Text>
-                        <Text style={styles.saveAddressHint}>
+                        <Text style={[styles.saveAddressHint, { color: colors.textSecondary }]}>
                           Optional: explicitly saves this address to your account before
                           placing your order.
                         </Text>
@@ -1006,28 +1013,28 @@ export default function CheckoutScreen() {
                         value={saveInlineAddress}
                         onValueChange={setSaveInlineAddress}
                         disabled={submitting}
-                        trackColor={{ false: Palette.border, true: Palette.forestGreen }}
-                        thumbColor={Palette.surface}
+                        trackColor={{ false: colors.border, true: colors.secondaryAccent }}
+                        thumbColor={colors.background}
                         accessibilityLabel="Save this address for future orders"
                       />
                     </View>
 
                     {saveInlineAddress ? (
-                      <View style={styles.labelInputGroup}>
-                        <Text style={styles.labelInputCaption}>
+                      <View style={[styles.labelInputGroup, { borderTopColor: colors.border }]}>
+                        <Text style={[styles.labelInputCaption, { color: colors.text }]}>
                           Address Label (Optional)
                         </Text>
                         <TextInput
                           value={inlineAddressLabel}
                           onChangeText={setInlineAddressLabel}
                           placeholder="e.g. Home, Work"
-                          placeholderTextColor={Palette.textMuted}
+                          placeholderTextColor={colors.textSecondary}
                           editable={!submitting}
-                          style={styles.labelInput}
+                          style={[styles.labelInput, { backgroundColor: colors.backgroundSelected, borderColor: colors.border, color: colors.text }]}
                           accessibilityLabel="Address Label"
                         />
                         {inlineLabelError ? (
-                          <Text style={styles.labelErrorText}>{inlineLabelError}</Text>
+                          <Text style={[styles.labelErrorText, { color: colors.accent }]}>{inlineLabelError}</Text>
                         ) : null}
                       </View>
                     ) : null}
@@ -1050,14 +1057,14 @@ export default function CheckoutScreen() {
             </View>
           </ScrollView>
 
-          <View style={[styles.bottomBarWrapper, { paddingBottom: bottomPadding }]}>
+          <View style={[styles.bottomBarWrapper, { backgroundColor: colors.backgroundElement, borderTopColor: colors.border, paddingBottom: bottomPadding }]}>
             <View style={styles.bottomBarInner}>
               {submitAttempted &&
               addressMode === 'inline' &&
               (!isInlineValid || Boolean(inlineLabelError)) ? (
-                <View style={styles.validationBanner}>
-                  <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                  <Text style={styles.validationBannerText}>
+                <View style={[styles.validationBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Ionicons name="alert-circle-outline" size={17} color={colors.accent} />
+                  <Text style={[styles.validationBannerText, { color: colors.accent }]}>
                     Please complete all required delivery details above before placing your
                     order.
                   </Text>
@@ -1065,9 +1072,9 @@ export default function CheckoutScreen() {
               ) : null}
 
               {submitError ? (
-                <View style={styles.validationBanner}>
-                  <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                  <Text style={styles.validationBannerText}>{submitError}</Text>
+                <View style={[styles.validationBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Ionicons name="alert-circle-outline" size={17} color={colors.accent} />
+                  <Text style={[styles.validationBannerText, { color: colors.accent }]}>{submitError}</Text>
                 </View>
               ) : null}
 
@@ -1075,17 +1082,17 @@ export default function CheckoutScreen() {
                 <View style={styles.conflictLinksRow}>
                   <Pressable
                     onPress={() => router.push('/orders')}
-                    style={({ pressed }) => [styles.conflictLinkBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.conflictLinkBtn, { borderColor: colors.secondaryAccent, backgroundColor: colors.backgroundSelected }, pressed && styles.pressed]}
                     accessibilityRole="button"
                     accessibilityLabel="Check My Orders">
-                    <Text style={styles.conflictLinkText}>Check My Orders</Text>
+                    <Text style={[styles.conflictLinkText, { color: colors.secondaryAccent }]}>Check My Orders</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => void refreshCart({ silent: false })}
-                    style={({ pressed }) => [styles.conflictLinkBtn, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.conflictLinkBtn, { borderColor: colors.secondaryAccent, backgroundColor: colors.backgroundSelected }, pressed && styles.pressed]}
                     accessibilityRole="button"
                     accessibilityLabel="Refresh Cart">
-                    <Text style={styles.conflictLinkText}>Refresh Cart</Text>
+                    <Text style={[styles.conflictLinkText, { color: colors.secondaryAccent }]}>Refresh Cart</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -1095,7 +1102,8 @@ export default function CheckoutScreen() {
                 disabled={submitting || loading}
                 style={({ pressed }) => [
                   styles.continueButton,
-                  (submitting || loading) && styles.continueButtonDisabled,
+                  { backgroundColor: colors.accent },
+                  (submitting || loading) && [styles.continueButtonDisabled, { backgroundColor: colors.textSecondary }],
                   pressed && !submitting && !loading && styles.pressed,
                 ]}
                 accessibilityRole="button"
@@ -1104,13 +1112,13 @@ export default function CheckoutScreen() {
                   ambiguousRetryPending ? 'Retry Place Order' : 'Place Order'
                 }>
                 {submitting ? (
-                  <ActivityIndicator size="small" color={Palette.surface} />
+                  <ActivityIndicator size="small" color={colors.background} />
                 ) : (
                   <>
-                    <Text style={styles.continueText}>
+                    <Text style={[styles.continueText, { color: colors.background }]}>
                       {ambiguousRetryPending ? 'Retry Place Order' : 'Place Order'}
                     </Text>
-                    <Ionicons name="checkmark-circle-outline" size={18} color={Palette.surface} />
+                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.background} />
                   </>
                 )}
               </Pressable>

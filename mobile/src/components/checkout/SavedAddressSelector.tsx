@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { AddressRecord } from '@/types/address';
 
 interface SavedAddressSelectorProps {
@@ -45,6 +46,7 @@ export function SavedAddressSelector({
   onPressManageAll,
 }: SavedAddressSelectorProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const colors = useThemeColors();
 
   const handleRequestDelete = (address: AddressRecord) => {
     if (disabled || mutatingAddressId) return;
@@ -71,7 +73,7 @@ export function SavedAddressSelector({
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Saved Addresses</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Saved Addresses</Text>
         <View style={styles.headerActions}>
           <Pressable
             onPress={onPressManageAll}
@@ -79,44 +81,44 @@ export function SavedAddressSelector({
             style={({ pressed }) => [styles.linkButton, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Manage all saved addresses">
-            <Text style={styles.linkText}>Manage</Text>
+            <Text style={[styles.linkText, { color: colors.secondaryAccent }]}>Manage</Text>
           </Pressable>
 
           <Pressable
             onPress={onPressAdd}
             disabled={disabled}
-            style={({ pressed }) => [styles.addPill, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.addPill, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Add new saved address">
-            <Ionicons name="add" size={15} color={Palette.surface} />
-            <Text style={styles.addPillText}>Add New</Text>
+            <Ionicons name="add" size={15} color={colors.background} />
+            <Text style={[styles.addPillText, { color: colors.background }]}>Add New</Text>
           </Pressable>
         </View>
       </View>
 
       {loading && addresses.length === 0 ? (
-        <View style={styles.stateCard}>
-          <ActivityIndicator size="small" color={Palette.terracotta} />
-          <Text style={styles.stateTitle}>Loading Saved Addresses</Text>
-          <Text style={styles.stateText}>Fetching your saved delivery addresses...</Text>
+        <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <ActivityIndicator size="small" color={colors.accent} />
+          <Text style={[styles.stateTitle, { color: colors.text }]}>Loading Saved Addresses</Text>
+          <Text style={[styles.stateText, { color: colors.textSecondary }]}>Fetching your saved delivery addresses...</Text>
         </View>
       ) : error && addresses.length === 0 ? (
-        <View style={styles.stateCard}>
-          <Ionicons name="cloud-offline-outline" size={26} color={Palette.error} />
-          <Text style={styles.stateTitle}>Could Not Load Addresses</Text>
-          <Text style={styles.stateText}>{error}</Text>
+        <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Ionicons name="cloud-offline-outline" size={26} color={colors.accent} />
+          <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Addresses</Text>
+          <Text style={[styles.stateText, { color: colors.textSecondary }]}>{error}</Text>
           <Pressable
             onPress={onRetryLoad}
-            style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.retryButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Retry loading saved addresses">
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={[styles.retryText, { color: colors.background }]}>Retry</Text>
           </Pressable>
         </View>
       ) : addresses.length === 0 ? (
-        <View style={styles.stateCard}>
-          <Ionicons name="location-outline" size={28} color={Palette.forestGreen} />
-          <Text style={styles.stateTitle}>No Saved Addresses Yet</Text>
+        <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Ionicons name="location-outline" size={28} color={colors.secondaryAccent} />
+          <Text style={[styles.stateTitle, { color: colors.text }]}>No Saved Addresses Yet</Text>
           <Text style={styles.stateText}>
             Save an address for faster checkout, or switch to One-time Address above.
           </Text>
@@ -126,15 +128,15 @@ export function SavedAddressSelector({
             style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Create your first saved address">
-            <Text style={styles.retryText}>Add Saved Address</Text>
+            <Text style={[styles.retryText, { color: colors.background }]}>Add Saved Address</Text>
           </Pressable>
         </View>
       ) : (
         <View style={styles.list}>
           {error ? (
-            <View style={styles.inlineErrorBanner}>
-              <Ionicons name="alert-circle-outline" size={16} color={Palette.error} />
-              <Text style={styles.inlineErrorText}>{error}</Text>
+            <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+              <Ionicons name="alert-circle-outline" size={16} color={colors.accent} />
+              <Text style={[styles.inlineErrorText, { color: colors.accent }]}>{error}</Text>
             </View>
           ) : null}
 
@@ -147,7 +149,11 @@ export function SavedAddressSelector({
             return (
               <View
                 key={address.id}
-                style={[styles.addressCard, isSelected && styles.addressCardSelected]}>
+                style={[
+                  styles.addressCard,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  isSelected && [styles.addressCardSelected, { borderColor: colors.accent, backgroundColor: colors.backgroundSelected }],
+                ]}>
                 <Pressable
                   onPress={() => onSelectAddress(address.id)}
                   disabled={disabled}
@@ -156,31 +162,31 @@ export function SavedAddressSelector({
                   accessibilityState={{ selected: isSelected }}
                   accessibilityLabel={`Select ${address.label || address.recipient_name}`}>
                   <View
-                    style={[styles.radioOuter, isSelected && styles.radioOuterSelected]}>
-                    {isSelected ? <View style={styles.radioInner} /> : null}
+                    style={[styles.radioOuter, { borderColor: colors.textSecondary }, isSelected && [styles.radioOuterSelected, { borderColor: colors.accent }] ]}>
+                    {isSelected ? <View style={[styles.radioInner, { backgroundColor: colors.accent }]} /> : null}
                   </View>
 
                   <View style={styles.addressBody}>
                     <View style={styles.badgeRow}>
                       {address.label ? (
-                        <View style={styles.labelPill}>
-                          <Text style={styles.labelPillText}>{address.label}</Text>
+                        <View style={[styles.labelPill, { backgroundColor: colors.backgroundSelected }]}>
+                          <Text style={[styles.labelPillText, { color: colors.text }]}>{address.label}</Text>
                         </View>
                       ) : null}
                       {address.is_default ? (
-                        <View style={styles.defaultPill}>
-                          <Text style={styles.defaultPillText}>Default</Text>
+                        <View style={[styles.defaultPill, { backgroundColor: colors.backgroundSelected }]}>
+                          <Text style={[styles.defaultPillText, { color: colors.secondaryAccent }]}>Default</Text>
                         </View>
                       ) : null}
                     </View>
 
-                    <Text style={styles.recipient}>{address.recipient_name}</Text>
-                    <Text style={styles.metaText}>{address.phone_number}</Text>
-                    <Text style={styles.streetText}>
+                    <Text style={[styles.recipient, { color: colors.text }]}>{address.recipient_name}</Text>
+                    <Text style={[styles.metaText, { color: colors.textSecondary }]}>{address.phone_number}</Text>
+                    <Text style={[styles.streetText, { color: colors.text }]}>
                       {address.street_address}, {address.city}, {address.region}
                     </Text>
                     {address.delivery_instructions ? (
-                      <Text style={styles.instructionsText}>
+                      <Text style={[styles.instructionsText, { color: colors.textSecondary }]}>
                         Note: {address.delivery_instructions}
                       </Text>
                     ) : null}
@@ -199,7 +205,7 @@ export function SavedAddressSelector({
                       ]}
                       accessibilityRole="button"
                       accessibilityLabel="Set address as default">
-                      <Text style={styles.actionChipText}>Set Default</Text>
+                      <Text style={[styles.actionChipText, { color: colors.text }]}>Set Default</Text>
                     </Pressable>
                   ) : null}
 
@@ -213,7 +219,7 @@ export function SavedAddressSelector({
                     ]}
                     accessibilityRole="button"
                     accessibilityLabel="Edit address">
-                    <Text style={styles.actionChipText}>Edit</Text>
+                    <Text style={[styles.actionChipText, { color: colors.text }]}>Edit</Text>
                   </Pressable>
 
                   <Pressable
@@ -227,29 +233,29 @@ export function SavedAddressSelector({
                     accessibilityRole="button"
                     accessibilityLabel="Delete address">
                     {isMutatingThis ? (
-                      <ActivityIndicator size="small" color={Palette.error} />
+                      <ActivityIndicator size="small" color={colors.accent} />
                     ) : (
-                      <Text style={styles.actionChipDangerText}>Delete</Text>
+                      <Text style={[styles.actionChipDangerText, { color: colors.accent }]}>Delete</Text>
                     )}
                   </Pressable>
                 </View>
 
                 {showWebConfirm ? (
-                  <View style={styles.confirmRow}>
-                    <Text style={styles.confirmLabel}>Delete this address?</Text>
+                  <View style={[styles.confirmRow, { backgroundColor: colors.backgroundSelected }]}>
+                    <Text style={[styles.confirmLabel, { color: colors.accent }]}>Delete this address?</Text>
                     <View style={styles.confirmButtons}>
                       <Pressable
                         onPress={() => setConfirmDeleteId(null)}
-                        style={styles.confirmCancelBtn}>
-                        <Text style={styles.confirmCancelText}>Cancel</Text>
+                        style={[styles.confirmCancelBtn, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                        <Text style={[styles.confirmCancelText, { color: colors.text }]}>Cancel</Text>
                       </Pressable>
                       <Pressable
                         onPress={() => {
                           setConfirmDeleteId(null);
                           onPressDelete(address);
                         }}
-                        style={styles.confirmDeleteBtn}>
-                        <Text style={styles.confirmDeleteText}>Confirm</Text>
+                        style={[styles.confirmDeleteBtn, { backgroundColor: colors.accent }]}>
+                        <Text style={[styles.confirmDeleteText, { color: colors.background }]}>Confirm</Text>
                       </Pressable>
                     </View>
                   </View>

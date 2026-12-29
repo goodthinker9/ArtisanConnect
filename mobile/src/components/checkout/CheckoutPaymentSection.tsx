@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export type PaymentMethodPlaceholderId = 'chapa' | 'other';
 
@@ -31,17 +32,18 @@ export function CheckoutPaymentSection({
   selectedMethod,
   onSelectMethod,
 }: CheckoutPaymentSectionProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Payment Method</Text>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Chapa Ready</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Payment Method</Text>
+        <View style={[styles.badge, { backgroundColor: colors.backgroundSelected }]}>
+          <Text style={[styles.badgeText, { color: colors.secondaryAccent }]}>Chapa Ready</Text>
         </View>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.disclaimer}>
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+        <Text style={[styles.disclaimer, { color: colors.textSecondary, backgroundColor: colors.backgroundSelected }]}>
           Your order is created first as pending payment, then you will complete payment on
           Chapa&apos;s secure hosted checkout page. Confirmation is always verified by the
           server before your order is confirmed.
@@ -56,27 +58,28 @@ export function CheckoutPaymentSection({
                 onPress={() => onSelectMethod(option.id)}
                 style={({ pressed }) => [
                   styles.optionRow,
-                  isSelected && styles.optionRowSelected,
+                  { borderColor: colors.border, backgroundColor: colors.backgroundElement },
+                  isSelected && [styles.optionRowSelected, { borderColor: colors.accent, backgroundColor: colors.backgroundSelected }],
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={option.title}>
-                <View style={[styles.radioOuter, isSelected && styles.radioOuterSelected]}>
-                  {isSelected ? <View style={styles.radioInner} /> : null}
+                <View style={[styles.radioOuter, { borderColor: colors.textSecondary }, isSelected && [styles.radioOuterSelected, { borderColor: colors.accent }] ]}>
+                  {isSelected ? <View style={[styles.radioInner, { backgroundColor: colors.accent }]} /> : null}
                 </View>
 
-                <View style={styles.optionIconBox}>
+                <View style={[styles.optionIconBox, { backgroundColor: colors.backgroundSelected }]}>
                   <Ionicons
                     name={option.icon}
                     size={19}
-                    color={isSelected ? Palette.forestGreen : Palette.textSecondary}
+                    color={isSelected ? colors.secondaryAccent : colors.textSecondary}
                   />
                 </View>
 
                 <View style={styles.optionCopy}>
-                  <Text style={styles.optionTitle}>{option.title}</Text>
-                  <Text style={styles.optionSubtitle}>{option.subtitle}</Text>
+                  <Text style={[styles.optionTitle, { color: colors.text }]}>{option.title}</Text>
+                  <Text style={[styles.optionSubtitle, { color: colors.textSecondary }]}>{option.subtitle}</Text>
                 </View>
               </Pressable>
             );

@@ -2,6 +2,7 @@ import React from 'react';
 import { KeyboardTypeOptions, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import {
   DeliveryAddressErrors,
   DeliveryAddressField,
@@ -43,16 +44,17 @@ function FormField({
   multiline = false,
   autoCapitalize = 'sentences',
 }: FormFieldProps) {
+  const colors = useThemeColors();
   const hasVisibleError = Boolean(showError && error);
 
   return (
     <View style={styles.fieldGroup}>
       <View style={styles.labelRow}>
-        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
         {required ? (
-          <Text style={styles.requiredMark}>*</Text>
+          <Text style={[styles.requiredMark, { color: colors.accent }]}>*</Text>
         ) : (
-          <Text style={styles.optionalTag}>Optional</Text>
+          <Text style={[styles.optionalTag, { color: colors.textSecondary }]}>Optional</Text>
         )}
       </View>
 
@@ -61,7 +63,7 @@ function FormField({
         onChangeText={onChangeText}
         onBlur={onBlur}
         placeholder={placeholder}
-        placeholderTextColor={Palette.textMuted}
+        placeholderTextColor={colors.textSecondary}
         keyboardType={keyboardType}
         multiline={multiline}
         numberOfLines={multiline ? 3 : 1}
@@ -69,13 +71,14 @@ function FormField({
         textAlignVertical={multiline ? 'top' : 'center'}
         style={[
           styles.input,
+          { backgroundColor: colors.backgroundSelected, borderColor: colors.border, color: colors.text },
           multiline && styles.multilineInput,
-          hasVisibleError && styles.inputError,
+          hasVisibleError && [styles.inputError, { borderColor: colors.accent, backgroundColor: colors.backgroundSelected }],
         ]}
         accessibilityLabel={label}
       />
 
-      {hasVisibleError ? <Text style={styles.errorText}>{error}</Text> : null}
+      {hasVisibleError ? <Text style={[styles.errorText, { color: colors.accent }]}>{error}</Text> : null}
     </View>
   );
 }
@@ -87,11 +90,12 @@ export function DeliveryAddressForm({
   onChangeField,
   onBlurField,
 }: DeliveryAddressFormProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Delivery Address</Text>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Delivery Address</Text>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         <FormField
           label="Recipient Full Name"
           required

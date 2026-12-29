@@ -3,25 +3,27 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export function CheckoutDeliverySection() {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Delivery</Text>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>Future Integration</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Delivery</Text>
+        <View style={[styles.badge, { backgroundColor: colors.backgroundSelected }]}>
+          <Text style={[styles.badgeText, { color: colors.secondaryAccent }]}>Future Integration</Text>
         </View>
       </View>
 
-      <View style={styles.card}>
-        <View style={styles.iconBox}>
-          <Ionicons name="cube-outline" size={22} color={Palette.forestGreen} />
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+        <View style={[styles.iconBox, { backgroundColor: colors.backgroundSelected }]}>
+          <Ionicons name="cube-outline" size={22} color={colors.secondaryAccent} />
         </View>
 
         <View style={styles.copy}>
-          <Text style={styles.heading}>Delivery Partner Pending</Text>
-          <Text style={styles.body}>
+          <Text style={[styles.heading, { color: colors.text }]}>Delivery Partner Pending</Text>
+          <Text style={[styles.body, { color: colors.textSecondary }]}>
             No real delivery partner is connected yet. Delivery cost, courier options,
             and availability will be confirmed during future delivery integration.
           </Text>

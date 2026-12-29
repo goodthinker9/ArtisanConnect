@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { CustomerCartItem } from '@/types/cart';
 
@@ -17,16 +18,17 @@ export function CheckoutOrderSummary({
   totalQuantity,
   subtotalEtb,
 }: CheckoutOrderSummaryProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>Order Summary</Text>
-        <Text style={styles.itemCount}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Order Summary</Text>
+        <Text style={[styles.itemCount, { color: colors.secondaryAccent }]}>
           {totalQuantity} {totalQuantity === 1 ? 'item' : 'items'}
         </Text>
       </View>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         {items.map((item, idx) => {
           const productName = item.product_name ?? 'Unavailable item';
           const artisanName = item.artisan_name ?? 'Artisan workshop unavailable';
@@ -51,20 +53,20 @@ export function CheckoutOrderSummary({
                 <SafeImage
                   source={item.primary_image_url ?? ''}
                   alt={productName}
-                  style={styles.image}
+                  style={[styles.image, { backgroundColor: colors.backgroundSelected }]}
                   fallbackLabel={productName}
                 />
 
                 <View style={styles.itemInfo}>
-                  <Text style={styles.productName} numberOfLines={2}>
+                  <Text style={[styles.productName, { color: colors.text }]} numberOfLines={2}>
                     {productName}
                   </Text>
-                  <Text style={styles.artisanName} numberOfLines={1}>
+                  <Text style={[styles.artisanName, { color: colors.textSecondary }]} numberOfLines={1}>
                     {artisanName}
                   </Text>
 
                   {variantTitle ? (
-                    <Text style={styles.variantTitle} numberOfLines={1}>
+                    <Text style={[styles.variantTitle, { color: colors.textSecondary }]} numberOfLines={1}>
                       Variant: {variantTitle}
                     </Text>
                   ) : null}
@@ -74,8 +76,8 @@ export function CheckoutOrderSummary({
                       {item.selected_options.map((option) => (
                         <View
                           key={`${option.option_name}:${option.value}`}
-                          style={styles.variationPill}>
-                          <Text style={styles.variationText}>
+                          style={[styles.variationPill, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                          <Text style={[styles.variationText, { color: colors.text }]}>
                             {option.option_name}: {option.value}
                           </Text>
                         </View>
@@ -84,10 +86,10 @@ export function CheckoutOrderSummary({
                   ) : null}
 
                   <View style={styles.priceQtyRow}>
-                    <Text style={styles.unitMeta}>
+                    <Text style={[styles.unitMeta, { color: colors.textSecondary }]}>
                       Qty: {item.quantity} × {unitPriceText}
                     </Text>
-                    <Text style={styles.lineTotal}>{lineTotalText}</Text>
+                    <Text style={[styles.lineTotal, { color: colors.secondaryAccent }]}>{lineTotalText}</Text>
                   </View>
                 </View>
               </View>
@@ -95,11 +97,11 @@ export function CheckoutOrderSummary({
           );
         })}
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
         <View style={styles.subtotalRow}>
-          <Text style={styles.subtotalLabel}>Subtotal</Text>
-          <Text style={styles.subtotalValue}>{formatEtbPrice(subtotalEtb)}</Text>
+          <Text style={[styles.subtotalLabel, { color: colors.text }]}>Subtotal</Text>
+          <Text style={[styles.subtotalValue, { color: colors.secondaryAccent }]}>{formatEtbPrice(subtotalEtb)}</Text>
         </View>
       </View>
     </View>

@@ -16,6 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { AddressRecord, CreateAddressInput } from '@/types/address';
 import {
   DeliveryAddressField,
@@ -48,6 +49,7 @@ export function SavedAddressFormModal({
   onClose,
   onSubmit,
 }: SavedAddressFormModalProps) {
+  const colors = useThemeColors();
   const [label, setLabel] = useState('');
   const [values, setValues] = useState<DeliveryAddressValues>(INITIAL_DELIVERY_ADDRESS);
   const [isDefault, setIsDefault] = useState(false);
@@ -155,20 +157,20 @@ export function SavedAddressFormModal({
       onRequestClose={() => {
         if (!submitting) onClose();
       }}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+        <View style={[styles.header, { backgroundColor: colors.backgroundElement, borderBottomColor: colors.border }]}>
           <Pressable
             onPress={() => {
               if (!submitting) onClose();
             }}
             disabled={submitting}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Close address form">
-            <Ionicons name="close" size={21} color={Palette.charcoal} />
+            <Ionicons name="close" size={21} color={colors.text} />
           </Pressable>
 
-          <Text style={styles.headerTitle}>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>
             {editingAddress ? 'Edit Saved Address' : 'New Saved Address'}
           </Text>
 
@@ -185,13 +187,13 @@ export function SavedAddressFormModal({
             showsVerticalScrollIndicator={false}>
             <View style={styles.innerColumn}>
               {submitError ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                  <Text style={styles.errorBannerText}>{submitError}</Text>
+                <View style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Ionicons name="alert-circle-outline" size={18} color={colors.accent} />
+                  <Text style={[styles.errorBannerText, { color: colors.textSecondary }]}>{submitError}</Text>
                 </View>
               ) : null}
 
-              <View style={styles.card}>
+              <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <ModalInputField
                   label="Address Label"
                   value={label}
@@ -283,16 +285,16 @@ export function SavedAddressFormModal({
 
                 <View style={styles.switchRow}>
                   <View style={styles.switchCopy}>
-                    <Text style={styles.switchLabel}>Set as default address</Text>
-                    <Text style={styles.switchHint}>
+                    <Text style={[styles.switchLabel, { color: colors.text }]}>Set as default address</Text>
+                    <Text style={[styles.switchHint, { color: colors.textSecondary }]}>
                       Selected automatically when you start checkout.
                     </Text>
                   </View>
                   <Switch
                     value={isDefault}
                     onValueChange={setIsDefault}
-                    trackColor={{ false: Palette.border, true: Palette.forestGreen }}
-                    thumbColor={Palette.surface}
+                    trackColor={{ false: colors.border, true: colors.secondaryAccent }}
+                    thumbColor={colors.background}
                     disabled={submitting}
                     accessibilityLabel="Set as default delivery address"
                   />
@@ -301,13 +303,14 @@ export function SavedAddressFormModal({
             </View>
           </ScrollView>
 
-          <View style={styles.footer}>
+          <View style={[styles.footer, { backgroundColor: colors.backgroundElement, borderTopColor: colors.border }]}>
             <View style={styles.footerInner}>
               <Pressable
                 onPress={handleSave}
                 disabled={submitting}
                 style={({ pressed }) => [
                   styles.saveButton,
+                  { backgroundColor: colors.accent },
                   submitting && styles.disabled,
                   pressed && !submitting && styles.pressed,
                 ]}
@@ -316,9 +319,9 @@ export function SavedAddressFormModal({
                   editingAddress ? 'Save address changes' : 'Save new address'
                 }>
                 {submitting ? (
-                  <ActivityIndicator size="small" color={Palette.surface} />
+                  <ActivityIndicator size="small" color={colors.background} />
                 ) : (
-                  <Text style={styles.saveButtonText}>
+                  <Text style={[styles.saveButtonText, { color: colors.background }]}>
                     {editingAddress ? 'Save Changes' : 'Save Address'}
                   </Text>
                 )}
@@ -358,16 +361,17 @@ function ModalInputField({
   multiline = false,
   autoCapitalize = 'sentences',
 }: ModalInputFieldProps) {
+  const colors = useThemeColors();
   const hasError = Boolean(showError && error);
 
   return (
     <View style={styles.fieldGroup}>
       <View style={styles.labelRow}>
-        <Text style={styles.label}>{label}</Text>
+        <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
         {required ? (
-          <Text style={styles.requiredMark}>*</Text>
+          <Text style={[styles.requiredMark, { color: colors.accent }]}>*</Text>
         ) : (
-          <Text style={styles.optionalTag}>Optional</Text>
+          <Text style={[styles.optionalTag, { color: colors.textSecondary }]}>Optional</Text>
         )}
       </View>
       <TextInput
@@ -375,7 +379,7 @@ function ModalInputField({
         onChangeText={onChangeText}
         onBlur={onBlur}
         placeholder={placeholder}
-        placeholderTextColor={Palette.textMuted}
+        placeholderTextColor={colors.textSecondary}
         keyboardType={keyboardType}
         multiline={multiline}
         numberOfLines={multiline ? 3 : 1}
@@ -383,12 +387,13 @@ function ModalInputField({
         textAlignVertical={multiline ? 'top' : 'center'}
         style={[
           styles.input,
+          { backgroundColor: colors.backgroundSelected, borderColor: colors.border, color: colors.text },
           multiline && styles.multilineInput,
-          hasError && styles.inputError,
+          hasError && [styles.inputError, { borderColor: colors.accent, backgroundColor: colors.backgroundSelected }],
         ]}
         accessibilityLabel={label}
       />
-      {hasError ? <Text style={styles.fieldError}>{error}</Text> : null}
+      {hasError ? <Text style={[styles.fieldError, { color: colors.accent }]}>{error}</Text> : null}
     </View>
   );
 }
