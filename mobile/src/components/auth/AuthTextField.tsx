@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface AuthTextFieldProps extends Omit<TextInputProps, 'style'> {
   label: string;
@@ -25,18 +26,19 @@ export function AuthTextField({
   secure = false,
   ...inputProps
 }: AuthTextFieldProps) {
+  const colors = useThemeColors();
   const [hidden, setHidden] = useState(true);
   const hasError = Boolean(error);
 
   return (
     <View style={styles.group}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
 
-      <View style={[styles.inputRow, hasError && styles.inputError]}>
+      <View style={[styles.inputRow, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }, hasError && [styles.inputError, { borderColor: colors.accent, backgroundColor: colors.backgroundSelected }]]}>
         <TextInput
           {...inputProps}
-          style={styles.input}
-          placeholderTextColor={Palette.textMuted}
+          style={[styles.input, { color: colors.text }]}
+          placeholderTextColor={colors.textSecondary}
           secureTextEntry={secure ? hidden : inputProps.secureTextEntry}
           accessibilityLabel={label}
         />
@@ -50,16 +52,16 @@ export function AuthTextField({
             <Ionicons
               name={hidden ? 'eye-outline' : 'eye-off-outline'}
               size={19}
-              color={Palette.textSecondary}
+              color={colors.textSecondary}
             />
           </Pressable>
         ) : null}
       </View>
 
       {hasError ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <Text style={[styles.errorText, { color: colors.accent }]}>{error}</Text>
       ) : helperText ? (
-        <Text style={styles.helperText}>{helperText}</Text>
+        <Text style={[styles.helperText, { color: colors.textSecondary }]}>{helperText}</Text>
       ) : null}
     </View>
   );

@@ -3,6 +3,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface AuthButtonProps {
   label: string;
@@ -23,9 +24,10 @@ export function AuthButton({
   icon,
   accessibilityLabel,
 }: AuthButtonProps) {
+  const colors = useThemeColors();
   const isPrimary = variant === 'primary';
   const isDisabled = disabled || loading;
-  const contentColor = isPrimary ? Palette.surface : Palette.forestGreen;
+  const contentColor = isPrimary ? colors.background : colors.secondaryAccent;
 
   return (
     <Pressable
@@ -33,7 +35,7 @@ export function AuthButton({
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.button,
-        isPrimary ? styles.primary : styles.secondary,
+        isPrimary ? [styles.primary, { backgroundColor: colors.accent }] : [styles.secondary, { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent }],
         isDisabled && styles.disabled,
         pressed && !isDisabled && styles.pressed,
       ]}

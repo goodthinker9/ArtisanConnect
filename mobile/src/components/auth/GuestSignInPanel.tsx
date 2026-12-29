@@ -12,6 +12,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface GuestSignInPanelProps {
   icon: keyof typeof Ionicons.glyphMap;
@@ -20,14 +21,15 @@ interface GuestSignInPanelProps {
 }
 
 export function GuestSignInPanel({ icon, title, description }: GuestSignInPanelProps) {
+  const colors = useThemeColors();
   return (
-    <View style={styles.card}>
-      <View style={styles.iconCircle}>
-        <Ionicons name={icon} size={30} color={Palette.forestGreen} />
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+      <View style={[styles.iconCircle, { backgroundColor: colors.backgroundSelected }]}>
+        <Ionicons name={icon} size={30} color={colors.secondaryAccent} />
       </View>
 
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description}>{description}</Text>
+      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+      <Text style={[styles.description, { color: colors.textSecondary }]}>{description}</Text>
 
       <View style={styles.actions}>
         <AuthButton
@@ -45,7 +47,7 @@ export function GuestSignInPanel({ icon, title, description }: GuestSignInPanelP
         />
       </View>
 
-      <Text style={styles.footnote}>
+      <Text style={[styles.footnote, { color: colors.textSecondary }]}>
         You can keep browsing as a guest. Sign in only when you need your account or checkout.
       </Text>
     </View>
