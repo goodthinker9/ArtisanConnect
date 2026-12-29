@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { CustomerOrderSummary } from '@/types/order';
 import {
@@ -20,6 +21,7 @@ interface OrderCardProps {
 }
 
 export function OrderCard({ order, onPressViewDetails }: OrderCardProps) {
+  const colors = useThemeColors();
   const leadName = order.item_preview.first_product_name ?? 'Handcrafted Order';
   const itemCount = order.item_preview.item_count;
   const extraItemsCount = Math.max(0, itemCount - 1);
@@ -34,78 +36,78 @@ export function OrderCard({ order, onPressViewDetails }: OrderCardProps) {
 
   const paymentTextColor =
     paymentMeta.tone === 'paid'
-      ? Palette.forestGreen
+      ? colors.secondaryAccent
       : paymentMeta.tone === 'pending'
-        ? Palette.terracottaDark
+        ? colors.accent
         : paymentMeta.tone === 'error'
-          ? Palette.error
-          : Palette.textSecondary;
+          ? colors.accent
+          : colors.textSecondary;
 
   return (
     <Pressable
       onPress={() => onPressViewDetails(order.id)}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border, borderTopColor: colors.accent }, pressed && styles.cardPressed]}
       accessibilityRole="button"
       accessibilityLabel={`Order ${order.order_reference}, ${formatEtbPrice(order.total_etb)}. View order details.`}>
       {/* Section 1 — Order Header */}
       <View style={styles.headerSection}>
         <View style={styles.headerTopRow}>
-          <Text style={styles.reference}>{order.order_reference}</Text>
+          <Text style={[styles.reference, { color: colors.text }]}>{order.order_reference}</Text>
           <View style={styles.badgeWrap}>
             <OrderStatusBadge status={order.order_status} />
           </View>
         </View>
 
         <View style={styles.dateRow}>
-          <Ionicons name="calendar-outline" size={13} color={Palette.textSecondary} />
-          <Text style={styles.date}>{formatOrderDate(order.placed_at)}</Text>
+          <Ionicons name="calendar-outline" size={13} color={colors.textSecondary} />
+          <Text style={[styles.date, { color: colors.textSecondary }]}>{formatOrderDate(order.placed_at)}</Text>
         </View>
       </View>
 
-      <View style={styles.divider} />
+      <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
       {/* Section 2 — Product Information */}
       <View style={styles.productSection}>
-        <View style={styles.thumbnailWrap}>
+        <View style={[styles.thumbnailWrap, { backgroundColor: colors.backgroundSelected }]}>
           <SafeImage
             source={order.item_preview.first_image_url ?? ''}
             alt={leadName}
-            style={styles.image}
+            style={[styles.image, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
             fallbackLabel={leadName}
           />
         </View>
 
         <View style={styles.productInfo}>
-          <Text style={styles.productName}>{leadName}</Text>
-          <Text style={styles.itemSummaryText}>{itemSummaryText}</Text>
+          <Text style={[styles.productName, { color: colors.text }]}>{leadName}</Text>
+          <Text style={[styles.itemSummaryText, { color: colors.textSecondary }]}>{itemSummaryText}</Text>
 
           <View style={styles.quantityRow}>
-            <View style={styles.quantityPill}>
-              <Text style={styles.quantityText}>Qty: {order.total_quantity}</Text>
+            <View style={[styles.quantityPill, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+              <Text style={[styles.quantityText, { color: colors.text }]}>{order.total_quantity}</Text>
             </View>
             {extraItemsCount > 0 ? (
-              <View style={styles.extraPill}>
-                <Text style={styles.extraPillText}>+{extraItemsCount} more</Text>
+              <View style={[styles.extraPill, { backgroundColor: colors.backgroundSelected }]}>
+                <Text style={[styles.extraPillText, { color: colors.accent }]}>+{extraItemsCount} more</Text>
               </View>
             ) : null}
           </View>
         </View>
       </View>
 
-      <View style={styles.divider} />
+      <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
       {/* Section 3 — Order Summary */}
-      <View style={styles.summarySection}>
+      <View style={[styles.summarySection, { backgroundColor: colors.backgroundSelected }]}>
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total</Text>
-          <Text style={styles.totalPrice}>{formatEtbPrice(order.total_etb)}</Text>
+          <Text style={[styles.totalLabel, { color: colors.text }]}>Total</Text>
+          <Text style={[styles.totalPrice, { color: colors.secondaryAccent }]}>{formatEtbPrice(order.total_etb)}</Text>
         </View>
 
         <View style={styles.statusRows}>
           <View style={styles.statusRow}>
             <View style={styles.statusLabelGroup}>
-              <Ionicons name="card-outline" size={13} color={Palette.textSecondary} />
-              <Text style={styles.statusLabel}>Payment</Text>
+              <Ionicons name="card-outline" size={13} color={colors.textSecondary} />
+              <Text style={[styles.statusLabel, { color: colors.textSecondary }]}>Payment</Text>
             </View>
             <Text style={[styles.statusValue, { color: paymentTextColor }]}>
               {paymentMeta.label}
@@ -114,16 +116,16 @@ export function OrderCard({ order, onPressViewDetails }: OrderCardProps) {
 
           <View style={styles.statusRow}>
             <View style={styles.statusLabelGroup}>
-              <Ionicons name="car-outline" size={13} color={Palette.textSecondary} />
-              <Text style={styles.statusLabel}>Delivery</Text>
+              <Ionicons name="car-outline" size={13} color={colors.textSecondary} />
+              <Text style={[styles.statusLabel, { color: colors.textSecondary }]}>Delivery</Text>
             </View>
             <Text
               style={[
                 styles.statusValue,
                 {
                   color: hasAssignedDelivery
-                    ? Palette.forestGreen
-                    : Palette.textSecondary,
+                    ? colors.secondaryAccent
+                    : colors.textSecondary,
                 },
               ]}>
               {deliveryLabel}
@@ -133,10 +135,10 @@ export function OrderCard({ order, onPressViewDetails }: OrderCardProps) {
       </View>
 
       {/* Section 4 — Details Action */}
-      <View style={styles.footerRow}>
-        <Text style={styles.detailsActionText}>View Order Details</Text>
-        <View style={styles.detailsArrowCircle}>
-          <Ionicons name="arrow-forward" size={14} color={Palette.forestGreen} />
+      <View style={[styles.footerRow, { borderTopColor: colors.border }]}>
+        <Text style={[styles.detailsActionText, { color: colors.secondaryAccent }]}>View Order Details</Text>
+        <View style={[styles.detailsArrowCircle, { backgroundColor: colors.backgroundSelected }]}>
+          <Ionicons name="arrow-forward" size={14} color={colors.secondaryAccent} />
         </View>
       </View>
     </Pressable>

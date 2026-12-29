@@ -3,6 +3,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import {
   CustomerDeliveryTrackingEvent,
@@ -26,6 +27,7 @@ export function OrderTrackingTimeline({
   trackingEvents,
   cancellationReason,
 }: OrderTrackingTimelineProps) {
+  const colors = useThemeColors();
   const isCancelled = orderStatus.trim().toLowerCase() === 'cancelled';
 
   const orderedEvents = [...trackingEvents].sort((a, b) => {
@@ -39,16 +41,16 @@ export function OrderTrackingTimeline({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Delivery & Tracking</Text>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Delivery & Tracking</Text>
 
       {isCancelled ? (
-        <View style={styles.cancelledCard}>
-          <View style={styles.cancelledIconBox}>
-            <Ionicons name="close-circle" size={26} color={Palette.error} />
+        <View style={[styles.cancelledCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+          <View style={[styles.cancelledIconBox, { backgroundColor: colors.backgroundElement }]}>
+            <Ionicons name="close-circle" size={26} color={colors.accent} />
           </View>
           <View style={styles.cancelledCopy}>
-            <Text style={styles.cancelledTitle}>Order Cancelled</Text>
-            <Text style={styles.cancelledBody}>
+            <Text style={[styles.cancelledTitle, { color: colors.accent }]}>Order Cancelled</Text>
+            <Text style={[styles.cancelledBody, { color: colors.text }]}>
               {cancellationReason && cancellationReason.trim()
                 ? cancellationReason
                 : 'This order was cancelled.'}
@@ -58,32 +60,32 @@ export function OrderTrackingTimeline({
       ) : null}
 
       {delivery ? (
-        <View style={styles.card}>
+        <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
           <View style={styles.deliveryRow}>
-            <Text style={styles.deliveryLabel}>Delivery Status</Text>
-            <Text style={styles.deliveryStatusValue}>
+            <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Delivery Status</Text>
+            <Text style={[styles.deliveryStatusValue, { color: colors.secondaryAccent }]}>
               {formatDeliveryStatusLabel(delivery.delivery_status)}
             </Text>
           </View>
 
           <View style={styles.deliveryRow}>
-            <Text style={styles.deliveryLabel}>Delivery Partner</Text>
-            <Text style={styles.deliveryValue}>
+            <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Delivery Partner</Text>
+            <Text style={[styles.deliveryValue, { color: colors.text }]}>
               {delivery.delivery_partner || 'Pending assignment'}
             </Text>
           </View>
 
           {delivery.tracking_number ? (
             <View style={styles.deliveryRow}>
-              <Text style={styles.deliveryLabel}>Tracking Number</Text>
-              <Text style={styles.deliveryValueMono}>{delivery.tracking_number}</Text>
+              <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Tracking Number</Text>
+              <Text style={[styles.deliveryValueMono, { color: colors.text }]}>{delivery.tracking_number}</Text>
             </View>
           ) : null}
 
           {delivery.estimated_fee_etb !== null ? (
             <View style={styles.deliveryRow}>
-              <Text style={styles.deliveryLabel}>Estimated Delivery Fee</Text>
-              <Text style={styles.deliveryValue}>
+              <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Estimated Delivery Fee</Text>
+              <Text style={[styles.deliveryValue, { color: colors.text }]}>
                 {formatEtbPrice(delivery.estimated_fee_etb)}
               </Text>
             </View>
@@ -91,8 +93,8 @@ export function OrderTrackingTimeline({
 
           {delivery.dispatched_at ? (
             <View style={styles.deliveryRow}>
-              <Text style={styles.deliveryLabel}>Dispatched</Text>
-              <Text style={styles.deliveryValue}>
+              <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Dispatched</Text>
+              <Text style={[styles.deliveryValue, { color: colors.text }]}>
                 {formatOrderDate(delivery.dispatched_at, true)}
               </Text>
             </View>
@@ -100,18 +102,18 @@ export function OrderTrackingTimeline({
 
           {delivery.delivered_at ? (
             <View style={styles.deliveryRow}>
-              <Text style={styles.deliveryLabel}>Delivered</Text>
-              <Text style={styles.deliveryValue}>
+              <Text style={[styles.deliveryLabel, { color: colors.textSecondary }]}>Delivered</Text>
+              <Text style={[styles.deliveryValue, { color: colors.text }]}>
                 {formatOrderDate(delivery.delivered_at, true)}
               </Text>
             </View>
           ) : null}
         </View>
       ) : (
-        <View style={styles.emptyCard}>
-          <Ionicons name="cube-outline" size={24} color={Palette.forestGreen} />
-          <Text style={styles.emptyTitle}>Delivery Not Assigned Yet</Text>
-          <Text style={styles.emptyBody}>
+        <View style={[styles.emptyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Ionicons name="cube-outline" size={24} color={colors.secondaryAccent} />
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>Delivery Not Assigned Yet</Text>
+          <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
             Delivery partner and tracking details will appear here once assigned and
             dispatched.
           </Text>
@@ -119,8 +121,8 @@ export function OrderTrackingTimeline({
       )}
 
       {orderedEvents.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.eventsHeading}>Tracking History</Text>
+        <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Text style={[styles.eventsHeading, { color: colors.text }]}>Tracking History</Text>
 
           {orderedEvents.map((event, index) => {
             const isLast = index === orderedEvents.length - 1;
@@ -142,26 +144,26 @@ export function OrderTrackingTimeline({
                     {isLast && !isDelivered ? (
                       <View style={styles.currentInnerDot} />
                     ) : (
-                      <Ionicons name="checkmark" size={13} color={Palette.surface} />
+                      <Ionicons name="checkmark" size={13} color={colors.background} />
                     )}
                   </View>
-                  {!isLast ? <View style={styles.connector} /> : null}
+                  {!isLast ?                   <View style={[styles.connector, { backgroundColor: colors.backgroundSelected }]} /> : null}
                 </View>
 
                 <View style={[styles.stepBody, !isLast && styles.stepBodySpacing]}>
                   <View style={styles.stepHeader}>
-                    <Text style={styles.stageLabel}>
+                    <Text style={[styles.stageLabel, { color: colors.text }]}>
                       {formatDeliveryStatusLabel(event.event_status)}
                     </Text>
-                    <Text style={styles.eventDate}>
+                    <Text style={[styles.eventDate, { color: colors.textSecondary }]}>
                       {formatOrderDate(event.occurred_at, true)}
                     </Text>
                   </View>
 
-                  <Text style={styles.stageDescription}>{event.description}</Text>
+                  <Text style={[styles.stageDescription, { color: colors.textSecondary }]}>{event.description}</Text>
 
                   {event.location ? (
-                    <Text style={styles.eventLocation}>Location: {event.location}</Text>
+                    <Text style={[styles.eventLocation, { color: colors.secondaryAccent }]}>Location: {event.location}</Text>
                   ) : null}
                 </View>
               </View>
@@ -169,10 +171,10 @@ export function OrderTrackingTimeline({
           })}
         </View>
       ) : (
-        <View style={styles.emptyCard}>
-          <Ionicons name="navigate-outline" size={22} color={Palette.textSecondary} />
-          <Text style={styles.emptyTitle}>No Tracking Events Yet</Text>
-          <Text style={styles.emptyBody}>
+        <View style={[styles.emptyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <Ionicons name="navigate-outline" size={22} color={colors.textSecondary} />
+          <Text style={[styles.emptyTitle, { color: colors.text }]}>No Tracking Events Yet</Text>
+          <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
             Live shipment tracking updates will appear here as your order progresses.
           </Text>
         </View>

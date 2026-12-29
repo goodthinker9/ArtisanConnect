@@ -19,6 +19,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError, ApiTimeoutError } from '@/lib/api';
 import {
@@ -71,10 +72,11 @@ function PaymentDetailRow({
   value: string;
   bold?: boolean;
 }) {
+  const colors = useThemeColors();
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={[styles.detailValue, bold && styles.detailValueBold]} selectable>
+      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.detailValue, { color: colors.text }, bold && [styles.detailValueBold, { color: colors.text }]]} selectable>
         {value}
       </Text>
     </View>
@@ -89,6 +91,7 @@ export function OrderPaymentSection({
   onRefreshOrder,
   onApplyVerifyResult,
 }: OrderPaymentSectionProps) {
+  const colors = useThemeColors();
   const orderId = detail.order.id;
 
   const [storedAttempt, setStoredAttempt] = useState<StoredPaymentAttempt | null>(null);
@@ -743,7 +746,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.refundReviewBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="warning-outline" size={22} color="#9A3412" />
+            <Ionicons name="warning-outline" size={22} color={colors.accent} />
             <Text style={styles.refundReviewTitle}>Refund Review Required</Text>
           </View>
           <Text style={styles.refundReviewBody}>
@@ -761,7 +764,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.successBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="checkmark-circle" size={22} color={Palette.forestGreen} />
+            <Ionicons name="checkmark-circle" size={22} color={colors.secondaryAccent} />
             <Text style={styles.successTitle}>Payment Successful</Text>
           </View>
           <Text style={styles.successBody}>
@@ -795,7 +798,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.neutralBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="close-circle-outline" size={22} color="#B42318" />
+            <Ionicons name="close-circle-outline" size={22} color={colors.accent} />
             <Text style={styles.cancelledTitle}>Order Cancelled</Text>
           </View>
           <Text style={styles.neutralBody}>
@@ -811,12 +814,12 @@ export function OrderPaymentSection({
                 pressed && styles.btnPressed,
               ]}>
               {verifying ? (
-                <ActivityIndicator color={Palette.forestGreen} size="small" />
+                <ActivityIndicator color={colors.secondaryAccent} size="small" />
               ) : (
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={18}
-                  color={Palette.forestGreen}
+                  color={colors.secondaryAccent}
                 />
               )}
               <Text style={styles.secondaryBtnText}>
@@ -833,7 +836,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.pendingBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="hourglass-outline" size={22} color="#8A5B14" />
+            <Ionicons name="hourglass-outline" size={22} color={colors.accent} />
             <Text style={styles.pendingTitle}>
               {activeDbPayment.payment_status === 'pending'
                 ? 'Payment Awaiting Confirmation'
@@ -885,12 +888,12 @@ export function OrderPaymentSection({
                 pressed && styles.btnPressed,
               ]}>
               {verifying ? (
-                <ActivityIndicator color={Palette.forestGreen} size="small" />
+                <ActivityIndicator color={colors.secondaryAccent} size="small" />
               ) : (
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={18}
-                  color={Palette.forestGreen}
+                  color={colors.secondaryAccent}
                 />
               )}
               <Text style={styles.secondaryBtnText}>
@@ -907,7 +910,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.failedBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="alert-circle-outline" size={22} color="#B42318" />
+            <Ionicons name="alert-circle-outline" size={22} color={colors.accent} />
             <Text style={styles.failedTitle}>
               {latestDbPayment.payment_status === 'cancelled'
                 ? 'Previous Payment Cancelled'
@@ -952,7 +955,7 @@ export function OrderPaymentSection({
       return (
         <View style={[styles.statusBanner, styles.pendingBanner]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="time-outline" size={22} color="#8A5B14" />
+            <Ionicons name="time-outline" size={22} color={colors.accent} />
             <Text style={styles.pendingTitle}>Payment Pending</Text>
           </View>
           <Text style={styles.pendingBody}>
@@ -992,12 +995,12 @@ export function OrderPaymentSection({
                   pressed && styles.btnPressed,
                 ]}>
                 {verifying ? (
-                  <ActivityIndicator color={Palette.forestGreen} size="small" />
+                  <ActivityIndicator color={colors.secondaryAccent} size="small" />
                 ) : (
                   <Ionicons
                     name="shield-checkmark-outline"
                     size={18}
-                    color={Palette.forestGreen}
+                    color={colors.secondaryAccent}
                   />
                 )}
                 <Text style={styles.secondaryBtnText}>
@@ -1015,24 +1018,23 @@ export function OrderPaymentSection({
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Payment</Text>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Payment</Text>
 
       {renderPrimaryPaymentBanner()}
 
       {infoNotice ? (
-        <View style={styles.infoBanner}>
-          <Ionicons
-            name="information-circle-outline"
+        <View style={[styles.infoBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+          <Ionicons name="information-circle-outline"
             size={18}
-            color={Palette.forestGreen}
+            color={colors.secondaryAccent}
           />
           <Text style={styles.infoBannerText}>{infoNotice}</Text>
         </View>
       ) : null}
 
       {actionError ? (
-        <View style={styles.errorBanner}>
-          <Ionicons name="alert-circle-outline" size={18} color="#B42318" />
+        <View style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+          <Ionicons name="alert-circle-outline" size={18} color={colors.accent} />
           <Text style={styles.errorBannerText}>{actionError}</Text>
         </View>
       ) : null}
@@ -1050,9 +1052,9 @@ export function OrderPaymentSection({
                 detail.order.order_status === 'cancelled');
 
             return (
-              <View key={payment.id} style={styles.historyCard}>
+              <View key={payment.id} style={[styles.historyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <View style={styles.paymentTopRow}>
-                  <Text style={styles.paymentProvider}>
+                  <Text style={[styles.paymentProvider, { color: colors.text }]}>
                     {humanizeCodeLabel(payment.provider)}
                   </Text>
                   <View

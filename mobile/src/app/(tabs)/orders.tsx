@@ -27,6 +27,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatOrderError, listCustomerOrders } from '@/services/ordersApi';
 import { CustomerOrderSummary, OrderPagination } from '@/types/order';
 import {
@@ -39,6 +40,7 @@ const ORDERS_PAGE_LIMIT = 15;
 const EMPTY_ORDERS_CRAFT_IMAGE = require('../../../assets/images/crafts/netela.jpg');
 
 export default function OrdersScreen() {
+  const colors = useThemeColors();
   const { isAuthenticated, user, accessToken } = useAuth();
 
   const isGuest = !isAuthenticated || !user;
@@ -292,11 +294,11 @@ export default function OrdersScreen() {
 
   if (isGuest) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+        <View style={[styles.header, { backgroundColor: colors.background }]}>
           <View style={styles.headerTitleCol}>
-            <Text style={styles.headerTitle}>My Orders</Text>
-            <Text style={styles.headerSubtitle}>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>My Orders</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
               Sign in to view purchases and delivery progress
             </Text>
           </View>
@@ -323,11 +325,11 @@ export default function OrdersScreen() {
 
   if (isNonCustomerRole) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+        <View style={[styles.header, { backgroundColor: colors.background }]}>
           <View style={styles.headerTitleCol}>
-            <Text style={styles.headerTitle}>My Orders</Text>
-            <Text style={styles.headerSubtitle}>Customer marketplace purchases</Text>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>My Orders</Text>
+            <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>Customer marketplace purchases</Text>
           </View>
           <View style={styles.badge}>
             <Text style={styles.badgeText}>Customer Only</Text>
@@ -335,22 +337,22 @@ export default function OrdersScreen() {
         </View>
         <TibebAccentStrip />
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
+          <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
             <View style={styles.iconCircleInfo}>
-              <Ionicons name="person-circle-outline" size={32} color={Palette.forestGreen} />
+              <Ionicons name="person-circle-outline" size={32} color={colors.secondaryAccent} />
             </View>
             <MiniTibebDivider />
-            <Text style={styles.statusTitle}>Customer Account Required</Text>
-            <Text style={styles.statusText}>
+            <Text style={[styles.statusTitle, { color: colors.text }]}>Customer Account Required</Text>
+            <Text style={[styles.statusText, { color: colors.textSecondary }]}>
               Customer order history is available for customer accounts only.
             </Text>
             <Pressable
               onPress={() => router.replace('/explore')}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Browse Catalog">
-              <Ionicons name="compass-outline" size={17} color={Palette.surface} />
-              <Text style={styles.primaryButtonText}>Browse Catalog</Text>
+              <Ionicons name="compass-outline" size={17} color={colors.background} />
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Browse Catalog</Text>
             </Pressable>
           </View>
         </View>
@@ -363,13 +365,13 @@ export default function OrdersScreen() {
       <View style={styles.header}>
         <View style={styles.headerTitleCol}>
           <Text style={styles.headerTitle}>My Orders</Text>
-          <Text style={styles.headerSubtitle} numberOfLines={1}>
+          <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
             Purchases, delivery updates, and payment status
           </Text>
         </View>
-        <View style={styles.badge}>
-          <View style={styles.badgeDot} />
-          <Text style={styles.badgeText}>
+        <View style={[styles.badge, { backgroundColor: colors.backgroundSelected }]}>
+          <View style={[styles.badgeDot, { backgroundColor: colors.accent }]} />
+          <Text style={[styles.badgeText, { color: colors.secondaryAccent }]}>
             {pagination.total} {pagination.total === 1 ? 'order' : 'orders'}
           </Text>
         </View>
@@ -381,12 +383,13 @@ export default function OrdersScreen() {
           <View
             style={[
               styles.searchShell,
-              searchFocused && styles.searchShellFocused,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              searchFocused && [styles.searchShellFocused, { borderColor: colors.secondaryAccent }],
             ]}>
             <Ionicons
               name="search-outline"
               size={18}
-              color={searchFocused ? Palette.forestGreen : Palette.textSecondary}
+              color={searchFocused ? colors.secondaryAccent : colors.textSecondary}
               style={styles.searchIcon}
             />
             <TextInput
@@ -396,7 +399,7 @@ export default function OrdersScreen() {
               onFocus={() => setSearchFocused(true)}
               onBlur={() => setSearchFocused(false)}
               placeholder="Search by order reference (e.g. AC-2026-...)"
-              placeholderTextColor={Palette.textMuted}
+              placeholderTextColor={colors.textSecondary}
               returnKeyType="search"
               autoCorrect={false}
               autoCapitalize="characters"
@@ -413,7 +416,7 @@ export default function OrdersScreen() {
                 style={styles.clearSearchButton}
                 accessibilityRole="button"
                 accessibilityLabel="Clear order search">
-                <Ionicons name="close-circle" size={18} color={Palette.textMuted} />
+                <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
               </Pressable>
             ) : null}
           </View>
@@ -426,7 +429,7 @@ export default function OrdersScreen() {
 
         {hasActiveFilters ? (
           <View style={styles.filterMetaRow}>
-            <Text style={styles.filterMetaText} numberOfLines={1}>
+            <Text style={[styles.filterMetaText, { color: colors.textSecondary }]} numberOfLines={1}>
               {statusFilter !== 'all'
                 ? `${getOrderStatusMeta(statusFilter).label} · `
                 : ''}
@@ -438,8 +441,8 @@ export default function OrdersScreen() {
               style={({ pressed }) => [styles.resetLinkBtn, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Clear all order filters">
-              <Ionicons name="close-outline" size={14} color={Palette.terracotta} />
-              <Text style={styles.resetLinkText}>Clear Filters</Text>
+              <Ionicons name="close-outline" size={14} color={colors.accent} />
+              <Text style={[styles.resetLinkText, { color: colors.accent }]}>Clear Filters</Text>
             </Pressable>
           </View>
         ) : null}
@@ -452,8 +455,8 @@ export default function OrdersScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.loadingBanner}>
-            <ActivityIndicator size="small" color={Palette.forestGreen} />
-            <Text style={styles.loadingBannerText}>Loading your order history...</Text>
+            <ActivityIndicator size="small" color={colors.secondaryAccent} />
+            <Text style={[styles.loadingBannerText, { color: colors.textSecondary }]}>Loading your order history...</Text>
           </View>
           <OrderCardSkeleton />
           <OrderCardSkeleton />
@@ -461,24 +464,24 @@ export default function OrdersScreen() {
         </ScrollView>
       ) : error && orders.length === 0 ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
-            <View style={styles.iconCircleError}>
-              <Ionicons name="cloud-offline-outline" size={32} color={Palette.error} />
+          <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <View style={[styles.iconCircleError, { backgroundColor: colors.backgroundSelected }]}>
+              <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
             </View>
             <MiniTibebDivider />
-            <Text style={styles.statusTitle}>Could Not Load Orders</Text>
-            <Text style={styles.statusText}>{error}</Text>
+            <Text style={[styles.statusTitle, { color: colors.text }]}>Could Not Load Orders</Text>
+            <Text style={[styles.statusText, { color: colors.textSecondary }]}>{error}</Text>
             <Pressable
               onPress={() => {
                 if (activeCustomerId) {
                   void fetchOrdersPage(activeCustomerId, 1, 'initial');
                 }
               }}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Retry loading orders">
-              <Ionicons name="refresh-outline" size={17} color={Palette.surface} />
-              <Text style={styles.primaryButtonText}>Try Again</Text>
+              <Ionicons name="refresh-outline" size={17} color={colors.background} />
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Try Again</Text>
             </Pressable>
           </View>
         </View>
@@ -495,22 +498,22 @@ export default function OrdersScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={handleRefresh}
-              colors={[Palette.forestGreen, Palette.terracotta]}
-              tintColor={Palette.forestGreen}
-              progressBackgroundColor={Palette.surface}
+              colors={[colors.secondaryAccent, colors.accent]}
+              tintColor={colors.secondaryAccent}
+              progressBackgroundColor={colors.backgroundElement}
             />
           }
           ListHeaderComponent={
             error ? (
-              <View style={styles.inlineErrorBanner}>
-                <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                <Text style={styles.inlineErrorText}>{error}</Text>
+              <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                <Ionicons name="alert-circle-outline" size={17} color={colors.accent} />
+                <Text style={[styles.inlineErrorText, { color: colors.accent }]}>{error}</Text>
                 <Pressable
                   onPress={handleRefresh}
                   hitSlop={6}
                   accessibilityRole="button"
                   accessibilityLabel="Retry refreshing orders">
-                  <Text style={styles.inlineRetryText}>Retry</Text>
+                  <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry</Text>
                 </Pressable>
               </View>
             ) : undefined
@@ -522,13 +525,13 @@ export default function OrdersScreen() {
           )}
           ListEmptyComponent={
             <View style={styles.innerColumn}>
-              <View style={styles.emptyCard}>
+              <View style={[styles.emptyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 {hasActiveFilters ? (
-                  <View style={styles.iconCircleEmpty}>
+                  <View style={[styles.iconCircleEmpty, { backgroundColor: colors.backgroundSelected }]}>
                     <Ionicons
                       name="search-outline"
                       size={30}
-                      color={Palette.terracotta}
+                      color={colors.accent}
                     />
                   </View>
                 ) : (
@@ -536,23 +539,23 @@ export default function OrdersScreen() {
                     <SafeImage
                       source={EMPTY_ORDERS_CRAFT_IMAGE}
                       alt="Handwoven Ethiopian netela craft"
-                      style={styles.emptyArtImage}
+                      style={[styles.emptyArtImage, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}
                       fallbackLabel="Crafts"
                     />
-                    <View style={styles.emptyArtBadge}>
+                    <View style={[styles.emptyArtBadge, { backgroundColor: colors.secondaryAccent }]}>
                       <Ionicons
                         name="receipt-outline"
                         size={14}
-                        color={Palette.surface}
+                        color={colors.background}
                       />
                     </View>
                   </View>
                 )}
                 <MiniTibebDivider />
-                <Text style={styles.statusTitle}>
+                <Text style={[styles.statusTitle, { color: colors.text }]}>
                   {hasActiveFilters ? 'No Matching Orders' : 'No Orders Yet'}
                 </Text>
-                <Text style={styles.statusText}>
+                <Text style={[styles.statusText, { color: colors.textSecondary }]}>
                   {hasActiveFilters
                     ? 'No orders matched your selected status filter or reference search. Try adjusting your search or resetting filters.'
                     : 'Your handcrafted purchases from Ethiopian artisans will appear here once you place your first order.'}
@@ -561,7 +564,7 @@ export default function OrdersScreen() {
                   onPress={
                     hasActiveFilters ? handleResetFilters : () => router.navigate('/')
                   }
-                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel={
                     hasActiveFilters ? 'Clear Filters' : 'Browse Marketplace'
@@ -569,9 +572,9 @@ export default function OrdersScreen() {
                   <Ionicons
                     name={hasActiveFilters ? 'refresh-outline' : 'compass-outline'}
                     size={17}
-                    color={Palette.surface}
+                    color={colors.background}
                   />
-                  <Text style={styles.primaryButtonText}>
+                  <Text style={[styles.primaryButtonText, { color: colors.background }]}>
                     {hasActiveFilters ? 'Clear Filters' : 'Browse Marketplace'}
                   </Text>
                 </Pressable>
@@ -582,7 +585,7 @@ export default function OrdersScreen() {
             orders.length > 0 ? (
               <View style={styles.footerBlock}>
                 <View style={styles.paginationSummaryPill}>
-                  <Text style={styles.paginationSummary}>
+                  <Text style={[styles.paginationSummary, { color: colors.textSecondary }]}>
                     Showing {orders.length} of {pagination.total}{' '}
                     {pagination.total === 1 ? 'order' : 'orders'}
                   </Text>
@@ -601,20 +604,20 @@ export default function OrdersScreen() {
                     accessibilityState={{ disabled: loadingMore, busy: loadingMore }}
                     accessibilityLabel="Load more orders">
                     {loadingMore ? (
-                      <ActivityIndicator size="small" color={Palette.forestGreen} />
+                      <ActivityIndicator size="small" color={colors.secondaryAccent} />
                     ) : (
                       <>
                         <Text style={styles.loadMoreText}>Load More Orders</Text>
                         <Ionicons
                           name="chevron-down"
                           size={15}
-                          color={Palette.forestGreen}
+                          color={colors.secondaryAccent}
                         />
                       </>
                     )}
                   </Pressable>
                 ) : (
-                  <Text style={styles.endOfListText}>All orders loaded</Text>
+                  <Text style={[styles.endOfListText, { color: colors.textSecondary }]}>All orders loaded</Text>
                 )}
               </View>
             ) : undefined

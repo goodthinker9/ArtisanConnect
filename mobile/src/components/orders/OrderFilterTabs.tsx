@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ORDER_STATUS_FILTERS, OrderStatusFilter } from '@/utils/orderFormatting';
 
 interface OrderFilterTabsProps {
@@ -15,6 +16,7 @@ export function OrderFilterTabs({
   disabled = false,
   onSelectFilter,
 }: OrderFilterTabsProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.wrapper}>
       <ScrollView
@@ -32,15 +34,16 @@ export function OrderFilterTabs({
               hitSlop={4}
               style={({ pressed }) => [
                 styles.chip,
-                isSelected && styles.chipSelected,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                isSelected && [styles.chipSelected, { backgroundColor: colors.secondaryAccent, borderColor: colors.secondaryAccent }],
                 disabled && styles.disabled,
                 pressed && !disabled && styles.pressed,
               ]}
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected, disabled }}
               accessibilityLabel={`Filter orders by ${filter.label}`}>
-              {isSelected ? <View style={styles.selectedDot} /> : null}
-              <Text style={[styles.label, isSelected && styles.labelSelected]}>
+              {isSelected ? <View style={[styles.selectedDot, { backgroundColor: colors.accent }]} /> : null}
+              <Text style={[styles.label, { color: colors.text }, isSelected && [styles.labelSelected, { color: colors.background }]]}>
                 {filter.label}
               </Text>
             </Pressable>
