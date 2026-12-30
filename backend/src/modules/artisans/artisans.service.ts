@@ -1,6 +1,14 @@
+import crypto from 'crypto';
+
 import { withAnonymousUser, withAuthenticatedUser } from '../../config/db';
 import { env } from '../../config/env';
 import { AppError } from '../../utils/errors';
+import {
+  deleteObjectFromStorage,
+  detectFileMimeType,
+  sanitizeUploadFileName,
+  uploadObjectToStorage,
+} from '../../utils/storageUploads';
 import {
   CreateArtisanProfileInput,
   UpdateArtisanProfileInput,
@@ -221,6 +229,126 @@ export async function updateArtisanProfile(
 
   return updated;
 }
+export async function uploadArtisanProfileImage(
+  userId: string,
+  file: { buffer: Buffer; mimetype: string; originalname: string; size: number }
+): Promise<ArtisanProfileRecord> {
+  if (!file || !file.buffer || file.size <= 0) {
+    throw new AppError(400, 'FILE_REQUIRED', 'An image file is required.');
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    throw new AppError(400, 'FILE_TOO_LARGE', 'Profile image exceeds the 5 MB size limit.');
+  }
+
+  const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+  if (!allowedMimeTypes.has(file.mimetype)) {
+    throw new AppError(
+      400,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Only JPEG, PNG, and WebP images are supported.'
+    );
+  }
+
+  const detectedMime = detectFileMimeType(file.buffer);
+  if (!detectedMime || !allowedMimeTypes.has(detectedMime)) {
+    throw new AppError(
+      400,
+      'UNSUPPORTED_MEDIA_TYPE',
+      'Unsupported or unrecognized image content.'
+    );
+  }
+
+  if (detectedMime !== file.mimetype) {
+    throw new AppError(
+      400,
+      'MIME_TYPE_MISMATCH',
+      'Declared MIME type does not match image content.'
+    );
+  }
+
+  const safeName = sanitizeUploadFileName(file.originalname);
+  const objectPath = `${userId}/${crypto.randomUUID()}-${safeName}`;
+  validateProfileImagePath(userId, objectPath);
+  if (objectPath.includes('..') || objectPath.includes('\\')) {
+    throw new AppError(400, 'INVALID_STORAGE_PATH', 'Unsafe storage path.');
+  }
+
+  return withAuthenticatedUser(userId, async (client) => {
+    const profileRes = await client.query<{
+      id: string;
+      profile_image_bucket: string;
+      profile_image_path: string | null;
+    }>(
+      `SELECT id, profile_image_bucket, profile_image_path
+       FROM public.artisan_profiles
+       WHERE user_id = $1
+       FOR UPDATE`,
+      [userId]
+    );
+    const profile = profileRes.rows[0];
+    if (!profile) {
+      throw new AppError(404, 'ARTISAN_PROFILE_NOT_FOUND', 'Artisan profile not found.');
+    }
+
+    const previousBucket = profile.profile_image_bucket;
+    const previousPath = profile.profile_image_path;
+
+    try {
+      await uploadObjectToStorage('artisan-profiles', objectPath, file.buffer, detectedMime);
+    } catch (err) {
+      console.error(
+        'Profile image storage upload failed:',
+        err instanceof Error ? err.message : err
+      );
+      throw new AppError(
+        502,
+        'STORAGE_UPLOAD_FAILED',
+        'Failed to upload profile image to storage.'
+      );
+    }
+
+    try {
+      const result = await client.query<ArtisanProfileRecord>(
+        `UPDATE public.artisan_profiles
+         SET profile_image_bucket = $1,
+             profile_image_path = $2
+         WHERE user_id = $3
+         RETURNING ${ARTISAN_PROFILE_COLUMNS}`,
+        ['artisan-profiles', objectPath, userId]
+      );
+      const updated = result.rows[0];
+      if (!updated) {
+        throw new AppError(404, 'ARTISAN_PROFILE_NOT_FOUND', 'Artisan profile not found.');
+      }
+
+      if (previousPath && previousPath !== objectPath) {
+        await deleteObjectFromStorage(
+          previousBucket || 'artisan-profiles',
+          previousPath,
+          'Profile image replacement cleanup'
+        );
+      }
+
+      return updated;
+    } catch (err) {
+      await deleteObjectFromStorage(
+        'artisan-profiles',
+        objectPath,
+        'Profile image upload rollback cleanup'
+      );
+      if (err instanceof AppError) throw err;
+      const dbErr = err as { code?: string; constraint?: string; message?: string };
+      console.error('Database update failed for profile image:', {
+        code: dbErr?.code ?? null,
+        constraint: dbErr?.constraint ?? null,
+        message: dbErr?.message ?? null,
+      });
+      throw new AppError(500, 'DATABASE_ERROR', 'Failed to save profile image.');
+    }
+  });
+}
+
 export interface ArtisanReviewRecord {
   id: string;
   previous_status: string;

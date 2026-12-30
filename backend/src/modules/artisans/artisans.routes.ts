@@ -9,6 +9,8 @@ import {
   getPublicArtisans,
   patchMyArtisanProfile,
   postMyArtisanProfile,
+  postMyArtisanProfileImage,
+  uploadProfileImageMiddleware,
 } from './artisans.controller';
 import {
   PROTECTED_ARTISAN_FIELDS,
@@ -67,3 +69,20 @@ artisansRouter.patch(
   validateBody(updateArtisanProfileSchema),
   patchMyArtisanProfile
 );
+
+artisansRouter.post(
+  '/me/profile-image',
+  uploadProfileImageMiddleware,
+  postMyArtisanProfileImage
+);
+
+// Multer error handler for this router
+artisansRouter.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      error: { code: err.code, message: err.message },
+    });
+    return;
+  }
+  next(err);
+});
