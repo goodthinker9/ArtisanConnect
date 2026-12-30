@@ -1,4 +1,5 @@
-import { File } from 'expo-file-system';
+import { File as ExpoFile } from 'expo-file-system';
+import { Platform } from 'react-native';
 import { apiRequest, ApiError, ApiNetworkError, getApiBaseUrl } from '@/lib/api';
 import {
   ArtisanDocument,
@@ -124,7 +125,7 @@ export async function uploadArtisanDocument(
   }
 
   const formData = new FormData();
-  formData.append('file', new File(file.uri), file.name);
+  formData.append('file', new ExpoFile(file.uri), file.name);
   formData.append('document_type', metadata.document_type);
   if (metadata.notes) {
     formData.append('notes', metadata.notes);
@@ -193,6 +194,168 @@ export async function listArtisanReviews(
     { accessToken }
   );
   return response.data;
+}
+
+export const MAX_PROFILE_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
+export const ALLOWED_PROFILE_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+export interface UploadProfileImageFile {
+  uri: string;
+  name: string;
+  size: number | null;
+  mimeType: string;
+}
+
+export function inferProfileImageMimeType(
+  fileName: string,
+  declaredMime?: string | null
+): string {
+  const normalized = (declaredMime ?? '').trim().toLowerCase();
+  if (normalized === 'image/jpg') {
+    return 'image/jpeg';
+  }
+  if (ALLOWED_PROFILE_IMAGE_MIME_TYPES.has(normalized)) {
+    return normalized;
+  }
+
+  const lower = fileName.trim().toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    return 'image/jpeg';
+  }
+  if (lower.endsWith('.png')) {
+    return 'image/png';
+  }
+  if (lower.endsWith('.webp')) {
+    return 'image/webp';
+  }
+  return normalized;
+}
+
+export function validateProfileImageFile(file: UploadProfileImageFile): string | null {
+  if (typeof file.size === 'number') {
+    if (file.size <= 0) {
+      return 'The selected image is empty.';
+    }
+    if (file.size > MAX_PROFILE_IMAGE_SIZE_BYTES) {
+      return 'Image exceeds the 5 MB size limit.';
+    }
+  }
+
+  const resolvedMime = inferProfileImageMimeType(file.name, file.mimeType);
+  if (!ALLOWED_PROFILE_IMAGE_MIME_TYPES.has(resolvedMime)) {
+    return 'Only JPEG, PNG, and WebP images are supported.';
+  }
+
+  return null;
+}
+
+export async function createProfileImageUploadFile(
+  file: UploadProfileImageFile
+): Promise<File | { uri: string; name: string; type: string }> {
+  const resolvedMime = inferProfileImageMimeType(file.name, file.mimeType);
+
+  if (Platform.OS === 'web') {
+    let response: Response;
+    try {
+      response = await fetch(file.uri);
+    } catch (error) {
+      throw new ApiNetworkError('Could not read the selected image file.');
+    }
+    if (!response.ok) {
+      throw new ApiNetworkError('Could not read the selected image file.');
+    }
+    const blob = await response.blob();
+    return new File([blob], file.name, { type: resolvedMime });
+  }
+
+  return { uri: file.uri, name: file.name, type: resolvedMime };
+}
+
+export async function uploadArtisanProfileImage(
+  accessToken: string,
+  file: UploadProfileImageFile,
+  signal?: AbortSignal
+): Promise<ArtisanProfile> {
+  const validationError = validateProfileImageFile(file);
+  if (validationError) {
+    throw new ApiError(400, 'CLIENT_VALIDATION_ERROR', validationError);
+  }
+
+  const formData = new FormData();
+  const uploadFile = await createProfileImageUploadFile(file);
+  formData.append('file', uploadFile as any, file.name);
+
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}/api/v1/artisans/me/profile-image`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+      body: formData,
+      signal,
+    });
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw new ApiNetworkError('Image upload cancelled.');
+    }
+    if (__DEV__) {
+      console.warn('ArtisanConnect profile image upload network error', {
+        name: error instanceof Error ? error.name : String(error),
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+    throw new ApiNetworkError(
+      'Could not reach the ArtisanConnect server. The image was not uploaded.'
+    );
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    const errorBody = (payload as { error?: unknown } | null)?.error;
+    const errorRecord =
+      errorBody && typeof errorBody === 'object'
+        ? (errorBody as { code?: unknown; message?: unknown })
+        : null;
+    const code =
+      typeof errorRecord?.code === 'string' ? errorRecord.code : `HTTP_${response.status}`;
+    const message =
+      typeof errorRecord?.message === 'string'
+        ? errorRecord.message
+        : `Request failed with status ${response.status}.`;
+    throw new ApiError(response.status, code, message);
+  }
+
+  const data = (payload as { data?: { artisan_profile?: ArtisanProfile } } | null)?.data;
+  if (!data?.artisan_profile) {
+    throw new ApiError(500, 'INVALID_RESPONSE', 'The server returned an invalid profile image upload response.');
+  }
+  return data.artisan_profile;
+}
+
+export function getArtisanProfileImageUrl(
+  profile: ArtisanProfile | null | undefined
+): string | null {
+  if (!profile?.profile_image_path) return null;
+  const base = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').trim().replace(/\/$/, '');
+  if (!base) return null;
+  const bucket = profile.profile_image_bucket || 'artisan-profiles';
+  const path = profile.profile_image_path
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return `${base}/storage/v1/object/public/${bucket}/${path}`;
 }
 
 export { ApiError, ApiNetworkError };

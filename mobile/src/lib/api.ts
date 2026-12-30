@@ -64,9 +64,28 @@ function extractHost(hostUri: string): string | null {
  *    the laptop's LAN IP, so localhost is not needed.
  */
 export function getApiBaseUrl(): string {
-  const extra = Constants.expoConfig?.extra as { apiUrl?: unknown } | undefined;
-  if (typeof extra?.apiUrl === 'string' && extra.apiUrl.trim()) {
-    return normalizeBaseUrl(extra.apiUrl.trim());
+  const resolvedConstants =
+    (Constants as { default?: typeof Constants }).default ?? Constants;
+  const extra = resolvedConstants?.expoConfig?.extra as { apiUrl?: unknown } | undefined;
+  const configuredApiUrl =
+    typeof extra?.apiUrl === 'string' && extra.apiUrl.trim()
+      ? normalizeBaseUrl(extra.apiUrl.trim())
+      : null;
+
+
+  // Local browser development runs on localhost and should use the local
+  // backend. Production web builds keep the configured backend URL.
+  if (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    (window.location?.hostname === 'localhost' ||
+      window.location?.hostname === '127.0.0.1')
+  ) {
+    return `http://localhost:${DEFAULT_API_PORT}`;
+  }
+
+  if (configuredApiUrl) {
+    return configuredApiUrl;
   }
 
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {

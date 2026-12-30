@@ -142,7 +142,7 @@ export interface ArtisanProductListData {
 // Public Product Catalog Types (Customer Browsing)
 // =========================================================
 
-export type PublicProductSort = 'newest' | 'price_asc' | 'price_desc';
+export type PublicProductSort = 'newest' | 'price_asc' | 'price_desc' | 'newest_images_first';
 
 export interface PublicProductCategory {
   id: string;
