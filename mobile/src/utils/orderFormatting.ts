@@ -86,6 +86,43 @@ export function getOrderStatusMeta(status: string): StatusStyleMeta {
   };
 }
 
+export interface OrderStatusThemeColors {
+  backgroundSelected: string;
+  textSecondary: string;
+  accent: string;
+  secondaryAccent: string;
+  error?: string;
+}
+
+export function getOrderStatusBadgeMeta(
+  status: string,
+  resolvedTheme: 'light' | 'dark',
+  colors: OrderStatusThemeColors
+): StatusStyleMeta {
+  const base = getOrderStatusMeta(status);
+  if (resolvedTheme !== 'dark') {
+    return base;
+  }
+
+  const normalized = status.trim().toLowerCase() as OrderStatus;
+  const errorColor = colors.error ?? Palette.error;
+
+  switch (normalized) {
+    case 'pending':
+    case 'processing':
+      return { ...base, bg: colors.backgroundSelected, text: colors.accent };
+    case 'confirmed':
+    case 'shipped':
+      return { ...base, bg: colors.backgroundSelected, text: colors.secondaryAccent };
+    case 'delivered':
+      return { ...base, bg: colors.secondaryAccent, text: Palette.surface };
+    case 'cancelled':
+      return { ...base, bg: colors.backgroundSelected, text: errorColor };
+    default:
+      return { ...base, bg: colors.backgroundSelected, text: colors.textSecondary };
+  }
+}
+
 export type PaymentTone = 'paid' | 'pending' | 'error' | 'neutral';
 
 export interface PaymentStatusMeta {

@@ -26,6 +26,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { formatOrderError, getCustomerOrder } from '@/services/ordersApi';
 import { isValidUuid } from '@/services/productsApi';
@@ -59,6 +60,7 @@ export default function OrderDetailsScreen() {
     parsedFallbackTotal >= 0 &&
     pickParam(params.total) !== '';
 
+  const colors = useThemeColors();
   const { isAuthenticated, user, accessToken } = useAuth();
   const isGuest = !isAuthenticated || !user;
   const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
@@ -212,17 +214,17 @@ export default function OrderDetailsScreen() {
       detail?.order.total_etb ?? (hasFallbackTotal ? parsedFallbackTotal : null);
 
     return (
-      <View style={styles.confirmationCard}>
+      <View style={[styles.confirmationCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         <View style={styles.confirmationHeader}>
           <View style={styles.confirmationIcon}>
             <Ionicons
               name="checkmark-circle-outline"
               size={24}
-              color={Palette.forestGreen}
+              color={colors.secondaryAccent}
             />
           </View>
           <View style={styles.confirmationCopy}>
-            <Text style={styles.confirmationTitle}>Order Placed Successfully</Text>
+            <Text style={[styles.confirmationTitle, { color: colors.text }]}>Order Placed Successfully</Text>
             {displayRef ? (
               <Text style={styles.confirmationRef}>
                 {displayRef}
@@ -231,7 +233,7 @@ export default function OrderDetailsScreen() {
             ) : null}
           </View>
         </View>
-        <Text style={styles.confirmationBody}>
+        <Text style={[styles.confirmationBody, { color: colors.textSecondary }]}>
           Your order has been placed. Complete your Chapa payment below to confirm it.
         </Text>
       </View>
@@ -239,17 +241,17 @@ export default function OrderDetailsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <View style={styles.header}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
+      <View style={[styles.header, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={handleGoBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.backButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Back to My Orders">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={colors.text} />
         </Pressable>
 
-        <Text style={styles.headerTitle} numberOfLines={1}>
+        <Text style={[styles.headerTitle, { color: colors.text }]} numberOfLines={1}>
           {detail?.order.order_reference ?? (justCreated ? 'Order Placed' : 'Order Details')}
         </Text>
 
@@ -263,10 +265,10 @@ export default function OrderDetailsScreen() {
 
       {isGuest ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="lock-closed-outline" size={34} color={Palette.forestGreen} />
-            <Text style={styles.stateTitle}>Sign In Required</Text>
-            <Text style={styles.stateText}>
+          <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="lock-closed-outline" size={34} color={colors.secondaryAccent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>Sign In Required</Text>
+            <Text style={[styles.stateText, { color: colors.textSecondary }]}>
               Sign in with your customer account to view this order.
             </Text>
             <Pressable
@@ -274,16 +276,16 @@ export default function OrderDetailsScreen() {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Sign In">
-              <Text style={styles.primaryButtonText}>Sign In</Text>
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Sign In</Text>
             </Pressable>
           </View>
         </View>
       ) : isNonCustomerRole ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="person-circle-outline" size={34} color={Palette.forestGreen} />
-            <Text style={styles.stateTitle}>Customer Account Required</Text>
-            <Text style={styles.stateText}>
+          <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="person-circle-outline" size={34} color={colors.secondaryAccent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>Customer Account Required</Text>
+            <Text style={[styles.stateText, { color: colors.textSecondary }]}>
               Customer order details are available for customer accounts only.
             </Text>
             <Pressable
@@ -291,16 +293,16 @@ export default function OrderDetailsScreen() {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Return to Orders">
-              <Text style={styles.primaryButtonText}>Return to Orders</Text>
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Return to Orders</Text>
             </Pressable>
           </View>
         </View>
       ) : !isValidOrderId ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="alert-circle-outline" size={34} color={Palette.error} />
-            <Text style={styles.stateTitle}>Invalid Order Link</Text>
-            <Text style={styles.stateText}>
+          <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="alert-circle-outline" size={34} color={colors.accent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>Invalid Order Link</Text>
+            <Text style={[styles.stateText, { color: colors.textSecondary }]}>
               The requested order identifier is not valid.
             </Text>
             <Pressable
@@ -308,7 +310,7 @@ export default function OrderDetailsScreen() {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Return to My Orders">
-              <Text style={styles.primaryButtonText}>Return to My Orders</Text>
+              <Text style={[styles.primaryButtonText, { color: colors.background }]}>Return to My Orders</Text>
             </Pressable>
           </View>
         </View>
@@ -319,10 +321,10 @@ export default function OrderDetailsScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             {renderPostCheckoutBanner()}
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="large" color={Palette.terracotta} />
-              <Text style={styles.stateTitle}>Loading Order Details</Text>
-              <Text style={styles.stateText}>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="large" color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Loading Order Details</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>
                 Fetching order items, delivery address snapshot, and status...
               </Text>
             </View>
@@ -335,10 +337,10 @@ export default function OrderDetailsScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             {renderPostCheckoutBanner()}
-            <View style={styles.stateCard}>
-              <Ionicons name="cloud-offline-outline" size={34} color={Palette.error} />
-              <Text style={styles.stateTitle}>Could Not Load Order Details</Text>
-              <Text style={styles.stateText}>{error}</Text>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="cloud-offline-outline" size={34} color={colors.accent} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Order Details</Text>
+              <Text style={[styles.stateText, { color: colors.textSecondary }]}>{error}</Text>
               <View style={styles.errorActions}>
                 <Pressable
                   onPress={() => {
@@ -346,17 +348,17 @@ export default function OrderDetailsScreen() {
                       void loadOrderDetail(activeCustomerId, orderId, { isRefresh: false });
                     }
                   }}
-                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel="Retry loading order details">
-                  <Text style={styles.primaryButtonText}>Retry</Text>
+                  <Text style={[styles.primaryButtonText, { color: colors.background }]}>Retry</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => router.replace('/orders')}
-                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.secondaryButton, { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel="Go to My Orders">
-                  <Text style={styles.secondaryButtonText}>Go to My Orders</Text>
+                  <Text style={[styles.secondaryButtonText, { color: colors.secondaryAccent }]}>Go to My Orders</Text>
                 </Pressable>
               </View>
             </View>
@@ -374,7 +376,7 @@ export default function OrderDetailsScreen() {
                   void loadOrderDetail(activeCustomerId, orderId, { isRefresh: true });
                 }
               }}
-              tintColor={Palette.terracotta}
+              tintColor={colors.accent}
             />
           }
           showsVerticalScrollIndicator={false}>
@@ -382,16 +384,16 @@ export default function OrderDetailsScreen() {
             {renderPostCheckoutBanner()}
 
             {error ? (
-              <View style={styles.inlineErrorBanner}>
-                <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                <Text style={styles.inlineErrorText}>{error}</Text>
+              <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                <Ionicons name="alert-circle-outline" size={17} color={colors.accent} />
+                <Text style={[styles.inlineErrorText, { color: colors.accent }]}>{error}</Text>
               </View>
             ) : null}
 
             {/* Order Information */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Order Summary</Text>
-              <View style={styles.card}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Order Summary</Text>
+              <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <InfoRow label="Order Reference" value={detail.order.order_reference} bold />
                 <InfoRow
                   label="Placed On"
@@ -407,7 +409,7 @@ export default function OrderDetailsScreen() {
                   label="Currency"
                   value={detail.order.currency}
                 />
-                <View style={styles.divider} />
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
                 <InfoRow
                   label="Subtotal"
                   value={formatEtbPrice(detail.order.subtotal_etb)}
@@ -423,7 +425,7 @@ export default function OrderDetailsScreen() {
                 />
                 {detail.order.cancelled_at ? (
                   <>
-                    <View style={styles.divider} />
+                    <View style={[styles.divider, { backgroundColor: colors.border }]} />
                     <InfoRow
                       label="Cancelled On"
                       value={formatOrderDate(detail.order.cancelled_at, true)}
@@ -431,9 +433,9 @@ export default function OrderDetailsScreen() {
                   </>
                 ) : null}
                 {detail.order.cancellation_reason ? (
-                  <View style={styles.cancelNoteBox}>
-                    <Text style={styles.cancelNoteTitle}>Cancellation Reason</Text>
-                    <Text style={styles.cancelNoteBody}>
+                  <View style={[styles.cancelNoteBox, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                    <Text style={[styles.cancelNoteTitle, { color: colors.text }]}>Cancellation Reason</Text>
+                    <Text style={[styles.cancelNoteBody, { color: colors.textSecondary }]}>
                       {detail.order.cancellation_reason}
                     </Text>
                   </View>
@@ -444,12 +446,12 @@ export default function OrderDetailsScreen() {
             {/* Immutable Order Item Snapshots */}
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Order Items</Text>
-                <Text style={styles.sectionCount}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Order Items</Text>
+                <Text style={[styles.sectionCount, { color: colors.secondaryAccent }]}>
                   {detail.items.length} {detail.items.length === 1 ? 'item' : 'items'}
                 </Text>
               </View>
-              <View style={styles.card}>
+              <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 {detail.items.map((item, idx) => {
                   const variations = formatVariationEntries(
                     item.selected_variations_snapshot
@@ -465,17 +467,17 @@ export default function OrderDetailsScreen() {
                         <SafeImage
                           source={item.image_url_snapshot ?? ''}
                           alt={item.product_name_snapshot}
-                          style={styles.itemImage}
+                          style={[styles.itemImage, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
                           fallbackLabel={item.product_name_snapshot}
                         />
                         <View style={styles.itemBody}>
-                          <Text style={styles.itemTitle}>{item.product_name_snapshot}</Text>
-                          <Text style={styles.itemArtisan}>
+                          <Text style={[styles.itemTitle, { color: colors.text }]}>{item.product_name_snapshot}</Text>
+                          <Text style={[styles.itemArtisan, { color: colors.textSecondary }]}>
                             Artisan: {item.artisan_name_snapshot}
                           </Text>
 
                           {showVariantTitle ? (
-                            <Text style={styles.itemVariant}>
+                            <Text style={[styles.itemVariant, { color: colors.textSecondary }]}>
                               Variant: {item.variant_title_snapshot}
                             </Text>
                           ) : null}
@@ -483,8 +485,8 @@ export default function OrderDetailsScreen() {
                           {variations.length > 0 ? (
                             <View style={styles.variationsWrap}>
                               {variations.map(([k, v]) => (
-                                <View key={`${k}:${v}`} style={styles.variationPill}>
-                                  <Text style={styles.variationText}>
+                                <View key={`${k}:${v}`} style={[styles.variationPill, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                                  <Text style={[styles.variationText, { color: colors.text }]}>
                                     {k}: {v}
                                   </Text>
                                 </View>
@@ -493,10 +495,10 @@ export default function OrderDetailsScreen() {
                           ) : null}
 
                           <View style={styles.itemPriceRow}>
-                            <Text style={styles.itemQtyPrice}>
+                            <Text style={[styles.itemQtyPrice, { color: colors.textSecondary }]}>
                               Qty: {item.quantity} × {formatEtbPrice(item.unit_price_etb)}
                             </Text>
-                            <Text style={styles.itemLineTotal}>
+                            <Text style={[styles.itemLineTotal, { color: colors.secondaryAccent }]}>
                               {formatEtbPrice(item.line_total_etb)}
                             </Text>
                           </View>
@@ -510,26 +512,26 @@ export default function OrderDetailsScreen() {
 
             {/* Immutable Delivery Address Snapshot */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Delivery Address Snapshot</Text>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Delivery Address Snapshot</Text>
               {detail.address ? (
-                <View style={styles.card}>
-                  <Text style={styles.addressRecipient}>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.addressRecipient, { color: colors.text }]}>
                     {detail.address.recipient_name}
                   </Text>
-                  <Text style={styles.addressPhone}>{detail.address.phone_number}</Text>
-                  <Text style={styles.addressLine}>
+                  <Text style={[styles.addressPhone, { color: colors.textSecondary }]}>{detail.address.phone_number}</Text>
+                  <Text style={[styles.addressLine, { color: colors.text }]}>
                     {detail.address.street_address}, {detail.address.city},{' '}
                     {detail.address.region}
                   </Text>
                   {detail.address.delivery_instructions ? (
-                    <Text style={styles.addressNote}>
+                    <Text style={[styles.addressNote, { color: colors.textSecondary }]}>
                       Instructions: {detail.address.delivery_instructions}
                     </Text>
                   ) : null}
                 </View>
               ) : (
-                <View style={styles.card}>
-                  <Text style={styles.emptyInlineText}>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.emptyInlineText, { color: colors.textSecondary }]}>
                     Delivery address snapshot unavailable for this order.
                   </Text>
                 </View>
@@ -557,19 +559,19 @@ export default function OrderDetailsScreen() {
             <View style={styles.bottomActions}>
               <Pressable
                 onPress={() => router.replace('/orders')}
-                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.secondaryButton, { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent }, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Back to My Orders">
-                <Text style={styles.secondaryButtonText}>Back to My Orders</Text>
+                <Text style={[styles.secondaryButtonText, { color: colors.secondaryAccent }]}>Back to My Orders</Text>
               </Pressable>
 
               {justCreated ? (
                 <Pressable
                   onPress={() => router.replace('/')}
-                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.secondaryAccent }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel="Continue Shopping">
-                  <Text style={styles.primaryButtonText}>Continue Shopping</Text>
+                  <Text style={[styles.primaryButtonText, { color: colors.background }]}>Continue Shopping</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -591,14 +593,16 @@ function InfoRow({
   bold?: boolean;
   highlight?: boolean;
 }) {
+  const colors = useThemeColors();
   return (
     <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>{label}</Text>
       <Text
         style={[
           styles.infoValue,
+          { color: colors.text },
           bold && styles.infoValueBold,
-          highlight && styles.infoValueHighlight,
+          highlight && [styles.infoValueHighlight, { color: colors.secondaryAccent }],
         ]}>
         {value}
       </Text>

@@ -3,14 +3,17 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Radius } from '@/constants/theme';
-import { getOrderStatusMeta } from '@/utils/orderFormatting';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
+import { getOrderStatusBadgeMeta } from '@/utils/orderFormatting';
 
 interface OrderStatusBadgeProps {
   status: string;
 }
 
 export function OrderStatusBadge({ status }: OrderStatusBadgeProps) {
-  const config = getOrderStatusMeta(status);
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const config = getOrderStatusBadgeMeta(status, resolvedTheme, colors);
 
   return (
     <View

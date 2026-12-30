@@ -19,7 +19,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
-import { useThemeColors } from '@/context/ThemeContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError, ApiTimeoutError } from '@/lib/api';
 import {
@@ -92,7 +92,23 @@ export function OrderPaymentSection({
   onApplyVerifyResult,
 }: OrderPaymentSectionProps) {
   const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const orderId = detail.order.id;
+
+  const getDarkPaymentToneColor = (tone: 'paid' | 'pending' | 'error' | 'neutral') => {
+    switch (tone) {
+      case 'paid':
+        return colors.secondaryAccent;
+      case 'pending':
+        return colors.accent;
+      case 'error':
+        return errorColor;
+      default:
+        return colors.textSecondary;
+    }
+  };
 
   const [storedAttempt, setStoredAttempt] = useState<StoredPaymentAttempt | null>(null);
   const [sessionCheckout, setSessionCheckout] = useState<SessionCheckoutState | null>(
@@ -744,15 +760,21 @@ export function OrderPaymentSection({
     // State E: Refund Review Required (takes priority over all other success/pending cards)
     if (requiresRefundReview) {
       return (
-        <View style={[styles.statusBanner, styles.refundReviewBanner]}>
+        <View
+          testID="payment-refund-review-banner"
+          style={[
+            styles.statusBanner,
+            styles.refundReviewBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+          ]}>
           <View style={styles.bannerHeader}>
             <Ionicons name="warning-outline" size={22} color={colors.accent} />
-            <Text style={styles.refundReviewTitle}>Refund Review Required</Text>
+            <Text style={[styles.refundReviewTitle, isDark && { color: colors.accent }]}>Refund Review Required</Text>
           </View>
-          <Text style={styles.refundReviewBody}>
+          <Text style={[styles.refundReviewBody, isDark && { color: colors.textSecondary }]}>
             {refundReviewReason}
           </Text>
-          <Text style={styles.refundReviewHint}>
+          <Text style={[styles.refundReviewHint, isDark && { color: colors.accent }]}>
             This order remains cancelled. Refund processing has not completed automatically.
           </Text>
         </View>
@@ -762,16 +784,24 @@ export function OrderPaymentSection({
     // State D: Verified Paid Order
     if (isPaymentConfirmed && succeededDbPayment) {
       return (
-        <View style={[styles.statusBanner, styles.successBanner]}>
+        <View
+          testID="payment-success-banner"
+          style={[
+            styles.statusBanner,
+            styles.successBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+          ]}>
           <View style={styles.bannerHeader}>
             <Ionicons name="checkmark-circle" size={22} color={colors.secondaryAccent} />
-            <Text style={styles.successTitle}>Payment Successful</Text>
+            <Text style={[styles.successTitle, isDark && { color: colors.secondaryAccent }]}>Payment Successful</Text>
           </View>
-          <Text style={styles.successBody}>
+          <Text style={[styles.successBody, isDark && { color: colors.textSecondary }]}>
             Your Chapa payment has been verified by the server for{' '}
             {formatEtbPrice(detail.order.total_etb)}.
           </Text>
-          <View style={styles.bannerMetaBox}>
+          <View
+            testID="payment-banner-meta-box"
+            style={[styles.bannerMetaBox, isDark && { borderTopColor: colors.border }]}>
             <PaymentDetailRow
               label="Transaction Ref"
               value={succeededDbPayment.tx_ref}
@@ -796,20 +826,28 @@ export function OrderPaymentSection({
     // Cancelled order without succeeded payment
     if (detail.order.order_status === 'cancelled') {
       return (
-        <View style={[styles.statusBanner, styles.neutralBanner]}>
+        <View
+          testID="payment-neutral-banner"
+          style={[
+            styles.statusBanner,
+            styles.neutralBanner,
+            isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+          ]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="close-circle-outline" size={22} color={colors.accent} />
-            <Text style={styles.cancelledTitle}>Order Cancelled</Text>
+            <Ionicons name="close-circle-outline" size={22} color={isDark ? errorColor : colors.accent} />
+            <Text style={[styles.cancelledTitle, isDark && { color: errorColor }]}>Order Cancelled</Text>
           </View>
-          <Text style={styles.neutralBody}>
+          <Text style={[styles.neutralBody, isDark && { color: colors.textSecondary }]}>
             This order has been cancelled and can no longer be paid.
           </Text>
           {verifiableTxRef ? (
             <Pressable
+              testID="payment-secondary-button"
               onPress={() => void verifyTxRef(verifiableTxRef, { auto: false })}
               disabled={verifying || initiating}
               style={({ pressed }) => [
                 styles.secondaryBtn,
+                isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent },
                 (verifying || initiating) && styles.btnDisabled,
                 pressed && styles.btnPressed,
               ]}>
@@ -822,7 +860,7 @@ export function OrderPaymentSection({
                   color={colors.secondaryAccent}
                 />
               )}
-              <Text style={styles.secondaryBtnText}>
+              <Text style={[styles.secondaryBtnText, isDark && { color: colors.secondaryAccent }]}>
                 {verifying ? 'Verifying Payment...' : 'Verify Payment Status'}
               </Text>
             </Pressable>
@@ -834,16 +872,22 @@ export function OrderPaymentSection({
     // State B: Active initiated or pending attempt on pending order
     if (activeDbPayment && detail.order.order_status === 'pending') {
       return (
-        <View style={[styles.statusBanner, styles.pendingBanner]}>
+        <View
+          testID="payment-pending-banner"
+          style={[
+            styles.statusBanner,
+            styles.pendingBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+          ]}>
           <View style={styles.bannerHeader}>
             <Ionicons name="hourglass-outline" size={22} color={colors.accent} />
-            <Text style={styles.pendingTitle}>
+            <Text style={[styles.pendingTitle, isDark && { color: colors.accent }]}>
               {activeDbPayment.payment_status === 'pending'
                 ? 'Payment Awaiting Confirmation'
                 : 'Payment Initiated — Action Needed'}
             </Text>
           </View>
-          <Text style={styles.pendingBody}>
+          <Text style={[styles.pendingBody, isDark && { color: colors.textSecondary }]}>
             {canContinueActivePayment
               ? 'Complete your payment in Chapa checkout or verify its current status with our server.'
               : 'An earlier Chapa payment attempt is still awaiting confirmation and cannot be reopened from this device. Tap Verify Payment Status first before retrying.'}
@@ -861,29 +905,33 @@ export function OrderPaymentSection({
           <View style={styles.actionStack}>
             {canContinueActivePayment ? (
               <Pressable
+                testID="payment-primary-button"
                 onPress={() => void handleInitiateOrContinuePayment()}
                 disabled={initiating || verifying}
                 style={({ pressed }) => [
                   styles.primaryBtn,
+                  isDark && { backgroundColor: colors.secondaryAccent },
                   (initiating || verifying) && styles.btnDisabled,
                   pressed && styles.btnPressed,
                 ]}>
                 {initiating ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
+                  <ActivityIndicator color={Palette.surface} size="small" />
                 ) : (
-                  <Ionicons name="card-outline" size={18} color="#FFFFFF" />
+                  <Ionicons name="card-outline" size={18} color={Palette.surface} />
                 )}
-                <Text style={styles.primaryBtnText}>
+                <Text style={[styles.primaryBtnText, { color: Palette.surface }]}>
                   {initiating ? 'Opening Chapa...' : 'Continue Payment'}
                 </Text>
               </Pressable>
             ) : null}
 
             <Pressable
+              testID="payment-secondary-button"
               onPress={() => void verifyTxRef(activeDbPayment.tx_ref, { auto: false })}
               disabled={verifying || initiating}
               style={({ pressed }) => [
                 styles.secondaryBtn,
+                isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent },
                 (verifying || initiating) && styles.btnDisabled,
                 pressed && styles.btnPressed,
               ]}>
@@ -896,7 +944,7 @@ export function OrderPaymentSection({
                   color={colors.secondaryAccent}
                 />
               )}
-              <Text style={styles.secondaryBtnText}>
+              <Text style={[styles.secondaryBtnText, isDark && { color: colors.secondaryAccent }]}>
                 {verifying ? 'Verifying Payment...' : 'Verify Payment Status'}
               </Text>
             </Pressable>
@@ -908,16 +956,22 @@ export function OrderPaymentSection({
     // State C: Previous attempt failed or cancelled, order still pending
     if (canRetryFailedPayment && latestDbPayment) {
       return (
-        <View style={[styles.statusBanner, styles.failedBanner]}>
+        <View
+          testID="payment-failed-banner"
+          style={[
+            styles.statusBanner,
+            styles.failedBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+          ]}>
           <View style={styles.bannerHeader}>
-            <Ionicons name="alert-circle-outline" size={22} color={colors.accent} />
-            <Text style={styles.failedTitle}>
+            <Ionicons name="alert-circle-outline" size={22} color={isDark ? errorColor : colors.accent} />
+            <Text style={[styles.failedTitle, isDark && { color: errorColor }]}>
               {latestDbPayment.payment_status === 'cancelled'
                 ? 'Previous Payment Cancelled'
                 : 'Previous Payment Failed'}
             </Text>
           </View>
-          <Text style={styles.failedBody}>
+          <Text style={[styles.failedBody, isDark && { color: colors.textSecondary }]}>
             {latestDbPayment.failure_reason
               ? latestDbPayment.failure_reason
               : latestDbPayment.payment_status === 'cancelled'
@@ -930,19 +984,21 @@ export function OrderPaymentSection({
             bold
           />
           <Pressable
+            testID="payment-primary-button"
             onPress={() => void handleInitiateOrContinuePayment()}
             disabled={initiating || verifying}
             style={({ pressed }) => [
               styles.primaryBtn,
+              isDark && { backgroundColor: colors.secondaryAccent },
               (initiating || verifying) && styles.btnDisabled,
               pressed && styles.btnPressed,
             ]}>
             {initiating ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
+              <ActivityIndicator color={Palette.surface} size="small" />
             ) : (
-              <Ionicons name="refresh-outline" size={18} color="#FFFFFF" />
+              <Ionicons name="refresh-outline" size={18} color={Palette.surface} />
             )}
-            <Text style={styles.primaryBtnText}>
+            <Text style={[styles.primaryBtnText, { color: Palette.surface }]}>
               {initiating ? 'Preparing Chapa Checkout...' : 'Retry Payment'}
             </Text>
           </Pressable>
@@ -953,12 +1009,18 @@ export function OrderPaymentSection({
     // State A: Pending order with zero payment attempts
     if (canPayNow) {
       return (
-        <View style={[styles.statusBanner, styles.pendingBanner]}>
+        <View
+          testID="payment-pending-banner"
+          style={[
+            styles.statusBanner,
+            styles.pendingBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+          ]}>
           <View style={styles.bannerHeader}>
             <Ionicons name="time-outline" size={22} color={colors.accent} />
-            <Text style={styles.pendingTitle}>Payment Pending</Text>
+            <Text style={[styles.pendingTitle, isDark && { color: colors.accent }]}>Payment Pending</Text>
           </View>
-          <Text style={styles.pendingBody}>
+          <Text style={[styles.pendingBody, isDark && { color: colors.textSecondary }]}>
             No payment has been completed for this order yet. Pay securely with Chapa to confirm your order.
           </Text>
           <PaymentDetailRow
@@ -968,29 +1030,33 @@ export function OrderPaymentSection({
           />
           <View style={styles.actionStack}>
             <Pressable
+              testID="payment-primary-button"
               onPress={() => void handleInitiateOrContinuePayment()}
               disabled={initiating || verifying}
               style={({ pressed }) => [
                 styles.primaryBtn,
+                isDark && { backgroundColor: colors.secondaryAccent },
                 (initiating || verifying) && styles.btnDisabled,
                 pressed && styles.btnPressed,
               ]}>
               {initiating ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
+                <ActivityIndicator color={Palette.surface} size="small" />
               ) : (
-                <Ionicons name="card-outline" size={18} color="#FFFFFF" />
+                <Ionicons name="card-outline" size={18} color={Palette.surface} />
               )}
-              <Text style={styles.primaryBtnText}>
+              <Text style={[styles.primaryBtnText, { color: Palette.surface }]}>
                 {initiating ? 'Starting Chapa Checkout...' : 'Pay Now'}
               </Text>
             </Pressable>
 
             {verifiableTxRef ? (
               <Pressable
+                testID="payment-secondary-button"
                 onPress={() => void verifyTxRef(verifiableTxRef, { auto: false })}
                 disabled={verifying || initiating}
                 style={({ pressed }) => [
                   styles.secondaryBtn,
+                  isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent },
                   (verifying || initiating) && styles.btnDisabled,
                   pressed && styles.btnPressed,
                 ]}>
@@ -1003,7 +1069,7 @@ export function OrderPaymentSection({
                     color={colors.secondaryAccent}
                   />
                 )}
-                <Text style={styles.secondaryBtnText}>
+                <Text style={[styles.secondaryBtnText, isDark && { color: colors.secondaryAccent }]}>
                   {verifying ? 'Verifying Payment...' : 'Verify Payment Status'}
                 </Text>
               </Pressable>
@@ -1023,19 +1089,23 @@ export function OrderPaymentSection({
       {renderPrimaryPaymentBanner()}
 
       {infoNotice ? (
-        <View style={[styles.infoBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+        <View
+          testID="payment-info-banner"
+          style={[styles.infoBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
           <Ionicons name="information-circle-outline"
             size={18}
             color={colors.secondaryAccent}
           />
-          <Text style={styles.infoBannerText}>{infoNotice}</Text>
+          <Text style={[styles.infoBannerText, { color: colors.secondaryAccent }]}>{infoNotice}</Text>
         </View>
       ) : null}
 
       {actionError ? (
-        <View style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
-          <Ionicons name="alert-circle-outline" size={18} color={colors.accent} />
-          <Text style={styles.errorBannerText}>{actionError}</Text>
+        <View
+          testID="payment-error-banner"
+          style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: isDark ? errorColor : colors.accent }]}>
+          <Ionicons name="alert-circle-outline" size={18} color={isDark ? errorColor : colors.accent} />
+          <Text style={[styles.errorBannerText, { color: errorColor }]}>{actionError}</Text>
         </View>
       ) : null}
 
@@ -1052,23 +1122,37 @@ export function OrderPaymentSection({
                 detail.order.order_status === 'cancelled');
 
             return (
-              <View key={payment.id} style={[styles.historyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <View
+                key={payment.id}
+                testID={`payment-history-card-${payment.id}`}
+                style={[styles.historyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <View style={styles.paymentTopRow}>
                   <Text style={[styles.paymentProvider, { color: colors.text }]}>
                     {humanizeCodeLabel(payment.provider)}
                   </Text>
                   <View
+                    testID={`payment-status-pill-${payment.id}`}
                     style={[
                       styles.paymentPill,
                       {
-                        backgroundColor: isRefundFlagged ? '#FFEDD5' : paymentMeta.bg,
+                        backgroundColor: isDark
+                          ? colors.backgroundSelected
+                          : isRefundFlagged
+                            ? '#FFEDD5'
+                            : paymentMeta.bg,
                       },
                     ]}>
                     <Text
                       style={[
                         styles.paymentPillText,
                         {
-                          color: isRefundFlagged ? '#9A3412' : paymentMeta.text,
+                          color: isDark
+                            ? isRefundFlagged
+                              ? colors.accent
+                              : getDarkPaymentToneColor(paymentMeta.tone)
+                            : isRefundFlagged
+                              ? '#9A3412'
+                              : paymentMeta.text,
                         },
                       ]}>
                       {isRefundFlagged ? 'Refund Review' : paymentMeta.label}
@@ -1095,7 +1179,7 @@ export function OrderPaymentSection({
                   />
                 ) : null}
                 {payment.failure_reason ? (
-                  <Text style={styles.paymentFailure}>
+                  <Text style={[styles.paymentFailure, isDark && { color: errorColor }]}>
                     Failure reason: {payment.failure_reason}
                   </Text>
                 ) : null}
