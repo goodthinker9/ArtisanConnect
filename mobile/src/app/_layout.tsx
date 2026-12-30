@@ -9,6 +9,7 @@ import {
   PlayfairDisplay_700Bold,
 } from '@expo-google-fonts/playfair-display';
 import {
+  DarkTheme,
   DefaultTheme,
   Href,
   router,
@@ -26,7 +27,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SplashScreenController } from '@/components/SplashScreenController';
 import { SessionResetBridge } from '@/components/SessionResetBridge';
 import { IdentityUnavailableScreen } from '@/components/auth/IdentityUnavailableScreen';
-import { Palette } from '@/constants/theme';
+import { Colors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ThemeProvider as AppThemeProvider, useThemeContext } from '@/context/ThemeContext';
 import { CartProvider } from '@/context/CartContext';
@@ -41,17 +42,43 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
-const ArtisanConnectNavTheme = {
+const LightNavTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    primary: Palette.terracotta,
-    background: Palette.warmIvory,
-    card: Palette.surface,
-    text: Palette.charcoal,
-    border: Palette.border,
+    primary: Colors.light.accent,
+    background: Colors.light.background,
+    card: Colors.light.backgroundElement,
+    text: Colors.light.text,
+    border: Colors.light.border,
   },
 };
+
+const DarkNavTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: Colors.dark.accent,
+    background: Colors.dark.background,
+    card: Colors.dark.backgroundElement,
+    text: Colors.dark.text,
+    border: Colors.dark.border,
+  },
+};
+
+function NavigationThemeShell({ fontsReady }: { fontsReady: boolean }) {
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+
+  return (
+    <ThemeProvider value={isDark ? DarkNavTheme : LightNavTheme}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <SplashScreenController fontsReady={fontsReady} />
+      <SessionResetBridge />
+      <RootNavigator />
+    </ThemeProvider>
+  );
+}
 
 // Only safe internal routes can be used as a post-sign-in return target.
 const ORDER_DETAIL_PATH_REGEX =
@@ -201,12 +228,7 @@ export default function RootLayout() {
           <NotificationsProvider>
             <FavoritesProvider>
             <CartProvider>
-              <ThemeProvider value={ArtisanConnectNavTheme}>
-                <StatusBar style="dark" />
-                <SplashScreenController fontsReady={fontsReady} />
-                <SessionResetBridge />
-                <RootNavigator />
-              </ThemeProvider>
+              <NavigationThemeShell fontsReady={fontsReady} />
             </CartProvider>
           </FavoritesProvider>
         </NotificationsProvider>
