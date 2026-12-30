@@ -28,6 +28,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import {
   createAddress,
   deleteAddress,
@@ -44,6 +45,10 @@ interface BannerState {
 
 export default function SavedAddressesScreen() {
   const { isAuthenticated, user, accessToken } = useAuth();
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const activeUserId = isAuthenticated && user && accessToken ? user.id : null;
 
   const [addresses, setAddresses] = useState<AddressRecord[]>([]);
@@ -318,21 +323,34 @@ export default function SavedAddressesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="addresses-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top']}>
       <View style={styles.header}>
         <Pressable
+          testID="addresses-back-button"
           onPress={handleGoBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.backButton,
+            isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={isDark ? colors.text : Palette.charcoal} />
         </Pressable>
 
-        <Text style={styles.headerTitle}>Saved Addresses</Text>
+        <Text style={[styles.headerTitle, isDark && { color: colors.text }]}>Saved Addresses</Text>
 
         <Pressable
+          testID="addresses-add-button"
           onPress={handleOpenCreate}
-          style={({ pressed }) => [styles.addHeaderButton, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.addHeaderButton,
+            isDark && { backgroundColor: colors.secondaryAccent },
+            pressed && styles.pressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Add new address">
           <Ionicons name="add" size={20} color={Palette.surface} />
@@ -342,26 +360,41 @@ export default function SavedAddressesScreen() {
 
       {loading && addresses.length === 0 ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <ActivityIndicator size="large" color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Loading Saved Addresses</Text>
-            <Text style={styles.stateText}>Syncing your delivery addresses...</Text>
+          <View
+            testID="addresses-loading-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <ActivityIndicator size="large" color={isDark ? colors.accent : Palette.terracotta} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Loading Saved Addresses</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>Syncing your delivery addresses...</Text>
           </View>
         </View>
       ) : loadError && addresses.length === 0 ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="cloud-offline-outline" size={32} color={Palette.error} />
-            <Text style={styles.stateTitle}>Could Not Load Addresses</Text>
-            <Text style={styles.stateText}>{loadError}</Text>
+          <View
+            testID="addresses-error-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="cloud-offline-outline" size={32} color={isDark ? errorColor : Palette.error} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Could Not Load Addresses</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>{loadError}</Text>
             <Pressable
+              testID="addresses-retry-button"
               onPress={() => {
                 if (activeUserId) void loadUserAddresses(activeUserId, { isRefresh: false });
               }}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isDark && { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Retry loading addresses">
-              <Text style={styles.primaryButtonText}>Retry</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Retry</Text>
             </Pressable>
           </View>
         </View>
@@ -375,18 +408,31 @@ export default function SavedAddressesScreen() {
               onRefresh={() => {
                 if (activeUserId) void loadUserAddresses(activeUserId, { isRefresh: true });
               }}
-              tintColor={Palette.terracotta}
+              tintColor={isDark ? colors.accent : Palette.terracotta}
             />
           }
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             {feedback ? (
               <View
+                testID="addresses-feedback-banner"
                 style={[
                   styles.feedbackBanner,
                   feedback.tone === 'success'
-                    ? styles.feedbackSuccess
-                    : styles.feedbackError,
+                    ? [
+                        styles.feedbackSuccess,
+                        isDark && {
+                          backgroundColor: colors.backgroundSelected,
+                          borderColor: colors.secondaryAccent,
+                        },
+                      ]
+                    : [
+                        styles.feedbackError,
+                        isDark && {
+                          backgroundColor: colors.backgroundSelected,
+                          borderColor: errorColor,
+                        },
+                      ],
                 ]}>
                 <Ionicons
                   name={
@@ -395,14 +441,22 @@ export default function SavedAddressesScreen() {
                       : 'alert-circle-outline'
                   }
                   size={18}
-                  color={feedback.tone === 'success' ? Palette.forestGreen : Palette.error}
+                  color={
+                    feedback.tone === 'success'
+                      ? isDark
+                        ? colors.secondaryAccent
+                        : Palette.forestGreen
+                      : isDark
+                        ? errorColor
+                        : Palette.error
+                  }
                 />
                 <Text
                   style={[
                     styles.feedbackText,
                     feedback.tone === 'success'
-                      ? styles.feedbackTextSuccess
-                      : styles.feedbackTextError,
+                      ? [styles.feedbackTextSuccess, isDark && { color: colors.secondaryAccent }]
+                      : [styles.feedbackTextError, isDark && { color: errorColor }],
                   ]}>
                   {feedback.message}
                 </Text>
@@ -410,27 +464,43 @@ export default function SavedAddressesScreen() {
             ) : null}
 
             {loadError ? (
-              <View style={[styles.feedbackBanner, styles.feedbackError]}>
-                <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                <Text style={[styles.feedbackText, styles.feedbackTextError]}>
+              <View
+                testID="addresses-refresh-error-banner"
+                style={[
+                  styles.feedbackBanner,
+                  styles.feedbackError,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                ]}>
+                <Ionicons name="alert-circle-outline" size={18} color={isDark ? errorColor : Palette.error} />
+                <Text style={[styles.feedbackText, styles.feedbackTextError, isDark && { color: errorColor }]}>
                   {loadError}
                 </Text>
               </View>
             ) : null}
 
             {addresses.length === 0 ? (
-              <View style={styles.stateCard}>
-                <Ionicons name="location-outline" size={34} color={Palette.forestGreen} />
-                <Text style={styles.stateTitle}>No Saved Addresses</Text>
-                <Text style={styles.stateText}>
+              <View
+                testID="addresses-empty-card"
+                style={[
+                  styles.stateCard,
+                  isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
+                <Ionicons name="location-outline" size={34} color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
+                <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>No Saved Addresses</Text>
+                <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>
                   Add a delivery address so you can select it quickly at checkout.
                 </Text>
                 <Pressable
+                  testID="addresses-empty-add-button"
                   onPress={handleOpenCreate}
-                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    isDark && { backgroundColor: colors.accent },
+                    pressed && styles.pressed,
+                  ]}
                   accessibilityRole="button"
                   accessibilityLabel="Add saved address">
-                  <Text style={styles.primaryButtonText}>Add Saved Address</Text>
+                  <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Add Saved Address</Text>
                 </Pressable>
               </View>
             ) : (
@@ -440,89 +510,120 @@ export default function SavedAddressesScreen() {
                 const showWebConfirm = confirmDeleteId === address.id;
 
                 return (
-                  <View key={address.id} style={styles.addressCard}>
+                  <View
+                    key={address.id}
+                    testID={`address-card-${address.id}`}
+                    style={[
+                      styles.addressCard,
+                      isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                    ]}>
                     <View style={styles.badgeRow}>
                       {address.label ? (
-                        <View style={styles.labelPill}>
-                          <Text style={styles.labelPillText}>{address.label}</Text>
+                        <View
+                          testID={`address-label-pill-${address.id}`}
+                          style={[
+                            styles.labelPill,
+                            isDark && { backgroundColor: colors.backgroundSelected },
+                          ]}>
+                          <Text style={[styles.labelPillText, isDark && { color: colors.text }]}>{address.label}</Text>
                         </View>
                       ) : null}
                       {address.is_default ? (
-                        <View style={styles.defaultPill}>
-                          <Text style={styles.defaultPillText}>Default Address</Text>
+                        <View
+                          testID={`address-default-pill-${address.id}`}
+                          style={[
+                            styles.defaultPill,
+                            isDark && { backgroundColor: colors.backgroundSelected },
+                          ]}>
+                          <Text style={[styles.defaultPillText, isDark && { color: colors.secondaryAccent }]}>Default Address</Text>
                         </View>
                       ) : null}
                     </View>
 
-                    <Text style={styles.recipient}>{address.recipient_name}</Text>
-                    <Text style={styles.phone}>{address.phone_number}</Text>
-                    <Text style={styles.street}>
+                    <Text style={[styles.recipient, isDark && { color: colors.text }]}>{address.recipient_name}</Text>
+                    <Text style={[styles.phone, isDark && { color: colors.textSecondary }]}>{address.phone_number}</Text>
+                    <Text style={[styles.street, isDark && { color: colors.text }]}>
                       {address.street_address}, {address.city}, {address.region}
                     </Text>
                     {address.delivery_instructions ? (
-                      <Text style={styles.notes}>Note: {address.delivery_instructions}</Text>
+                      <Text style={[styles.notes, isDark && { color: colors.textSecondary }]}>Note: {address.delivery_instructions}</Text>
                     ) : null}
 
-                    <View style={styles.actionsRow}>
+                    <View
+                      testID={`address-actions-row-${address.id}`}
+                      style={[styles.actionsRow, isDark && { borderTopColor: colors.border }]}>
                       {!address.is_default ? (
                         <Pressable
+                          testID={`address-set-default-${address.id}`}
                           onPress={() => void handleSetDefault(address)}
                           disabled={isAnyMutating}
                           style={({ pressed }) => [
                             styles.actionChip,
+                            isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
                             isAnyMutating && styles.disabled,
                             pressed && styles.pressed,
                           ]}
                           accessibilityRole="button"
                           accessibilityLabel="Set as default">
-                          <Text style={styles.actionChipText}>Set Default</Text>
+                          <Text style={[styles.actionChipText, isDark && { color: colors.text }]}>Set Default</Text>
                         </Pressable>
                       ) : null}
 
                       <Pressable
+                        testID={`address-edit-${address.id}`}
                         onPress={() => handleOpenEdit(address)}
                         disabled={isAnyMutating}
                         style={({ pressed }) => [
                           styles.actionChip,
+                          isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
                           isAnyMutating && styles.disabled,
                           pressed && styles.pressed,
                         ]}
                         accessibilityRole="button"
                         accessibilityLabel="Edit saved address">
-                        <Text style={styles.actionChipText}>Edit</Text>
+                        <Text style={[styles.actionChipText, isDark && { color: colors.text }]}>Edit</Text>
                       </Pressable>
 
                       <Pressable
+                        testID={`address-delete-${address.id}`}
                         onPress={() => handleRequestDelete(address)}
                         disabled={isAnyMutating}
                         style={({ pressed }) => [
                           styles.actionChipDanger,
+                          isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
                           isAnyMutating && styles.disabled,
                           pressed && styles.pressed,
                         ]}
                         accessibilityRole="button"
                         accessibilityLabel="Delete saved address">
                         {isMutatingThis ? (
-                          <ActivityIndicator size="small" color={Palette.error} />
+                          <ActivityIndicator size="small" color={isDark ? errorColor : Palette.error} />
                         ) : (
-                          <Text style={styles.actionChipDangerText}>Delete</Text>
+                          <Text style={[styles.actionChipDangerText, isDark && { color: errorColor }]}>Delete</Text>
                         )}
                       </Pressable>
                     </View>
 
                     {showWebConfirm ? (
-                      <View style={styles.confirmRow}>
-                        <Text style={styles.confirmText}>Delete this address?</Text>
+                      <View
+                        testID={`address-confirm-row-${address.id}`}
+                        style={[styles.confirmRow, isDark && { backgroundColor: colors.backgroundSelected }]}>
+                        <Text style={[styles.confirmText, isDark && { color: errorColor }]}>Delete this address?</Text>
                         <View style={styles.confirmActions}>
                           <Pressable
+                            testID={`address-confirm-cancel-${address.id}`}
                             onPress={() => setConfirmDeleteId(null)}
-                            style={styles.confirmCancelBtn}>
-                            <Text style={styles.confirmCancelText}>Cancel</Text>
+                            style={[
+                              styles.confirmCancelBtn,
+                              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                            ]}>
+                            <Text style={[styles.confirmCancelText, isDark && { color: colors.text }]}>Cancel</Text>
                           </Pressable>
                           <Pressable
+                            testID={`address-confirm-delete-${address.id}`}
                             onPress={() => void executeDelete(address)}
-                            style={styles.confirmDeleteBtn}>
-                            <Text style={styles.confirmDeleteText}>Confirm</Text>
+                            style={[styles.confirmDeleteBtn, isDark && { backgroundColor: errorColor }]}>
+                            <Text style={[styles.confirmDeleteText, { color: Palette.surface }]}>Confirm</Text>
                           </Pressable>
                         </View>
                       </View>

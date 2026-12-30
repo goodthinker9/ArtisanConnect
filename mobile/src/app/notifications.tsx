@@ -23,6 +23,7 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useNotifications } from '@/context/NotificationsContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { listCustomerOrders } from '@/services/ordersApi';
 import { NotificationRecord } from '@/types/notification';
 import { UserRole } from '@/types/auth';
@@ -36,6 +37,10 @@ import {
 export default function NotificationsScreen() {
   const { isAuthenticated, user, accessToken } = useAuth();
   const notifications = useNotifications();
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const [processingIds, setProcessingIds] = useState<Set<string>>(new Set());
   const [feedback, setFeedback] = useState<string | null>(null);
   const processingRef = useRef(new Set<string>());
@@ -152,16 +157,23 @@ export default function NotificationsScreen() {
 
   if (isGuest) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView
+        testID="notifications-screen"
+        style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+        edges={['top']}>
         <View style={styles.header}>
           <Pressable
+            testID="notifications-back-button"
             onPress={handleBack}
-            style={styles.iconButton}
+            style={[
+              styles.iconButton,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="arrow-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="arrow-back" size={22} color={isDark ? colors.text : Palette.charcoal} />
           </Pressable>
-          <Text style={styles.headerTitle}>Notifications</Text>
+          <Text style={[styles.headerTitle, isDark && { color: colors.text }]}>Notifications</Text>
           <View style={styles.headerSpacer} />
         </View>
         <TibebAccentStrip />
@@ -178,7 +190,10 @@ export default function NotificationsScreen() {
 
   if (notifications.loading && notifications.notifications.length === 0) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView
+        testID="notifications-screen"
+        style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+        edges={['top']}>
         <NotificationsHeader
           onBack={handleBack}
           onMarkAll={handleMarkAll}
@@ -187,8 +202,8 @@ export default function NotificationsScreen() {
         />
         <TibebAccentStrip />
         <View style={styles.centerWrapper}>
-          <ActivityIndicator size="large" color={Palette.forestGreen} />
-          <Text style={styles.statusText}>Loading notifications...</Text>
+          <ActivityIndicator size="large" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
+          <Text style={[styles.statusText, isDark && { color: colors.textSecondary }]}>Loading notifications...</Text>
         </View>
       </SafeAreaView>
     );
@@ -196,7 +211,10 @@ export default function NotificationsScreen() {
 
   if (notifications.error && notifications.notifications.length === 0) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView
+        testID="notifications-screen"
+        style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+        edges={['top']}>
         <NotificationsHeader
           onBack={handleBack}
           onMarkAll={handleMarkAll}
@@ -205,20 +223,32 @@ export default function NotificationsScreen() {
         />
         <TibebAccentStrip />
         <View style={styles.centerWrapper}>
-          <View style={styles.statusCard}>
-            <View style={styles.iconCircleError}>
+          <View
+            testID="notifications-error-card"
+            style={[
+              styles.statusCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <View
+              testID="notifications-error-icon-circle"
+              style={[
+                styles.iconCircleError,
+                isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+              ]}>
               <Ionicons
                 name="cloud-offline-outline"
                 size={32}
-                color={Palette.error}
+                color={isDark ? errorColor : Palette.error}
               />
             </View>
-            <Text style={styles.statusTitle}>Could Not Load Notifications</Text>
-            <Text style={styles.statusText}>{notifications.error}</Text>
+            <Text style={[styles.statusTitle, isDark && { color: colors.text }]}>Could Not Load Notifications</Text>
+            <Text style={[styles.statusText, isDark && { color: colors.textSecondary }]}>{notifications.error}</Text>
             <Pressable
+              testID="notifications-retry-button"
               onPress={() => void notifications.refreshNotifications()}
               style={({ pressed }) => [
                 styles.primaryButton,
+                isDark && { backgroundColor: colors.secondaryAccent },
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
@@ -228,7 +258,7 @@ export default function NotificationsScreen() {
                 size={17}
                 color={Palette.surface}
               />
-              <Text style={styles.primaryButtonText}>Try Again</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Try Again</Text>
             </Pressable>
           </View>
         </View>
@@ -237,7 +267,10 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="notifications-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top']}>
       <NotificationsHeader
         onBack={handleBack}
         onMarkAll={handleMarkAll}
@@ -247,20 +280,25 @@ export default function NotificationsScreen() {
       <TibebAccentStrip />
 
       {bannerMessage ? (
-        <View style={styles.inlineBanner}>
+        <View
+          testID="notifications-inline-banner"
+          style={[
+            styles.inlineBanner,
+            isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+          ]}>
           <Ionicons
             name="alert-circle-outline"
             size={17}
-            color={Palette.error}
+            color={isDark ? errorColor : Palette.error}
           />
-          <Text style={styles.inlineBannerText}>{bannerMessage}</Text>
+          <Text style={[styles.inlineBannerText, isDark && { color: errorColor }]}>{bannerMessage}</Text>
         </View>
       ) : null}
 
       {notifications.refreshing ? (
         <View style={styles.refreshBanner}>
-          <ActivityIndicator size="small" color={Palette.forestGreen} />
-          <Text style={styles.refreshBannerText}>Refreshing notifications...</Text>
+          <ActivityIndicator size="small" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
+          <Text style={[styles.refreshBannerText, isDark && { color: colors.textSecondary }]}>Refreshing notifications...</Text>
         </View>
       ) : null}
 
@@ -274,9 +312,9 @@ export default function NotificationsScreen() {
           <RefreshControl
             refreshing={notifications.refreshing}
             onRefresh={handleRefresh}
-            colors={[Palette.forestGreen, Palette.terracotta]}
-            tintColor={Palette.forestGreen}
-            progressBackgroundColor={Palette.surface}
+            colors={isDark ? [colors.secondaryAccent, colors.accent] : [Palette.forestGreen, Palette.terracotta]}
+            tintColor={isDark ? colors.secondaryAccent : Palette.forestGreen}
+            progressBackgroundColor={isDark ? colors.backgroundElement : Palette.surface}
           />
         }
         renderItem={({ item }) => {
@@ -285,11 +323,27 @@ export default function NotificationsScreen() {
 
           return (
             <Pressable
+              testID={`notification-card-${item.id}`}
               onPress={() => void handleNotificationPress(item)}
               disabled={isProcessing}
               style={({ pressed }) => [
                 styles.itemCard,
-                isUnread ? styles.itemCardUnread : styles.itemCardRead,
+                isUnread
+                  ? [
+                      styles.itemCardUnread,
+                      isDark && {
+                        backgroundColor: colors.backgroundElement,
+                        borderColor: colors.secondaryAccent,
+                        borderLeftColor: colors.secondaryAccent,
+                      },
+                    ]
+                  : [
+                      styles.itemCardRead,
+                      isDark && {
+                        backgroundColor: colors.backgroundSelected,
+                        borderColor: colors.border,
+                      },
+                    ],
                 pressed && !isProcessing && styles.pressed,
                 isProcessing && styles.disabled,
               ]}
@@ -301,53 +355,72 @@ export default function NotificationsScreen() {
               <View style={styles.itemTopRow}>
                 {isUnread ? (
                   <View
-                    style={styles.unreadDot}
+                    testID={`notification-dot-${item.id}`}
+                    style={[styles.unreadDot, isDark && { backgroundColor: colors.accent }]}
                     accessibilityLabel="Unread notification"
                   />
                 ) : (
-                  <View style={styles.readDot} />
+                  <View
+                    testID={`notification-dot-${item.id}`}
+                    style={[
+                      styles.readDot,
+                      isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                    ]}
+                  />
                 )}
                 <Text
                   style={[
                     styles.itemTitle,
-                    isUnread ? styles.itemTitleUnread : styles.itemTitleRead,
+                    isUnread
+                      ? [styles.itemTitleUnread, isDark && { color: colors.text }]
+                      : [styles.itemTitleRead, isDark && { color: colors.textSecondary }],
                   ]}
                   numberOfLines={2}>
                   {item.title}
                 </Text>
-                <Text style={styles.itemStateLabel}>
+                <Text style={[styles.itemStateLabel, isDark && { color: colors.textSecondary }]}>
                   {isUnread ? 'Unread' : 'Read'}
                 </Text>
               </View>
 
-              <Text style={styles.itemBody} numberOfLines={3}>
+              <Text style={[styles.itemBody, isDark && { color: colors.textSecondary }]} numberOfLines={3}>
                 {item.body}
               </Text>
 
               <View style={styles.itemFooterRow}>
-                <Text style={styles.itemDate}>
+                <Text style={[styles.itemDate, isDark && { color: colors.textSecondary }]}>
                   {formatOrderDate(item.created_at, true)}
                 </Text>
                 {isProcessing ? (
-                  <ActivityIndicator size="small" color={Palette.forestGreen} />
+                  <ActivityIndicator size="small" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
                 ) : null}
               </View>
             </Pressable>
           );
         }}
         ListEmptyComponent={
-          <View style={styles.emptyCard}>
+          <View
+            testID="notifications-empty-card"
+            style={[
+              styles.emptyCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
             <View style={styles.emptyArtWrapper}>
-              <View style={styles.emptyArtImagePlaceholder}>
+              <View
+                testID="notifications-empty-icon-circle"
+                style={[
+                  styles.emptyArtImagePlaceholder,
+                  isDark && { backgroundColor: colors.backgroundSelected },
+                ]}>
                 <Ionicons
                   name="notifications-outline"
                   size={34}
-                  color={Palette.forestGreen}
+                  color={isDark ? colors.secondaryAccent : Palette.forestGreen}
                 />
               </View>
             </View>
-            <Text style={styles.statusTitle}>No notifications yet</Text>
-            <Text style={styles.statusText}>
+            <Text style={[styles.statusTitle, isDark && { color: colors.text }]}>No notifications yet</Text>
+            <Text style={[styles.statusText, isDark && { color: colors.textSecondary }]}>
               Updates about orders, payments, deliveries, and artisan activity
               will appear here.
             </Text>
@@ -358,10 +431,15 @@ export default function NotificationsScreen() {
             <View style={styles.footerBlock}>
               {hasMorePages ? (
                 <Pressable
+                  testID="notifications-load-more-button"
                   onPress={handleLoadMore}
                   disabled={notifications.loadingMore}
                   style={({ pressed }) => [
                     styles.loadMoreButton,
+                    isDark && {
+                      backgroundColor: colors.backgroundElement,
+                      borderColor: colors.secondaryAccent,
+                    },
                     notifications.loadingMore && styles.disabled,
                     pressed && !notifications.loadingMore && styles.pressed,
                   ]}
@@ -372,30 +450,35 @@ export default function NotificationsScreen() {
                   }}
                   accessibilityLabel="Load more notifications">
                   {notifications.loadingMore ? (
-                    <ActivityIndicator size="small" color={Palette.forestGreen} />
+                    <ActivityIndicator size="small" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
                   ) : (
                     <>
-                      <Text style={styles.loadMoreText}>Load More Notifications</Text>
+                      <Text style={[styles.loadMoreText, isDark && { color: colors.secondaryAccent }]}>Load More Notifications</Text>
                       <Ionicons
                         name="chevron-down"
                         size={15}
-                        color={Palette.forestGreen}
+                        color={isDark ? colors.secondaryAccent : Palette.forestGreen}
                       />
                     </>
                   )}
                 </Pressable>
               ) : (
-                <Text style={styles.endOfListText}>All notifications loaded</Text>
+                <Text style={[styles.endOfListText, isDark && { color: colors.textSecondary }]}>All notifications loaded</Text>
               )}
 
               {notifications.loadMoreError ? (
-                <View style={styles.inlineBanner}>
+                <View
+                  testID="notifications-load-more-error-banner"
+                  style={[
+                    styles.inlineBanner,
+                    isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                  ]}>
                   <Ionicons
                     name="alert-circle-outline"
                     size={17}
-                    color={Palette.error}
+                    color={isDark ? errorColor : Palette.error}
                   />
-                  <Text style={styles.inlineBannerText}>
+                  <Text style={[styles.inlineBannerText, isDark && { color: errorColor }]}>
                     {notifications.loadMoreError}
                   </Text>
                   <Pressable
@@ -403,7 +486,7 @@ export default function NotificationsScreen() {
                     hitSlop={6}
                     accessibilityRole="button"
                     accessibilityLabel="Retry loading more notifications">
-                    <Text style={styles.inlineRetryText}>Retry</Text>
+                    <Text style={[styles.inlineRetryText, isDark && { color: errorColor }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -426,21 +509,31 @@ function NotificationsHeader({
   markAllDisabled: boolean;
   markingAllRead: boolean;
 }) {
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+
   return (
     <View style={styles.header}>
       <Pressable
+        testID="notifications-back-button"
         onPress={onBack}
-        style={styles.iconButton}
+        style={[
+          styles.iconButton,
+          isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+        ]}
         accessibilityRole="button"
         accessibilityLabel="Go back">
-        <Ionicons name="arrow-back" size={22} color={Palette.charcoal} />
+        <Ionicons name="arrow-back" size={22} color={isDark ? colors.text : Palette.charcoal} />
       </Pressable>
-      <Text style={styles.headerTitle}>Notifications</Text>
+      <Text style={[styles.headerTitle, isDark && { color: colors.text }]}>Notifications</Text>
       <Pressable
+        testID="notifications-mark-all-button"
         onPress={onMarkAll}
         disabled={markAllDisabled}
         style={({ pressed }) => [
           styles.markAllButton,
+          isDark && { backgroundColor: colors.backgroundSelected },
           markAllDisabled && styles.disabled,
           pressed && !markAllDisabled && styles.pressed,
         ]}
@@ -448,9 +541,9 @@ function NotificationsHeader({
         accessibilityLabel="Mark all as read"
         accessibilityState={{ disabled: markAllDisabled, busy: markingAllRead }}>
         {markingAllRead ? (
-          <ActivityIndicator size="small" color={Palette.forestGreen} />
+          <ActivityIndicator size="small" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
         ) : (
-          <Text style={styles.markAllText}>Mark all as read</Text>
+          <Text style={[styles.markAllText, isDark && { color: colors.secondaryAccent }]}>Mark all as read</Text>
         )}
       </Pressable>
     </View>

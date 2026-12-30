@@ -25,6 +25,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError, ApiTimeoutError } from '@/lib/api';
 import { formatOrderError, getCustomerOrder } from '@/services/ordersApi';
@@ -76,6 +77,10 @@ export default function ChapaPaymentScreen() {
   const fallbackRef = pickParam(params.ref).trim();
 
   const { isAuthenticated, user, accessToken } = useAuth();
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const isGuest = !isAuthenticated || !user;
   const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
   const isActiveCustomer =
@@ -788,6 +793,14 @@ export default function ChapaPaymentScreen() {
   const displayIsVerified =
     verifyResult?.is_server_verified ?? latestDbPayment?.is_server_verified ?? false;
   const paymentMeta = getPaymentStatusMeta(displayPaymentStatus, displayIsVerified);
+  const darkPaymentPillText =
+    paymentMeta.tone === 'paid'
+      ? colors.secondaryAccent
+      : paymentMeta.tone === 'pending'
+        ? colors.accent
+        : paymentMeta.tone === 'error'
+          ? errorColor
+          : colors.textSecondary;
 
   const canPayOrRetry = Boolean(
     detail &&
@@ -811,17 +824,25 @@ export default function ChapaPaymentScreen() {
           : 'Pay with Chapa';
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView
+      testID="payment-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}>
       <View style={styles.header}>
         <Pressable
+          testID="payment-back-button"
           onPress={handleGoBack}
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.backButton,
+            isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            pressed && styles.pressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={isDark ? colors.text : Palette.charcoal} />
         </Pressable>
 
-        <Text style={styles.headerTitle} numberOfLines={1}>
+        <Text style={[styles.headerTitle, isDark && { color: colors.text }]} numberOfLines={1}>
           Chapa Payment
         </Text>
 
@@ -835,61 +856,96 @@ export default function ChapaPaymentScreen() {
 
       {isGuest ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="lock-closed-outline" size={34} color={Palette.forestGreen} />
-            <Text style={styles.stateTitle}>Sign In Required</Text>
-            <Text style={styles.stateText}>
+          <View
+            testID="payment-state-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="lock-closed-outline" size={34} color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Sign In Required</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>
               Sign in with your customer account to complete or verify payment.
             </Text>
             <Pressable
+              testID="payment-primary-button"
               onPress={() => router.replace('/login')}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isDark && { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Sign In">
-              <Text style={styles.primaryButtonText}>Sign In</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Sign In</Text>
             </Pressable>
           </View>
         </View>
       ) : isNonCustomerRole ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="person-circle-outline" size={34} color={Palette.forestGreen} />
-            <Text style={styles.stateTitle}>Customer Account Required</Text>
-            <Text style={styles.stateText}>
+          <View
+            testID="payment-state-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="person-circle-outline" size={34} color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Customer Account Required</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>
               Order payments are available for active customer accounts only.
             </Text>
             <Pressable
+              testID="payment-primary-button"
               onPress={() => router.replace('/explore')}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isDark && { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Browse Catalog">
-              <Text style={styles.primaryButtonText}>Browse Catalog</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Browse Catalog</Text>
             </Pressable>
           </View>
         </View>
       ) : !isValidOrderId ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="alert-circle-outline" size={34} color={Palette.error} />
-            <Text style={styles.stateTitle}>Invalid Payment Link</Text>
-            <Text style={styles.stateText}>
+          <View
+            testID="payment-state-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="alert-circle-outline" size={34} color={isDark ? errorColor : Palette.error} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Invalid Payment Link</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>
               The requested order identifier is not valid.
             </Text>
             <Pressable
+              testID="payment-primary-button"
               onPress={() => router.replace('/orders')}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isDark && { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Go to My Orders">
-              <Text style={styles.primaryButtonText}>Go to My Orders</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Go to My Orders</Text>
             </Pressable>
           </View>
         </View>
       ) : loadingOrder && !detail ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <ActivityIndicator size="large" color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Loading Order for Payment</Text>
-            <Text style={styles.stateText}>
+          <View
+            testID="payment-state-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <ActivityIndicator size="large" color={isDark ? colors.accent : Palette.terracotta} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Loading Order for Payment</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>
               {fallbackRef
                 ? `Retrieving authoritative total and payment eligibility for ${fallbackRef}...`
                 : 'Retrieving authoritative order total and payment eligibility...'}
@@ -898,27 +954,38 @@ export default function ChapaPaymentScreen() {
         </View>
       ) : loadError && !detail ? (
         <View style={styles.centerWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="cloud-offline-outline" size={34} color={Palette.error} />
-            <Text style={styles.stateTitle}>Could Not Load Order</Text>
-            <Text style={styles.stateText}>{loadError}</Text>
+          <View
+            testID="payment-state-card"
+            style={[
+              styles.stateCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="cloud-offline-outline" size={34} color={isDark ? errorColor : Palette.error} />
+            <Text style={[styles.stateTitle, isDark && { color: colors.text }]}>Could Not Load Order</Text>
+            <Text style={[styles.stateText, isDark && { color: colors.textSecondary }]}>{loadError}</Text>
             <Pressable
+              testID="payment-primary-button"
               onPress={() => {
                 if (activeCustomerId) {
                   void loadOrderDetail(activeCustomerId, orderId, { silent: false });
                 }
               }}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                isDark && { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Retry loading order">
-              <Text style={styles.primaryButtonText}>Retry</Text>
+              <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>Retry</Text>
             </Pressable>
             <Pressable
+              testID="payment-secondary-button"
               onPress={() => router.replace('/orders')}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Go to My Orders">
-              <Text style={styles.secondaryButtonText}>Go to My Orders</Text>
+              <Text style={[styles.secondaryButtonText, isDark && { color: colors.secondaryAccent }]}>Go to My Orders</Text>
             </Pressable>
           </View>
         </View>
@@ -929,13 +996,18 @@ export default function ChapaPaymentScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             {justCreated && !isConfirmedPaid && !isRefundReview ? (
-              <View style={styles.createdNoticeCard}>
+              <View
+                testID="payment-created-notice-card"
+                style={[
+                  styles.createdNoticeCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+                ]}>
                 <Ionicons
                   name="checkmark-circle-outline"
                   size={20}
-                  color={Palette.forestGreenDark}
+                  color={isDark ? colors.secondaryAccent : Palette.forestGreenDark}
                 />
-                <Text style={styles.createdNoticeText}>
+                <Text style={[styles.createdNoticeText, isDark && { color: colors.secondaryAccent }]}>
                   Order {detail.order.order_reference} has been placed and is awaiting
                   Chapa payment confirmation.
                 </Text>
@@ -943,33 +1015,49 @@ export default function ChapaPaymentScreen() {
             ) : null}
 
             {/* Authoritative Order & Payment Summary */}
-            <View style={styles.card}>
+            <View
+              testID="payment-summary-card"
+              style={[
+                styles.card,
+                isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
               <View style={styles.summaryHeaderRow}>
                 <View style={styles.summaryTitleBlock}>
-                  <Text style={styles.summaryLabel}>Order Reference</Text>
-                  <Text style={styles.orderReference}>{detail.order.order_reference}</Text>
+                  <Text style={[styles.summaryLabel, isDark && { color: colors.textSecondary }]}>Order Reference</Text>
+                  <Text style={[styles.orderReference, isDark && { color: colors.text }]}>{detail.order.order_reference}</Text>
                 </View>
 
                 <View
-                  style={[styles.paymentPill, { backgroundColor: paymentMeta.bg }]}>
-                  <Text style={[styles.paymentPillText, { color: paymentMeta.text }]}>
+                  testID="payment-status-pill"
+                  style={[
+                    styles.paymentPill,
+                    { backgroundColor: isDark ? colors.backgroundSelected : paymentMeta.bg },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.paymentPillText,
+                      { color: isDark ? darkPaymentPillText : paymentMeta.text },
+                    ]}>
                     {paymentMeta.label}
                   </Text>
                 </View>
               </View>
 
-              <View style={styles.divider} />
+              <View
+                testID="payment-summary-divider"
+                style={[styles.divider, isDark && { backgroundColor: colors.border }]}
+              />
 
               <View style={styles.amountRow}>
-                <Text style={styles.amountLabel}>Authoritative Total</Text>
-                <Text style={styles.amountValue}>
+                <Text style={[styles.amountLabel, isDark && { color: colors.textSecondary }]}>Authoritative Total</Text>
+                <Text style={[styles.amountValue, isDark && { color: colors.secondaryAccent }]}>
                   {formatEtbPrice(detail.order.total_etb)}
                 </Text>
               </View>
 
               <View style={styles.metaRow}>
-                <Text style={styles.metaLabel}>Items</Text>
-                <Text style={styles.metaValue}>
+                <Text style={[styles.metaLabel, isDark && { color: colors.textSecondary }]}>Items</Text>
+                <Text style={[styles.metaValue, isDark && { color: colors.text }]}>
                   {detail.order.total_quantity}{' '}
                   {detail.order.total_quantity === 1 ? 'unit' : 'units'}
                 </Text>
@@ -977,8 +1065,8 @@ export default function ChapaPaymentScreen() {
 
               {verifiableTxRef || latestDbPayment?.tx_ref ? (
                 <View style={styles.metaRow}>
-                  <Text style={styles.metaLabel}>Transaction Ref</Text>
-                  <Text style={styles.metaValueMono}>
+                  <Text style={[styles.metaLabel, isDark && { color: colors.textSecondary }]}>Transaction Ref</Text>
+                  <Text style={[styles.metaValueMono, isDark && { color: colors.text }]}>
                     {verifiableTxRef ?? latestDbPayment?.tx_ref}
                   </Text>
                 </View>
@@ -989,8 +1077,8 @@ export default function ChapaPaymentScreen() {
                 ? succeededDbPayment.provider_reference
                 : null)) ? (
                 <View style={styles.metaRow}>
-                  <Text style={styles.metaLabel}>Chapa Ref</Text>
-                  <Text style={styles.metaValueMono}>
+                  <Text style={[styles.metaLabel, isDark && { color: colors.textSecondary }]}>Chapa Ref</Text>
+                  <Text style={[styles.metaValueMono, isDark && { color: colors.text }]}>
                     {verifyResult?.provider_reference ??
                       succeededDbPayment?.provider_reference}
                   </Text>
@@ -1000,40 +1088,50 @@ export default function ChapaPaymentScreen() {
 
             {/* Status / Outcome Card */}
             {isRefundReview ? (
-              <View style={styles.refundCard}>
+              <View
+                testID="payment-refund-card"
+                style={[
+                  styles.refundCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                ]}>
                 <View style={styles.outcomeHeader}>
-                  <Ionicons name="alert-circle-outline" size={24} color="#8A5B14" />
-                  <Text style={styles.refundTitle}>
+                  <Ionicons name="alert-circle-outline" size={24} color={isDark ? colors.accent : '#8A5B14'} />
+                  <Text style={[styles.refundTitle, isDark && { color: colors.accent }]}>
                     Payment Received — Refund Review Required
                   </Text>
                 </View>
-                <Text style={styles.refundBody}>
+                <Text style={[styles.refundBody, isDark && { color: colors.textSecondary }]}>
                   Server verification confirmed payment succeeded after this order was
                   cancelled. The order remains cancelled and has been flagged for refund
                   review; no refund has been completed automatically yet.
                 </Text>
                 {verifyResult?.refund_review_reason ? (
-                  <Text style={styles.refundReason}>
+                  <Text style={[styles.refundReason, isDark && { color: colors.accent }]}>
                     Reason: {verifyResult.refund_review_reason}
                   </Text>
                 ) : null}
               </View>
             ) : isConfirmedPaid ? (
-              <View style={styles.successCard}>
+              <View
+                testID="payment-success-card"
+                style={[
+                  styles.successCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+                ]}>
                 <View style={styles.outcomeHeader}>
                   <Ionicons
                     name="shield-checkmark-outline"
                     size={24}
-                    color={Palette.forestGreenDark}
+                    color={isDark ? colors.secondaryAccent : Palette.forestGreenDark}
                   />
-                  <Text style={styles.successTitle}>Payment Verified & Confirmed</Text>
+                  <Text style={[styles.successTitle, isDark && { color: colors.secondaryAccent }]}>Payment Verified & Confirmed</Text>
                 </View>
-                <Text style={styles.successBody}>
+                <Text style={[styles.successBody, isDark && { color: colors.textSecondary }]}>
                   Chapa confirmed your payment on the server and your order is now{' '}
                   {detail.order.order_status}.
                 </Text>
                 {(verifyResult?.verified_at ?? succeededDbPayment?.verified_at) ? (
-                  <Text style={styles.successMeta}>
+                  <Text style={[styles.successMeta, isDark && { color: colors.secondaryAccent }]}>
                     Verified on{' '}
                     {formatOrderDate(
                       (verifyResult?.verified_at ?? succeededDbPayment?.verified_at)!,
@@ -1043,29 +1141,39 @@ export default function ChapaPaymentScreen() {
                 ) : null}
               </View>
             ) : isOrderIneligibleNonPending ? (
-              <View style={styles.warningCard}>
+              <View
+                testID="payment-warning-card"
+                style={[
+                  styles.warningCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                ]}>
                 <View style={styles.outcomeHeader}>
-                  <Ionicons name="close-circle-outline" size={22} color={Palette.error} />
-                  <Text style={styles.warningTitle}>
+                  <Ionicons name="close-circle-outline" size={22} color={isDark ? errorColor : Palette.error} />
+                  <Text style={[styles.warningTitle, isDark && { color: errorColor }]}>
                     {isOrderCancelledWithoutSuccess
                       ? 'Order Cancelled'
                       : 'Order Not Eligible for Payment'}
                   </Text>
                 </View>
-                <Text style={styles.warningBody}>
+                <Text style={[styles.warningBody, isDark && { color: colors.textSecondary }]}>
                   This order is currently in {detail.order.order_status} status and
                   cannot accept a new payment.
                 </Text>
               </View>
             ) : hasOrphanedActiveAttempt ? (
-              <View style={styles.refundCard}>
+              <View
+                testID="payment-refund-card"
+                style={[
+                  styles.refundCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                ]}>
                 <View style={styles.outcomeHeader}>
-                  <Ionicons name="time-outline" size={22} color="#8A5B14" />
-                  <Text style={styles.refundTitle}>
+                  <Ionicons name="time-outline" size={22} color={isDark ? colors.accent : '#8A5B14'} />
+                  <Text style={[styles.refundTitle, isDark && { color: colors.accent }]}>
                     Active Payment Attempt Awaiting Verification
                   </Text>
                 </View>
-                <Text style={styles.refundBody}>
+                <Text style={[styles.refundBody, isDark && { color: colors.textSecondary }]}>
                   An earlier payment attempt ({activeDbPayment?.tx_ref}) is still open for
                   this order, and its hosted checkout URL cannot be restored after leaving
                   that session. Verify its status with Chapa first — if it failed or was
@@ -1076,16 +1184,21 @@ export default function ChapaPaymentScreen() {
               (latestDbPayment.payment_status === 'failed' ||
                 latestDbPayment.payment_status === 'cancelled') &&
               !hasReusableSessionCheckout ? (
-              <View style={styles.warningCard}>
+              <View
+                testID="payment-warning-card"
+                style={[
+                  styles.warningCard,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                ]}>
                 <View style={styles.outcomeHeader}>
-                  <Ionicons name="alert-circle-outline" size={22} color={Palette.error} />
-                  <Text style={styles.warningTitle}>
+                  <Ionicons name="alert-circle-outline" size={22} color={isDark ? errorColor : Palette.error} />
+                  <Text style={[styles.warningTitle, isDark && { color: errorColor }]}>
                     {latestDbPayment.payment_status === 'cancelled'
                       ? 'Previous Payment Cancelled'
                       : 'Previous Payment Failed'}
                   </Text>
                 </View>
-                <Text style={styles.warningBody}>
+                <Text style={[styles.warningBody, isDark && { color: colors.textSecondary }]}>
                   {latestDbPayment.failure_reason ||
                     'Your previous Chapa attempt did not complete. Your order is still saved as pending and you can retry safely below.'}
                 </Text>
@@ -1093,20 +1206,30 @@ export default function ChapaPaymentScreen() {
             ) : null}
 
             {infoNotice && !isConfirmedPaid && !isRefundReview ? (
-              <View style={styles.infoBanner}>
+              <View
+                testID="payment-info-banner"
+                style={[
+                  styles.infoBanner,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+                ]}>
                 <Ionicons
                   name="information-circle-outline"
                   size={18}
-                  color={Palette.forestGreen}
+                  color={isDark ? colors.secondaryAccent : Palette.forestGreen}
                 />
-                <Text style={styles.infoBannerText}>{infoNotice}</Text>
+                <Text style={[styles.infoBannerText, isDark && { color: colors.secondaryAccent }]}>{infoNotice}</Text>
               </View>
             ) : null}
 
             {actionError ? (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                <Text style={styles.errorBannerText}>{actionError}</Text>
+              <View
+                testID="payment-error-banner"
+                style={[
+                  styles.errorBanner,
+                  isDark && { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                ]}>
+                <Ionicons name="alert-circle-outline" size={18} color={isDark ? errorColor : Palette.error} />
+                <Text style={[styles.errorBannerText, isDark && { color: errorColor }]}>{actionError}</Text>
               </View>
             ) : null}
 
@@ -1114,10 +1237,12 @@ export default function ChapaPaymentScreen() {
             <View style={styles.actionsCard}>
               {canPayOrRetry ? (
                 <Pressable
+                  testID="payment-primary-button"
                   onPress={() => void handlePayWithChapa()}
                   disabled={initiating || verifying}
                   style={({ pressed }) => [
                     styles.primaryButton,
+                    isDark && { backgroundColor: colors.accent },
                     (initiating || verifying) && styles.buttonDisabled,
                     pressed && !initiating && !verifying && styles.pressed,
                   ]}
@@ -1129,7 +1254,7 @@ export default function ChapaPaymentScreen() {
                   ) : (
                     <>
                       <Ionicons name="card-outline" size={18} color={Palette.surface} />
-                      <Text style={styles.primaryButtonText}>{payButtonLabel}</Text>
+                      <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>{payButtonLabel}</Text>
                     </>
                   )}
                 </Pressable>
@@ -1137,10 +1262,12 @@ export default function ChapaPaymentScreen() {
 
               {verifiableTxRef && !isConfirmedPaid && !isRefundReview ? (
                 <Pressable
+                  testID="payment-verify-button"
                   onPress={() => void verifyTxRef(verifiableTxRef, { auto: false })}
                   disabled={verifying || initiating}
                   style={({ pressed }) => [
                     styles.verifyButton,
+                    isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent },
                     (verifying || initiating) && styles.buttonDisabled,
                     pressed && !verifying && !initiating && styles.pressed,
                   ]}
@@ -1148,15 +1275,15 @@ export default function ChapaPaymentScreen() {
                   accessibilityState={{ disabled: verifying || initiating, busy: verifying }}
                   accessibilityLabel="Verify Payment Status">
                   {verifying ? (
-                    <ActivityIndicator size="small" color={Palette.forestGreen} />
+                    <ActivityIndicator size="small" color={isDark ? colors.secondaryAccent : Palette.forestGreen} />
                   ) : (
                     <>
                       <Ionicons
                         name="refresh-circle-outline"
                         size={18}
-                        color={Palette.forestGreen}
+                        color={isDark ? colors.secondaryAccent : Palette.forestGreen}
                       />
-                      <Text style={styles.verifyButtonText}>Verify Payment Status</Text>
+                      <Text style={[styles.verifyButtonText, isDark && { color: colors.secondaryAccent }]}>Verify Payment Status</Text>
                     </>
                   )}
                 </Pressable>
@@ -1166,7 +1293,7 @@ export default function ChapaPaymentScreen() {
                 onPress={openOrderDetails}
                 style={({ pressed }) => [
                   isConfirmedPaid || isRefundReview || isOrderIneligibleNonPending
-                    ? styles.primaryButton
+                    ? [styles.primaryButton, isDark && { backgroundColor: colors.accent }]
                     : styles.secondaryButton,
                   pressed && styles.pressed,
                 ]}
@@ -1175,19 +1302,20 @@ export default function ChapaPaymentScreen() {
                 <Text
                   style={
                     isConfirmedPaid || isRefundReview || isOrderIneligibleNonPending
-                      ? styles.primaryButtonText
-                      : styles.secondaryButtonText
+                      ? [styles.primaryButtonText, { color: Palette.surface }]
+                      : [styles.secondaryButtonText, isDark && { color: colors.secondaryAccent }]
                   }>
                   View Order Details
                 </Text>
               </Pressable>
 
               <Pressable
+                testID="payment-secondary-button"
                 onPress={() => router.replace('/orders')}
                 style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="View My Orders">
-                <Text style={styles.secondaryButtonText}>View My Orders</Text>
+                <Text style={[styles.secondaryButtonText, isDark && { color: colors.secondaryAccent }]}>View My Orders</Text>
               </Pressable>
             </View>
           </View>
