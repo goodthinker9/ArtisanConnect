@@ -61,8 +61,17 @@ export function sanitizeUploadFileName(name: string): string {
   return trimmed;
 }
 
+export function encodeStoragePath(objectPath: string): string {
+  return objectPath
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
 export function buildPublicStorageObjectUrl(bucket: string, objectPath: string): string {
-  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${objectPath}`;
+  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${encodeStoragePath(objectPath)}`;
 }
 
 export async function uploadObjectToStorage(

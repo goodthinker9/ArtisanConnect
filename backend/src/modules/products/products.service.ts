@@ -122,8 +122,17 @@ function escapeLikePattern(term: string): string {
   return term.replace(/[\\%_]/g, '\\$&');
 }
 
+function encodeStoragePath(objectPath: string): string {
+  return objectPath
+    .replace(/^\/+/, '')
+    .split('/')
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+}
+
 function buildPublicStorageUrl(bucket: string, objectPath: string): string {
-  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${objectPath}`;
+  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${encodeStoragePath(objectPath)}`;
 }
 
 function buildProfileImageUrl(
@@ -140,6 +149,15 @@ function buildOrderBySql(sort: PublicProductSort): string {
       return 'ORDER BY p.base_price_etb ASC, p.id DESC';
     case 'price_desc':
       return 'ORDER BY p.base_price_etb DESC, p.id DESC';
+    case 'newest_images_first':
+      return `ORDER BY CASE WHEN EXISTS (
+               SELECT 1
+               FROM public.product_images pi
+               WHERE pi.product_id = p.id
+             ) THEN 0 ELSE 1 END ASC,
+             p.published_at DESC NULLS LAST,
+             p.created_at DESC,
+             p.id DESC`;
     case 'newest':
     default:
       return 'ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id DESC';
