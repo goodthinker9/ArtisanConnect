@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export interface CatalogProductSpecs {
   description: string;
@@ -93,6 +94,7 @@ interface ProductDetailsSpecsProps {
 }
 
 export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
+  const colors = useThemeColors();
   const materials = useMemo(
     () => normalizeMaterials(product.materials),
     [product.materials]
@@ -104,23 +106,23 @@ export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Craft Details & Specifications</Text>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Craft Details & Specifications</Text>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         <View style={styles.block}>
-          <Text style={styles.blockLabel}>Description</Text>
-          <Text style={styles.blockText}>{product.description}</Text>
+          <Text style={[styles.blockLabel, { color: colors.secondaryAccent }]}>Description</Text>
+          <Text style={[styles.blockText, { color: colors.text }]}>{product.description}</Text>
         </View>
 
         {materials.length > 0 ? (
           <>
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <View style={styles.block}>
-              <Text style={styles.blockLabel}>Materials</Text>
+              <Text style={[styles.blockLabel, { color: colors.secondaryAccent }]}>Materials</Text>
               {materials.map((material, idx) => (
                 <View key={`${idx}-${material}`} style={styles.bulletRow}>
-                  <View style={styles.bulletDot} />
-                  <Text style={styles.blockText}>{material}</Text>
+                  <View style={[styles.bulletDot, { backgroundColor: colors.accent }]} />
+                  <Text style={[styles.blockText, { color: colors.text }]}>{material}</Text>
                 </View>
               ))}
             </View>
@@ -129,31 +131,31 @@ export function ProductDetailsSpecs({ product }: ProductDetailsSpecsProps) {
 
         {product.craftsmanship ? (
           <>
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <View style={styles.block}>
-              <Text style={styles.blockLabel}>Craftsmanship</Text>
-              <Text style={styles.blockText}>{product.craftsmanship}</Text>
+              <Text style={[styles.blockLabel, { color: colors.secondaryAccent }]}>Craftsmanship</Text>
+              <Text style={[styles.blockText, { color: colors.text }]}>{product.craftsmanship}</Text>
             </View>
           </>
         ) : null}
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
         <View style={styles.block}>
-          <Text style={styles.blockLabel}>Origin</Text>
-          <Text style={styles.blockText}>{product.origin}</Text>
+          <Text style={[styles.blockLabel, { color: colors.secondaryAccent }]}>Origin</Text>
+          <Text style={[styles.blockText, { color: colors.text }]}>{product.origin}</Text>
         </View>
 
         {specifications.length > 0 ? (
           <>
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
             <View style={styles.block}>
-              <Text style={styles.blockLabel}>Specifications</Text>
+              <Text style={[styles.blockLabel, { color: colors.secondaryAccent }]}>Specifications</Text>
               <View style={styles.specList}>
                 {specifications.map((spec) => (
                   <View key={spec.key} style={styles.specRow}>
-                    <Text style={styles.specLabel}>{spec.label}</Text>
-                    <Text style={styles.specValue}>{spec.value}</Text>
+                    <Text style={[styles.specLabel, { color: colors.textSecondary }]}>{spec.label}</Text>
+                    <Text style={[styles.specValue, { color: colors.text }]}>{spec.value}</Text>
                   </View>
                 ))}
               </View>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { CartProductVariationGroup, SelectedVariations } from '@/context/CartContext';
 
 interface ProductVariationSelectorProps {
@@ -17,6 +18,7 @@ export function ProductVariationSelector({
   onSelectOption,
   disabled = false,
 }: ProductVariationSelectorProps) {
+  const colors = useThemeColors();
   if (groups.length === 0) {
     return null;
   }
@@ -34,19 +36,19 @@ export function ProductVariationSelector({
         return (
           <View key={group.id} style={styles.group}>
             <View style={styles.groupHeader}>
-              <Text style={styles.groupTitle}>{group.name}</Text>
+              <Text style={[styles.groupTitle, { color: colors.text }]}>{group.name}</Text>
               {group.required ? (
                 <Text
                   style={[
                     styles.requirementLabel,
                     needsSelection
-                      ? styles.requirementPending
-                      : styles.requirementSatisfied,
+                      ? [styles.requirementPending, { color: colors.accent }]
+                      : [styles.requirementSatisfied, { color: colors.secondaryAccent }],
                   ]}>
                   {selectedLabel ? selectedLabel : 'Required — Select an option'}
                 </Text>
               ) : (
-                <Text style={styles.optionalLabel}>
+                <Text style={[styles.optionalLabel, { color: colors.textSecondary }]}>
                   {selectedLabel ? selectedLabel : 'Optional'}
                 </Text>
               )}
@@ -65,8 +67,11 @@ export function ProductVariationSelector({
                     onPress={() => onSelectOption(group.id, option.id)}
                     style={({ pressed }) => [
                       styles.optionChip,
+                      { backgroundColor: colors.backgroundElement, borderColor: colors.border },
                       isSelected && styles.optionChipSelected,
+                      isSelected && { backgroundColor: colors.secondaryAccent, borderColor: colors.secondaryAccent },
                       !option.available && styles.optionChipUnavailable,
+                      !option.available && { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
                       pressed && !isOptionDisabled && styles.pressed,
                     ]}
                     accessibilityRole="button"
@@ -82,13 +87,16 @@ export function ProductVariationSelector({
                     <Text
                       style={[
                         styles.optionText,
+                        { color: colors.text },
                         isSelected && styles.optionTextSelected,
+                        isSelected && { color: colors.background },
                         !option.available && styles.optionTextUnavailable,
+                        !option.available && { color: colors.textSecondary },
                       ]}>
                       {option.label}
                     </Text>
                     {!option.available ? (
-                      <Text style={styles.unavailableTag}>Unavailable</Text>
+                      <Text style={[styles.unavailableTag, { color: colors.textSecondary }]}>Unavailable</Text>
                     ) : null}
                   </Pressable>
                 );

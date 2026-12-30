@@ -14,6 +14,7 @@ import {
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export interface CatalogGalleryImage {
   id: string;
@@ -27,6 +28,7 @@ interface ProductImageGalleryProps {
 }
 
 export function ProductImageGallery({ images, productName }: ProductImageGalleryProps) {
+  const colors = useThemeColors();
   const { width: windowWidth } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(
     Math.min(windowWidth, MaxContentWidth)
@@ -57,8 +59,8 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
 
   if (images.length === 0) {
     return (
-      <View style={styles.container} onLayout={handleLayout}>
-        <View style={[styles.slide, { width: containerWidth, height: containerWidth }]}>
+      <View style={[styles.container, { backgroundColor: colors.backgroundSelected }]} onLayout={handleLayout}>
+        <View style={[styles.slide, { width: containerWidth, height: containerWidth, backgroundColor: colors.backgroundSelected }]}>
           <SafeImage
             source=""
             alt={`${productName} image unavailable`}
@@ -71,7 +73,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
   }
 
   return (
-    <View style={styles.container} onLayout={handleLayout}>
+    <View style={[styles.container, { backgroundColor: colors.backgroundSelected }]} onLayout={handleLayout}>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -83,7 +85,7 @@ export function ProductImageGallery({ images, productName }: ProductImageGallery
         {images.map((item) => (
           <View
             key={item.id}
-            style={[styles.slide, { width: containerWidth, height: containerWidth }]}>
+            style={[styles.slide, { width: containerWidth, height: containerWidth, backgroundColor: colors.backgroundSelected }]}>
             <SafeImage
               source={item.source}
               alt={item.alt}

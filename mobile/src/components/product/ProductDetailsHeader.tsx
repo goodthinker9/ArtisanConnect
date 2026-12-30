@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ArtisanConnectLogo } from '@/components/home/ArtisanConnectLogo';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 interface ProductDetailsHeaderProps {
   onPressBack: () => void;
@@ -21,15 +22,16 @@ export function ProductDetailsHeader({
   cartCount,
   onPressCart,
 }: ProductDetailsHeaderProps) {
+  const colors = useThemeColors();
   return (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
       <View style={styles.row}>
         <Pressable
           onPress={onPressBack}
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Go back">
-          <Ionicons name="arrow-back" size={21} color={Palette.charcoal} />
+          <Ionicons name="arrow-back" size={21} color={colors.text} />
         </Pressable>
 
         <View style={styles.logoContainer}>
@@ -39,26 +41,26 @@ export function ProductDetailsHeader({
         <View style={styles.actions}>
           <Pressable
             onPress={onToggleFavorite}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityState={{ selected: isFavorite }}
             accessibilityLabel={isFavorite ? 'Remove from wishlist' : 'Add to wishlist'}>
             <Ionicons
               name={isFavorite ? 'heart' : 'heart-outline'}
               size={21}
-              color={isFavorite ? Palette.terracotta : Palette.charcoal}
+              color={isFavorite ? colors.accent : colors.text}
             />
           </Pressable>
 
           <Pressable
             onPress={onPressCart}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel={`Shopping cart, ${cartCount} items`}>
-            <Ionicons name="bag-outline" size={21} color={Palette.charcoal} />
+            <Ionicons name="bag-outline" size={21} color={colors.text} />
             {cartCount > 0 ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
+              <View style={[styles.badge, { backgroundColor: colors.accent, borderColor: colors.background }]}>
+                <Text style={[styles.badgeText, { color: colors.background }]}>{cartCount > 99 ? '99+' : cartCount}</Text>
               </View>
             ) : null}
           </Pressable>

@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export interface ProductArtisanCardData {
   id: string;
@@ -25,21 +26,22 @@ export function ProductArtisanCard({
   artisan,
   onPressViewProfile,
 }: ProductArtisanCardProps) {
+  const colors = useThemeColors();
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Meet the Artisan</Text>
+      <Text style={[styles.sectionTitle, { color: colors.text }]}>Meet the Artisan</Text>
 
-      <View style={styles.card}>
+      <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
         <SafeImage
           source={artisan.portrait ?? ''}
           alt={artisan.businessName}
-          style={styles.portrait}
+          style={[styles.portrait, { backgroundColor: colors.backgroundSelected }]}
           fallbackLabel={artisan.businessName}
         />
 
         <View style={styles.info}>
           <View style={styles.topRow}>
-            <Text style={styles.name} numberOfLines={1}>
+            <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
               {artisan.businessName}
             </Text>
             {artisan.isAcceptingOrders !== undefined ? (
@@ -47,15 +49,15 @@ export function ProductArtisanCard({
                 style={[
                   styles.statusBadge,
                   artisan.isAcceptingOrders
-                    ? styles.statusBadgeActive
-                    : styles.statusBadgePaused,
+                    ? [styles.statusBadgeActive, { backgroundColor: colors.backgroundSelected }]
+                    : [styles.statusBadgePaused, { backgroundColor: colors.backgroundSelected }],
                 ]}>
                 <Text
                   style={[
                     styles.statusBadgeText,
                     artisan.isAcceptingOrders
-                      ? styles.statusBadgeTextActive
-                      : styles.statusBadgeTextPaused,
+                      ? [styles.statusBadgeTextActive, { color: colors.secondaryAccent }]
+                      : [styles.statusBadgeTextPaused, { color: colors.accent }],
                   ]}>
                   {artisan.isAcceptingOrders ? 'Accepting Orders' : 'Paused Orders'}
                 </Text>
@@ -63,13 +65,13 @@ export function ProductArtisanCard({
             ) : null}
           </View>
 
-          <Text style={styles.specialty} numberOfLines={1}>
+          <Text style={[styles.specialty, { color: colors.accent }]} numberOfLines={1}>
             {artisan.craftSpecialty}
           </Text>
 
           <View style={styles.locationRow}>
-            <Ionicons name="location-outline" size={14} color={Palette.textSecondary} />
-            <Text style={styles.location} numberOfLines={1}>
+            <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
+            <Text style={[styles.location, { color: colors.textSecondary }]} numberOfLines={1}>
               {artisan.location}
             </Text>
           </View>
@@ -77,11 +79,11 @@ export function ProductArtisanCard({
           {onPressViewProfile ? (
             <Pressable
               onPress={() => onPressViewProfile(artisan)}
-              style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.profileButton, { backgroundColor: colors.backgroundSelected }, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel={`View artisan details for ${artisan.businessName}`}>
-              <Text style={styles.profileButtonText}>About This Workshop</Text>
-              <Ionicons name="arrow-forward" size={14} color={Palette.forestGreen} />
+              <Text style={[styles.profileButtonText, { color: colors.secondaryAccent }]}>About This Workshop</Text>
+              <Ionicons name="arrow-forward" size={14} color={colors.secondaryAccent} />
             </Pressable>
           ) : null}
         </View>

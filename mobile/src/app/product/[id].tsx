@@ -26,6 +26,7 @@ import {
 import { ProductQuantitySelector } from '@/components/product/ProductQuantitySelector';
 import { ProductVariationSelector } from '@/components/product/ProductVariationSelector';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import {
   CartProductVariationGroup,
@@ -109,6 +110,7 @@ export default function ProductDetailsScreen() {
 }
 
 function ProductDetailsContent({ productId }: { productId: string }) {
+  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { isAuthenticated, user } = useAuth();
   const { isFavorite, toggleFavorite } = useFavorites();
@@ -275,7 +277,7 @@ function ProductDetailsContent({ productId }: { productId: string }) {
 
   if (loading && !product) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
         <ProductDetailsHeader
           onPressBack={handleGoBack}
           isFavorite={false}
@@ -285,10 +287,10 @@ function ProductDetailsContent({ productId }: { productId: string }) {
         />
 
         <View style={styles.notFoundWrapper}>
-          <View style={styles.notFoundCard}>
-            <ActivityIndicator size="large" color={Palette.terracotta} />
-            <Text style={styles.notFoundTitle}>Loading Craft Details</Text>
-            <Text style={styles.notFoundText}>
+          <View style={[styles.notFoundCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <ActivityIndicator size="large" color={colors.accent} />
+            <Text style={[styles.notFoundTitle, { color: colors.text }]}>Loading Craft Details</Text>
+            <Text style={[styles.notFoundText, { color: colors.textSecondary }]}>
               Fetching product details, images, and available variants...
             </Text>
           </View>
@@ -299,7 +301,7 @@ function ProductDetailsContent({ productId }: { productId: string }) {
 
   if (notFound || (error && !product) || !product) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
         <ProductDetailsHeader
           onPressBack={handleGoBack}
           isFavorite={false}
@@ -309,39 +311,39 @@ function ProductDetailsContent({ productId }: { productId: string }) {
         />
 
         <View style={styles.notFoundWrapper}>
-          <View style={styles.notFoundCard}>
+          <View style={[styles.notFoundCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
             <Ionicons
               name={notFound ? 'search-outline' : 'cloud-offline-outline'}
               size={34}
-              color={Palette.terracotta}
+              color={colors.accent}
             />
-            <Text style={styles.notFoundTitle}>
+            <Text style={[styles.notFoundTitle, { color: colors.text }]}>
               {notFound ? 'Craft Not Found' : 'Could Not Load Product'}
             </Text>
-            <Text style={styles.notFoundText}>
+            <Text style={[styles.notFoundText, { color: colors.textSecondary }]}>
               {error ?? 'We could not find a published craft matching this identifier.'}
             </Text>
             <View style={styles.errorActions}>
               {!notFound && isValidUuid(productId) ? (
                 <Pressable
                   onPress={() => void loadProduct()}
-                  style={({ pressed }) => [styles.returnButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.returnButton, { backgroundColor: colors.accent }, pressed && styles.pressed]}
                   accessibilityRole="button"
                   accessibilityLabel="Retry loading product">
-                  <Text style={styles.returnButtonText}>Retry</Text>
+                  <Text style={[styles.returnButtonText, { color: colors.background }]}>Retry</Text>
                 </Pressable>
               ) : null}
               <Pressable
                 onPress={() => router.replace('/')}
                 style={({ pressed }) => [
-                  notFound ? styles.returnButton : styles.secondaryButton,
+                  notFound ? [styles.returnButton, { backgroundColor: colors.accent }] : [styles.secondaryButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }],
                   pressed && styles.pressed,
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Return to Home screen">
                 <Text
                   style={
-                    notFound ? styles.returnButtonText : styles.secondaryButtonText
+                    notFound ? [styles.returnButtonText, { color: colors.background }] : [styles.secondaryButtonText, { color: colors.text }]
                   }>
                   Return to Home
                 </Text>
@@ -496,7 +498,7 @@ function ProductDetailsContent({ productId }: { productId: string }) {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <ProductDetailsHeader
         onPressBack={handleGoBack}
         isFavorite={favorite}
@@ -513,7 +515,7 @@ function ProductDetailsContent({ productId }: { productId: string }) {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void loadProduct({ isRefresh: true })}
-            tintColor={Palette.terracotta}
+            tintColor={colors.accent}
           />
         }>
         <View style={styles.innerColumn}>
@@ -521,37 +523,37 @@ function ProductDetailsContent({ productId }: { productId: string }) {
 
           <View style={styles.infoSection}>
             <View style={styles.badgesRow}>
-              <View style={styles.categoryPill}>
-                <Text style={styles.categoryPillText}>{product.category.name}</Text>
+              <View style={[styles.categoryPill, { backgroundColor: colors.backgroundSelected }]}>
+                <Text style={[styles.categoryPillText, { color: colors.accent }]}>{product.category.name}</Text>
               </View>
 
               {product.is_handmade ? (
-                <View style={styles.handmadePill}>
+                <View style={[styles.handmadePill, { backgroundColor: colors.backgroundSelected }]}>
                   <Ionicons
                     name="sparkles-outline"
                     size={13}
-                    color={Palette.forestGreen}
+                    color={colors.secondaryAccent}
                   />
-                  <Text style={styles.handmadePillText}>Handmade in Ethiopia</Text>
+                  <Text style={[styles.handmadePillText, { color: colors.secondaryAccent }]}>Handmade in Ethiopia</Text>
                 </View>
               ) : null}
             </View>
 
-            <Text style={styles.productName}>{product.name}</Text>
+            <Text style={[styles.productName, { color: colors.text }]}>{product.name}</Text>
 
             <View style={styles.priceRow}>
-              <Text style={styles.price}>{formatEtbPrice(displayedPrice)}</Text>
+              <Text style={[styles.price, { color: colors.secondaryAccent }]}>{formatEtbPrice(displayedPrice)}</Text>
               <View
                 style={[
                   styles.stockBadge,
-                  isVariantAvailable ? styles.stockBadgeIn : styles.stockBadgeOut,
+                  isVariantAvailable ? [styles.stockBadgeIn, { backgroundColor: colors.backgroundSelected }] : [styles.stockBadgeOut, { backgroundColor: colors.backgroundSelected }],
                 ]}>
                 <Text
                   style={[
                     styles.stockBadgeText,
                     isVariantAvailable
-                      ? styles.stockBadgeTextIn
-                      : styles.stockBadgeTextOut,
+                      ? [styles.stockBadgeTextIn, { color: colors.secondaryAccent }]
+                      : [styles.stockBadgeTextOut, { color: colors.accent }],
                   ]}>
                   {!selectedVariant
                     ? missingRequiredGroups.length > 0
@@ -567,32 +569,32 @@ function ProductDetailsContent({ productId }: { productId: string }) {
             </View>
 
             {selectedVariant && selectedVariant.title !== 'Standard' ? (
-              <Text style={styles.variantSubtitle}>
+              <Text style={[styles.variantSubtitle, { color: colors.textSecondary }]}>
                 Selected variant: {selectedVariant.title}
               </Text>
             ) : null}
 
-            <Text style={styles.summaryDescription}>{product.description}</Text>
+            <Text style={[styles.summaryDescription, { color: colors.textSecondary }]}>{product.description}</Text>
 
             <View style={styles.metaStrip}>
               <View style={styles.metaItem}>
-                <Ionicons name="person-outline" size={14} color={Palette.textSecondary} />
-                <Text style={styles.metaText}>{product.artisan.business_name}</Text>
+                <Ionicons name="person-outline" size={14} color={colors.textSecondary} />
+                <Text style={[styles.metaText, { color: colors.textSecondary }]}>{product.artisan.business_name}</Text>
               </View>
               <View style={styles.metaItem}>
-                <Ionicons name="location-outline" size={14} color={Palette.textSecondary} />
-                <Text style={styles.metaText}>{product.origin_region}</Text>
+                <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
+                <Text style={[styles.metaText, { color: colors.textSecondary }]}>{product.origin_region}</Text>
               </View>
             </View>
 
             {!product.artisan.is_accepting_orders ? (
-              <View style={styles.pausedBanner}>
+              <View style={[styles.pausedBanner, { backgroundColor: colors.backgroundSelected }]}>
                 <Ionicons
                   name="pause-circle-outline"
                   size={16}
-                  color={Palette.terracottaDark}
+                  color={colors.accent}
                 />
-                <Text style={styles.pausedBannerText}>
+                <Text style={[styles.pausedBannerText, { color: colors.textSecondary }]}>
                   This workshop currently has new orders paused.
                 </Text>
               </View>
@@ -631,15 +633,16 @@ function ProductDetailsContent({ productId }: { productId: string }) {
         </View>
       </ScrollView>
 
-      <View style={[styles.bottomBarWrapper, { paddingBottom: bottomPadding }]}>
+      <View style={[styles.bottomBarWrapper, { backgroundColor: colors.backgroundElement, borderTopColor: colors.border, paddingBottom: bottomPadding }]}>
         <View style={styles.bottomBarInner}>
           {feedback ? (
             <View
               style={[
                 styles.feedbackBanner,
-                feedback.tone === 'success' && styles.feedbackSuccess,
-                feedback.tone === 'error' && styles.feedbackError,
-                feedback.tone === 'info' && styles.feedbackInfo,
+                { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                feedback.tone === 'success' && [styles.feedbackSuccess, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }],
+                feedback.tone === 'error' && [styles.feedbackError, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }],
+                feedback.tone === 'info' && [styles.feedbackInfo, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }],
               ]}>
               <Ionicons
                 name={
@@ -652,29 +655,29 @@ function ProductDetailsContent({ productId }: { productId: string }) {
                 size={17}
                 color={
                   feedback.tone === 'success'
-                    ? Palette.forestGreen
+                    ? colors.secondaryAccent
                     : feedback.tone === 'error'
-                      ? Palette.error
-                      : Palette.terracottaDark
+                      ? colors.accent
+                      : colors.textSecondary
                 }
               />
-              <Text style={styles.feedbackText}>{feedback.message}</Text>
+              <Text style={[styles.feedbackText, { color: colors.text }]}>{feedback.message}</Text>
             </View>
           ) : missingRequiredGroups.length > 0 ? (
-            <Text style={styles.helperHint}>
+            <Text style={[styles.helperHint, { color: colors.accent }]}>
               Select required options:{' '}
               {missingRequiredGroups.map((group) => group.name).join(', ')}
             </Text>
           ) : isNonCustomerRole ? (
-            <Text style={styles.helperHint}>
+            <Text style={[styles.helperHint, { color: colors.accent }]}>
               Shopping cart actions require a customer account.
             </Text>
           ) : isGuest && variantReadyForPurchase ? (
-            <Text style={styles.helperHint}>
+            <Text style={[styles.helperHint, { color: colors.accent }]}>
               Sign in with a customer account to save items in your cart.
             </Text>
           ) : inCartQuantity > 0 ? (
-            <Text style={styles.helperHint}>
+            <Text style={[styles.helperHint, { color: colors.accent }]}>
               Already in cart: {inCartQuantity}
             </Text>
           ) : null}
@@ -684,14 +687,15 @@ function ProductDetailsContent({ productId }: { productId: string }) {
             onPress={() => void handleAddToCart()}
             style={({ pressed }) => [
               styles.addToCartButton,
-              !canPressPrimaryAction && styles.addToCartButtonDisabled,
+              { backgroundColor: colors.accent },
+              !canPressPrimaryAction && [styles.addToCartButtonDisabled, { backgroundColor: colors.textSecondary }],
               pressed && canPressPrimaryAction && styles.pressed,
             ]}
             accessibilityRole="button"
             accessibilityState={{ disabled: !canPressPrimaryAction, busy: addingToCart }}
             accessibilityLabel={ctaLabel}>
             {addingToCart ? (
-              <ActivityIndicator size="small" color={Palette.surface} />
+              <ActivityIndicator size="small" color={colors.background} />
             ) : (
               <Ionicons
                 name={
@@ -702,10 +706,10 @@ function ProductDetailsContent({ productId }: { productId: string }) {
                       : 'close-circle-outline'
                 }
                 size={20}
-                color={Palette.surface}
+                color={colors.background}
               />
             )}
-            <Text style={styles.addToCartText}>{ctaLabel}</Text>
+            <Text style={[styles.addToCartText, { color: colors.background }]}>{ctaLabel}</Text>
           </Pressable>
         </View>
       </View>

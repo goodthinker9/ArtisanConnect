@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { MAX_CART_ITEM_QUANTITY } from '@/types/cart';
 
 interface ProductQuantitySelectorProps {
@@ -20,6 +21,7 @@ export function ProductQuantitySelector({
   onDecrement,
   disabled = false,
 }: ProductQuantitySelectorProps) {
+  const colors = useThemeColors();
   const isOutOfStock = stockQuantity <= 0;
   const maxSelectable = Math.min(stockQuantity, MAX_CART_ITEM_QUANTITY);
   const canDecrement = !disabled && !isOutOfStock && quantity > 1;
@@ -28,8 +30,8 @@ export function ProductQuantitySelector({
   return (
     <View style={styles.section}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>Quantity</Text>
-        <Text style={[styles.stockText, isOutOfStock && styles.outOfStockText]}>
+        <Text style={[styles.title, { color: colors.text }]}>Quantity</Text>
+        <Text style={[styles.stockText, { color: colors.secondaryAccent }, isOutOfStock && [styles.outOfStockText, { color: colors.accent }]]}>
           {isOutOfStock
             ? 'Out of stock'
             : stockQuantity > MAX_CART_ITEM_QUANTITY
@@ -39,15 +41,15 @@ export function ProductQuantitySelector({
       </View>
 
       {isOutOfStock ? (
-        <View style={styles.outOfStockBanner}>
-          <Ionicons name="alert-circle-outline" size={18} color={Palette.terracotta} />
-          <Text style={styles.outOfStockMessage}>
+        <View style={[styles.outOfStockBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+          <Ionicons name="alert-circle-outline" size={18} color={colors.accent} />
+          <Text style={[styles.outOfStockMessage, { color: colors.textSecondary }]}>
             This item is currently out of stock and cannot be added to your cart.
           </Text>
         </View>
       ) : (
         <View style={styles.stepperRow}>
-          <View style={styles.stepper}>
+          <View style={[styles.stepper, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
             <Pressable
               disabled={!canDecrement}
               onPress={onDecrement}
@@ -62,12 +64,12 @@ export function ProductQuantitySelector({
               <Ionicons
                 name="remove"
                 size={18}
-                color={canDecrement ? Palette.charcoal : Palette.textMuted}
+                color={canDecrement ? colors.text : colors.textSecondary}
               />
             </Pressable>
 
-            <View style={styles.qtyBox}>
-              <Text style={styles.qtyText} accessibilityLabel={`Selected quantity ${quantity}`}>
+            <View style={[styles.qtyBox, { borderColor: colors.border }]}>
+              <Text style={[styles.qtyText, { color: colors.text }]} accessibilityLabel={`Selected quantity ${quantity}`}>
                 {quantity}
               </Text>
             </View>
@@ -86,7 +88,7 @@ export function ProductQuantitySelector({
               <Ionicons
                 name="add"
                 size={18}
-                color={canIncrement ? Palette.charcoal : Palette.textMuted}
+                color={canIncrement ? colors.text : colors.textSecondary}
               />
             </Pressable>
           </View>
