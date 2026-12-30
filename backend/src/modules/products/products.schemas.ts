@@ -11,7 +11,7 @@ const optionalNonEmptyNumber = z.preprocess((value) => {
   return value;
 }, z.coerce.number().finite('Price filter must be a finite number.').min(0, 'Price filter cannot be negative.').max(100000000, 'Price filter exceeds the maximum allowed value.').optional());
 
-export const PUBLIC_PRODUCT_SORTS = ['newest', 'price_asc', 'price_desc'] as const;
+export const PUBLIC_PRODUCT_SORTS = ['newest', 'price_asc', 'price_desc', 'newest_images_first'] as const;
 export type PublicProductSort = (typeof PUBLIC_PRODUCT_SORTS)[number];
 
 export const publicProductIdParamSchema = z.object({

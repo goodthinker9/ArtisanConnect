@@ -666,7 +666,47 @@ export async function runPhase2cPublicProductsTests(closePool = false): Promise<
       (sortDesc.json.data.products as any[]).map((p) => p.id),
       [pubHighId, pubMidId, pubLowPausedId]
     );
-    pass('Sorting modes newest, price_asc, and price_desc work accurately');
+    const pubImagePriorityOldId = await insertProduct({
+      artisanProfileId: approvedArtisan.profileId,
+      categoryId: catPrimaryId,
+      name: `Image Priority Old ${suffix}`,
+      description: `Older image-bearing product ${suffix}`,
+      price: 1000,
+      originRegion: 'Addis Ababa',
+      status: 'published',
+      publishedAt: '2026-12-19T08:00:00.000Z',
+      stockQuantity: 1,
+    });
+
+    const pubImagePriorityNewNoImageId = await insertProduct({
+      artisanProfileId: approvedArtisan.profileId,
+      categoryId: catPrimaryId,
+      name: `Image Priority New No Image ${suffix}`,
+      description: `Newer imageless product ${suffix}`,
+      price: 1000,
+      originRegion: 'Addis Ababa',
+      status: 'published',
+      publishedAt: '2026-12-19T13:00:00.000Z',
+      stockQuantity: 1,
+    });
+
+    await directClient.query(
+      `INSERT INTO public.product_images (product_id, storage_bucket, storage_path, alt_text, display_order, is_primary)
+       VALUES ($1, 'product-images', $2, 'Old priority image', 0, TRUE)`,
+      [pubImagePriorityOldId, `${approvedArtisan.user.id}/priority-old.jpg`]
+    );
+
+    const sortImagesFirst = await apiRequest(
+      baseUrl,
+      'GET',
+      `/api/v1/products?category_id=${catPrimaryId}&sort=newest_images_first`
+    );
+    assert.strictEqual(sortImagesFirst.status, 200);
+    assert.deepStrictEqual(
+      (sortImagesFirst.json.data.products as any[]).map((p) => p.id),
+      [pubHighId, pubImagePriorityOldId, pubImagePriorityNewNoImageId, pubMidId, pubLowPausedId]
+    );
+    pass('Sorting modes newest, price_asc, price_desc, and newest_images_first work accurately');
 
     // 17. Pagination & total counts
     const page1 = await apiRequest(baseUrl, 'GET', `/api/v1/products?category_id=${catPrimaryId}&page=1&limit=2`);
@@ -675,13 +715,13 @@ export async function runPhase2cPublicProductsTests(closePool = false): Promise<
     assert.deepStrictEqual(page1.json.data.pagination, {
       page: 1,
       limit: 2,
-      total: 3,
-      total_pages: 2,
+      total: 5,
+      total_pages: 3,
     });
     const page2 = await apiRequest(baseUrl, 'GET', `/api/v1/products?category_id=${catPrimaryId}&page=2&limit=2`);
     assert.strictEqual(page2.status, 200);
-    assert.strictEqual(page2.json.data.products.length, 1);
-    assert.strictEqual(page2.json.data.products[0].id, pubLowPausedId);
+    assert.strictEqual(page2.json.data.products.length, 2);
+    assert.strictEqual(page2.json.data.products[0].id, pubMidId);
     pass('Pagination and total counts are accurate');
 
     // 18 & 19. Invalid query params & invalid UUID return 400
@@ -720,6 +760,31 @@ export async function runPhase2cPublicProductsTests(closePool = false): Promise<
     assert.strictEqual(pausedSummary.artisan.is_accepting_orders, false);
     assert.strictEqual(pausedSummary.in_stock, true);
     pass('Imageless products, primary image selection, zero-stock in_stock=false, and paused-orders artisan verified');
+
+    const encodedPathProductId = await insertProduct({
+      artisanProfileId: approvedArtisan.profileId,
+      categoryId: catPrimaryId,
+      name: `Encoded Path Product ${suffix}`,
+      description: `Product with a spaced image path ${suffix}`,
+      price: 1234,
+      originRegion: 'Addis Ababa',
+      status: 'published',
+      publishedAt: '2026-12-19T07:00:00.000Z',
+      stockQuantity: 1,
+    });
+    await directClient.query(
+      `INSERT INTO public.product_images (product_id, storage_bucket, storage_path, alt_text, display_order, is_primary)
+       VALUES ($1, 'product-images', $2, 'Spaced image', 0, TRUE)`,
+      [encodedPathProductId, `${approvedArtisan.user.id}/my image (1).jpg`]
+    );
+    const encodedPathDetail = await apiRequest(baseUrl, 'GET', `/api/v1/products/${encodedPathProductId}`);
+    assert.strictEqual(encodedPathDetail.status, 200);
+    assert.ok(
+      (encodedPathDetail.json.data.product.images[0].image_url as string).includes(
+        'my%20image%20(1).jpg'
+      )
+    );
+    pass('Storage paths with spaces and special characters are URL-encoded');
 
     console.log('\nAll Phase 2C Public Products API tests passed cleanly!');
   } finally {
