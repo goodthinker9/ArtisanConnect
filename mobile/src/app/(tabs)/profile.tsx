@@ -1,5 +1,7 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useThemeColors } from '@/context/ThemeContext';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthButton } from '@/components/auth/AuthButton';
@@ -7,6 +9,7 @@ import { GuestSignInPanel } from '@/components/auth/GuestSignInPanel';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import {
   CardShadow,
+  Colors,
   FontFamilies,
   MaxContentWidth,
   Palette,
@@ -68,6 +71,7 @@ function humanizeStatus(value: string): string {
 export default function ProfileScreen() {
   const { isAuthenticated, user, artisanProfile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
+  const colors = useThemeColors();
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -81,11 +85,20 @@ export default function ProfileScreen() {
 
   if (!isAuthenticated || !user) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView
+        testID="profile-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Profile</Text>
-          <View style={styles.guestBadge}>
-            <Text style={styles.guestBadgeText}>Guest</Text>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>Profile</Text>
+          <View
+            style={[
+              styles.guestBadge,
+              { backgroundColor: colors.backgroundElement },
+            ]}>
+            <Text style={[styles.guestBadgeText, { color: colors.textSecondary }]}>
+              Guest
+            </Text>
           </View>
         </View>
         <TibebAccentStrip />
@@ -110,63 +123,197 @@ export default function ProfileScreen() {
   const canManageShop = isEligibleArtisanShopUser(user, artisanProfile);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="profile-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Profile</Text>
-        <View style={styles.roleBadge}>
-          <Text style={styles.roleBadgeText}>{roleLabel}</Text>
+        <Text style={[styles.headerTitle, { color: colors.text }]}>Profile</Text>
+        <View
+          style={[
+            styles.roleBadge,
+            { backgroundColor: colors.backgroundElement },
+          ]}>
+          <Text style={[styles.roleBadgeText, { color: colors.secondaryAccent }]}>
+            {roleLabel}
+          </Text>
         </View>
       </View>
       <TibebAccentStrip />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
-          <View style={styles.card}>
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
             <View style={styles.identityRow}>
-              <View style={styles.avatarCircle}>
+              <View
+                style={[
+                  styles.avatarCircle,
+                  { backgroundColor: colors.secondaryAccent },
+                ]}>
                 <Text style={styles.avatarText}>{getInitials(user.full_name, user.email)}</Text>
               </View>
               <View style={styles.identityText}>
-                <Text style={styles.name}>{displayName}</Text>
-                <Text style={styles.email}>{user.email}</Text>
+                <Text style={[styles.name, { color: colors.text }]}>{displayName}</Text>
+                <Text style={[styles.email, { color: colors.textSecondary }]}>
+                  {user.email}
+                </Text>
                 <View style={styles.statusRow}>
-                  <View style={styles.activeDot} />
-                  <Text style={styles.activeText}>Active account</Text>
+                  <View
+                    style={[styles.activeDot, { backgroundColor: colors.secondaryAccent }]}
+                  />
+                  <Text style={[styles.activeText, { color: colors.secondaryAccent }]}>
+                    Active account
+                  </Text>
                 </View>
               </View>
             </View>
 
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
-            <Text style={styles.roleDescription}>{ROLE_DESCRIPTIONS[user.role]}</Text>
+            <Text style={[styles.roleDescription, { color: colors.textSecondary }]}>
+              {ROLE_DESCRIPTIONS[user.role]}
+            </Text>
           </View>
 
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Account Details</Text>
-            <View style={styles.card}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Account
+            </Text>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
               <DetailRow label="Role" value={roleLabel} />
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <DetailRow label="Account Status" value={humanizeStatus(user.account_status)} />
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <DetailRow label="Phone Number" value={user.phone_number || 'Not provided'} />
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <DetailRow label="Member Since" value={formatMemberSince(user.created_at)} />
+            </View>
+
+          </View>
+
+          <View style={styles.section} testID="account-actions-section">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Account Actions
+            </Text>
+            <Pressable
+              testID="sign-out-button"
+              onPress={handleSignOut}
+              disabled={signingOut}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out of your account"
+              style={({ pressed }) => [
+                styles.signOutRow,
+                { borderColor: colors.accent, backgroundColor: colors.backgroundElement },
+                pressed && !signingOut && styles.actionRowPressed,
+              ]}>
+              <View
+                style={[
+                  styles.actionIconCircle,
+                  { backgroundColor: colors.backgroundSelected },
+                ]}>
+                {signingOut ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Ionicons name="log-out-outline" size={18} color={colors.accent} />
+                )}
+              </View>
+              <Text style={[styles.signOutLabel, { color: colors.accent }]}>
+                Sign Out
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Shopping
+            </Text>
+            <View style={[styles.cardGroup, { borderColor: colors.border, backgroundColor: colors.backgroundElement }]}>
+
+              <ActionRow
+                icon="location-outline"
+                label="Saved Delivery Addresses"
+                onPress={() => router.push('/addresses')}
+              />
             </View>
           </View>
 
+          {user.role === 'customer' || artisanProfile || canManageShop ? (
+            <View style={styles.section}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Artisan Workspace
+              </Text>
+              <View style={[styles.cardGroup, { borderColor: colors.border, backgroundColor: colors.backgroundElement }]}>
+
+              {!artisanProfile && user.role === 'customer' ? (
+                <ActionRow
+                  icon="construct-outline"
+                  label="Become an Artisan"
+                  onPress={() => router.push('/artisan/apply')}
+                />
+              ) : null}
+
+              {canManageShop ? (
+                <ActionRow
+                  icon="storefront-outline"
+                  label="Manage Shop & Products"
+                  onPress={() => router.push('/artisan/products' as Href)}
+                />
+              ) : null}
+
+              {canManageShop ? (
+                <ActionRow
+                  icon="receipt-outline"
+                  label="Artisan Orders"
+                  onPress={() => router.push('/artisan/orders' as Href)}
+                />
+              ) : null}
+
+              {artisanProfile ? (
+                <ActionRow
+                  icon="create-outline"
+                  label="Manage Artisan Profile"
+                  onPress={() => router.push('/artisan/profile')}
+                />
+              ) : null}
+
+              {artisanProfile ? (
+                <ActionRow
+                  icon="shield-checkmark-outline"
+                  label="Verification Status"
+                  onPress={() => router.push('/artisan/verification')}
+                />
+              ) : null}
+              </View>
+            </View>
+          ) : null}
+
           {artisanProfile ? (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Artisan Profile</Text>
-              <View style={styles.card}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                Artisan Profile
+              </Text>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
                 <DetailRow label="Business Name" value={artisanProfile.business_name} />
-                <View style={styles.divider} />
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
                 <DetailRow label="Craft Specialty" value={artisanProfile.craft_specialty} />
-                <View style={styles.divider} />
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
                 <DetailRow
                   label="Verification"
                   value={humanizeStatus(artisanProfile.verification_status)}
                 />
-                <View style={styles.divider} />
+                <View style={[styles.divider, { backgroundColor: colors.border }]} />
                 <DetailRow
                   label="Accepting Orders"
                   value={artisanProfile.is_accepting_orders ? 'Yes' : 'No'}
@@ -175,84 +322,83 @@ export default function ProfileScreen() {
             </View>
           ) : null}
 
-          {!artisanProfile && user.role === 'customer' ? (
-            <AuthButton
-              label="Become an Artisan"
-              onPress={() => router.push('/artisan/apply')}
-              icon="construct-outline"
-              accessibilityLabel="Become an artisan"
-            />
-          ) : null}
-
-          {canManageShop ? (
-            <AuthButton
-              label="Manage Shop & Products"
-              onPress={() => router.push('/artisan/products' as Href)}
-              icon="storefront-outline"
-              accessibilityLabel="Manage shop and products"
-            />
-          ) : null}
-
-          {canManageShop ? (
-            <AuthButton
-              label="Artisan Orders"
-              onPress={() => router.push('/artisan/orders' as Href)}
-              icon="receipt-outline"
-              accessibilityLabel="View artisan orders"
-            />
-          ) : null}
-
-          {artisanProfile ? (
-            <AuthButton
-              label="Manage Artisan Profile"
-              variant="secondary"
-              onPress={() => router.push('/artisan/profile')}
-              icon="create-outline"
-              accessibilityLabel="Manage artisan profile"
-            />
-          ) : null}
-
-          {artisanProfile ? (
-            <AuthButton
-              label="Verification Status"
-              variant="secondary"
-              onPress={() => router.push('/artisan/verification')}
-              icon="shield-checkmark-outline"
-              accessibilityLabel="View verification status"
-            />
-          ) : null}
-
-          <AuthButton
-            label="Saved Delivery Addresses"
-            variant="secondary"
-            onPress={() => router.push('/addresses')}
-            icon="location-outline"
-            accessibilityLabel="Manage saved delivery addresses"
-          />
-
-          <AuthButton
-            label="Sign Out"
-            variant="secondary"
-            onPress={handleSignOut}
-            loading={signingOut}
-            icon="log-out-outline"
-            accessibilityLabel="Sign out of your account"
-          />
-
-          <Text style={styles.footnote}>
-            Your role and account status come from the ArtisanConnect server.
-          </Text>
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              Support & Information
+            </Text>
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Text style={[styles.footnote, { color: colors.textSecondary }]}>
+                Your role and account status come from the ArtisanConnect server.
+              </Text>
+            </View>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+function ActionRow({
+  icon,
+  label,
+  description,
+  onPress,
+  destructive = false,
+  testID,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  description?: string;
+  onPress: () => void;
+  destructive?: boolean;
+  testID?: string;
+}) {
+  const colors = useThemeColors();
+  const color = destructive ? colors.accent : colors.text;
+  const iconColor = destructive ? colors.accent : colors.secondaryAccent;
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.actionRow,
+        { backgroundColor: colors.backgroundElement, borderBottomColor: colors.border },
+        pressed && styles.actionRowPressed,
+      ]}>
+      <View
+        style={[
+          styles.actionIconCircle,
+          { backgroundColor: colors.backgroundSelected },
+        ]}>
+        <Ionicons name={icon} size={18} color={iconColor} />
+      </View>
+      <View style={styles.actionRowCopy}>
+        <Text style={[styles.actionRowLabel, { color }]}>{label}</Text>
+        {description ? (
+          <Text style={[styles.actionRowDescription, { color: colors.textSecondary }]}>
+            {description}
+          </Text>
+        ) : null}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+    </Pressable>
+  );
+}
+
 function DetailRow({ label, value }: { label: string; value: string }) {
+  const colors = useThemeColors();
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text style={styles.detailValue}>{value}</Text>
+      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>
+        {label}
+      </Text>
+      <Text style={[styles.detailValue, { color: colors.text }]}>{value}</Text>
     </View>
   );
 }
@@ -407,5 +553,129 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: Palette.textMuted,
     textAlign: 'center',
+  },
+  preferenceTitle: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 15,
+    color: Palette.charcoal,
+  },
+  preferenceDescription: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.textSecondary,
+  },
+  appearanceOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.surface,
+    padding: Spacing.md,
+  },
+  appearanceOptionSelected: {
+    borderColor: Palette.terracotta,
+    backgroundColor: Palette.terracottaSoft,
+  },
+  appearanceOptionPressed: {
+    opacity: 0.85,
+  },
+  appearanceOptionCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  appearanceOptionLabel: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14,
+    color: Palette.charcoal,
+  },
+  appearanceOptionLabelSelected: {
+    color: Palette.terracottaDark,
+  },
+  appearanceOptionDescription: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Palette.textSecondary,
+  },
+  fieldError: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    color: Palette.error,
+  },
+  appearanceRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    justifyContent: 'space-between',
+  },
+  appearanceIconButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
+  },
+  appearanceIconButtonSelected: {
+    borderWidth: 2,
+  },
+  appearanceIconLabel: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 11,
+  },
+  cardGroup: {
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    overflow: 'hidden',
+    gap: 0,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.border,
+  },
+  actionRowPressed: {
+    opacity: 0.85,
+  },
+  actionIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionRowCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  actionRowLabel: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14,
+  },
+  actionRowDescription: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  signOutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+  },
+  signOutLabel: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14,
   },
 });

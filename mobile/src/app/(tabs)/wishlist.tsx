@@ -17,6 +17,7 @@ import { ProductGrid } from '@/components/home/ProductGrid';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/FavoritesContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import {
   ApiError,
   formatCatalogError,
@@ -49,6 +50,9 @@ function toCardFromDetail(product: PublicProductDetail): CatalogProductCardItem 
 
 export default function WishlistScreen() {
   const { favoriteIds, isFavorite, toggleFavorite } = useFavorites();
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
 
   const [products, setProducts] = useState<PublicProductDetail[]>([]);
   const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
@@ -161,11 +165,16 @@ export default function WishlistScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="wishlist-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Wishlist</Text>
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>
+        <Text style={[styles.headerTitle, isDark && { color: colors.text }]}>Wishlist</Text>
+        <View
+          testID="wishlist-count-badge"
+          style={[styles.badge, isDark && { backgroundColor: colors.backgroundSelected }]}>
+          <Text style={[styles.badgeText, isDark && { color: colors.secondaryAccent }]}>
             {favoriteIds.length} {favoriteIds.length === 1 ? 'Saved' : 'Saved'}
           </Text>
         </View>
@@ -178,41 +187,61 @@ export default function WishlistScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void loadFavorites({ isRefresh: true })}
-            tintColor={Palette.terracotta}
+            tintColor={isDark ? colors.accent : Palette.terracotta}
           />
         }>
         <View style={styles.innerColumn}>
           {favoriteIds.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="heart-outline" size={32} color={Palette.terracotta} />
-              <Text style={styles.emptyTitle}>No saved crafts yet</Text>
-              <Text style={styles.emptyBody}>
+            <View
+              testID="wishlist-empty-card"
+              style={[
+                styles.emptyCard,
+                isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Ionicons name="heart-outline" size={32} color={isDark ? colors.accent : Palette.terracotta} />
+              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>No saved crafts yet</Text>
+              <Text style={[styles.emptyBody, isDark && { color: colors.textSecondary }]}>
                 Tap the heart icon on any craft on Home or Explore to save it to your
                 wishlist.
               </Text>
               <Pressable
+                testID="wishlist-browse-cta"
                 onPress={() => router.navigate('/')}
-                style={({ pressed }) => [styles.ctaButton, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.ctaButton,
+                  isDark && { backgroundColor: colors.accent },
+                  pressed && styles.pressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Browse Home screen">
-                <Text style={styles.ctaText}>Browse Home</Text>
+                <Text style={[styles.ctaText, { color: Palette.surface }]}>Browse Home</Text>
               </Pressable>
             </View>
           ) : loading && products.length === 0 && unavailableIds.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <ActivityIndicator size="large" color={Palette.terracotta} />
-              <Text style={styles.emptyTitle}>Loading Saved Crafts...</Text>
-              <Text style={styles.emptyBody}>
+            <View
+              testID="wishlist-loading-card"
+              style={[
+                styles.emptyCard,
+                isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <ActivityIndicator size="large" color={isDark ? colors.accent : Palette.terracotta} />
+              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>Loading Saved Crafts...</Text>
+              <Text style={[styles.emptyBody, isDark && { color: colors.textSecondary }]}>
                 Checking live product availability for your wishlist items.
               </Text>
             </View>
           ) : (
             <>
               {error ? (
-                <View style={styles.noticeBanner}>
-                  <Text style={styles.noticeText}>{error}</Text>
+                <View
+                  testID="wishlist-notice-banner"
+                  style={[
+                    styles.noticeBanner,
+                    isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                  ]}>
+                  <Text style={[styles.noticeText, isDark && { color: colors.text }]}>{error}</Text>
                   <Pressable onPress={() => void loadFavorites()}>
-                    <Text style={styles.noticeAction}>Retry</Text>
+                    <Text style={[styles.noticeAction, isDark && { color: colors.accent }]}>Retry</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -229,28 +258,43 @@ export default function WishlistScreen() {
               ) : null}
 
               {unavailableIds.length > 0 ? (
-                <View style={styles.unavailableCard}>
-                  <Text style={styles.unavailableTitle}>
+                <View
+                  testID="wishlist-unavailable-card"
+                  style={[
+                    styles.unavailableCard,
+                    isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}>
+                  <Text style={[styles.unavailableTitle, isDark && { color: colors.text }]}>
                     Unavailable Saved Items ({unavailableIds.length})
                   </Text>
-                  <Text style={styles.unavailableBody}>
+                  <Text style={[styles.unavailableBody, isDark && { color: colors.textSecondary }]}>
                     {unavailableIds.length === 1
                       ? 'One saved craft is no longer published or available in the marketplace.'
                       : `${unavailableIds.length} saved crafts are no longer published or available in the marketplace.`}
                   </Text>
                   <View style={styles.unavailableList}>
                     {unavailableIds.map((id) => (
-                      <View key={id} style={styles.unavailableRow}>
-                        <Text style={styles.unavailableId} numberOfLines={1}>
+                      <View
+                        key={id}
+                        testID={`wishlist-unavailable-row-${id}`}
+                        style={[
+                          styles.unavailableRow,
+                          isDark && { backgroundColor: colors.backgroundSelected },
+                        ]}>
+                        <Text
+                          style={[styles.unavailableId, isDark && { color: colors.textSecondary }]}
+                          numberOfLines={1}>
                           Product unavailable
                         </Text>
                         <Pressable
+                          testID={`wishlist-remove-${id}`}
                           onPress={() => toggleFavorite(id)}
                           style={({ pressed }) => [
                             styles.removeButton,
+                            isDark && { backgroundColor: colors.backgroundElement },
                             pressed && styles.pressed,
                           ]}>
-                          <Text style={styles.removeButtonText}>Remove</Text>
+                          <Text style={[styles.removeButtonText, isDark && { color: colors.accent }]}>Remove</Text>
                         </Pressable>
                       </View>
                     ))}
