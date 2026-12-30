@@ -16,6 +16,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 
 const ONBOARDING_FEATURES: {
   icon: keyof typeof Ionicons.glyphMap;
@@ -40,6 +41,9 @@ const ONBOARDING_FEATURES: {
 ];
 
 export default function OnboardingScreen() {
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
   const { completeOnboarding } = useAuth();
   const [finishing, setFinishing] = useState(false);
 
@@ -59,7 +63,10 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView
+      testID="onboarding-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
@@ -69,26 +76,54 @@ export default function OnboardingScreen() {
             <TibebAccentStrip />
           </View>
 
-          <View style={styles.heroCard}>
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>Made in Ethiopia</Text>
+          <View
+            testID="onboarding-hero-card"
+            style={[
+              styles.heroCard,
+              isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <View
+              testID="onboarding-badge"
+              style={[styles.badge, isDark && { backgroundColor: colors.backgroundSelected }]}>
+              <Text style={[styles.badgeText, isDark && { color: colors.accent }]}>
+                Made in Ethiopia
+              </Text>
             </View>
 
-            <Text style={styles.title}>Discover Ethiopia&apos;s Finest Handmade Crafts</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, isDark && { color: colors.text }]}>
+              Discover Ethiopia&apos;s Finest Handmade Crafts
+            </Text>
+            <Text style={[styles.subtitle, isDark && { color: colors.textSecondary }]}>
               ArtisanConnect brings together weavers, potters, and artisans from across Ethiopia in
               one warm marketplace.
             </Text>
 
             <View style={styles.featureList}>
-              {ONBOARDING_FEATURES.map((feature) => (
+              {ONBOARDING_FEATURES.map((feature, index) => (
                 <View key={feature.title} style={styles.featureRow}>
-                  <View style={styles.iconCircle}>
-                    <Ionicons name={feature.icon} size={19} color={Palette.forestGreen} />
+                  <View
+                    testID={`onboarding-feature-icon-circle-${index}`}
+                    style={[
+                      styles.iconCircle,
+                      isDark && { backgroundColor: colors.backgroundSelected },
+                    ]}>
+                    <Ionicons
+                      name={feature.icon}
+                      size={19}
+                      color={isDark ? colors.secondaryAccent : Palette.forestGreen}
+                    />
                   </View>
                   <View style={styles.featureTextBlock}>
-                    <Text style={styles.featureTitle}>{feature.title}</Text>
-                    <Text style={styles.featureDescription}>{feature.description}</Text>
+                    <Text style={[styles.featureTitle, isDark && { color: colors.text }]}>
+                      {feature.title}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.featureDescription,
+                        isDark && { color: colors.textSecondary },
+                      ]}>
+                      {feature.description}
+                    </Text>
                   </View>
                 </View>
               ))}
@@ -113,7 +148,7 @@ export default function OnboardingScreen() {
             />
           </View>
 
-          <Text style={styles.footnote}>
+          <Text style={[styles.footnote, isDark && { color: colors.textSecondary }]}>
             You can browse as a guest and sign in later from the Profile tab.
           </Text>
         </View>

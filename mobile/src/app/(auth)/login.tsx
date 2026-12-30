@@ -25,10 +25,15 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginScreen() {
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const { signIn, isConfigured } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -69,7 +74,10 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView
+      testID="login-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -85,23 +93,43 @@ export default function LoginScreen() {
             </View>
 
             <View style={styles.headingBlock}>
-              <Text style={styles.title}>Welcome Back</Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.title, isDark && { color: colors.text }]}>Welcome Back</Text>
+              <Text style={[styles.subtitle, isDark && { color: colors.textSecondary }]}>
                 Sign in to manage your ArtisanConnect account and checkout.
               </Text>
             </View>
 
             {!isConfigured ? (
-              <View style={styles.setupBanner}>
-                <Ionicons name="information-circle-outline" size={18} color={Palette.terracotta} />
-                <Text style={styles.setupBannerText}>
+              <View
+                testID="login-setup-banner"
+                style={[
+                  styles.setupBanner,
+                  isDark && {
+                    backgroundColor: colors.backgroundSelected,
+                    borderColor: colors.accent,
+                  },
+                ]}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={isDark ? colors.accent : Palette.terracotta}
+                />
+                <Text style={[styles.setupBannerText, isDark && { color: colors.accent }]}>
                   Authentication is not set up yet. Add your Supabase URL and publishable key to
                   mobile/.env, then restart the app.
                 </Text>
               </View>
             ) : null}
 
-            <View style={styles.card}>
+            <View
+              testID="login-card"
+              style={[
+                styles.card,
+                isDark && {
+                  backgroundColor: colors.backgroundElement,
+                  borderColor: colors.border,
+                },
+              ]}>
               <AuthTextField
                 label="Email Address"
                 value={email}
@@ -135,9 +163,23 @@ export default function LoginScreen() {
               />
 
               {formError ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                  <Text style={styles.errorBannerText}>{formError}</Text>
+                <View
+                  testID="login-error-banner"
+                  style={[
+                    styles.errorBanner,
+                    isDark && {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: errorColor,
+                    },
+                  ]}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={18}
+                    color={isDark ? errorColor : Palette.error}
+                  />
+                  <Text style={[styles.errorBannerText, isDark && { color: errorColor }]}>
+                    {formError}
+                  </Text>
                 </View>
               ) : null}
 
@@ -151,13 +193,17 @@ export default function LoginScreen() {
             </View>
 
             <View style={styles.footerBlock}>
-              <Text style={styles.footerText}>New to ArtisanConnect?</Text>
+              <Text style={[styles.footerText, isDark && { color: colors.textSecondary }]}>
+                New to ArtisanConnect?
+              </Text>
               <Pressable
                 onPress={() => router.replace('/sign-up')}
                 style={({ pressed }) => [styles.footerLinkButton, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Create a new account">
-                <Text style={styles.footerLink}>Create an account</Text>
+                <Text style={[styles.footerLink, isDark && { color: colors.accent }]}>
+                  Create an account
+                </Text>
               </Pressable>
             </View>
 
@@ -166,8 +212,14 @@ export default function LoginScreen() {
               style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
               accessibilityRole="button"
               accessibilityLabel="Continue browsing as a guest">
-              <Ionicons name="storefront-outline" size={16} color={Palette.forestGreen} />
-              <Text style={styles.guestButtonText}>Continue browsing as a guest</Text>
+              <Ionicons
+                name="storefront-outline"
+                size={16}
+                color={isDark ? colors.secondaryAccent : Palette.forestGreen}
+              />
+              <Text style={[styles.guestButtonText, isDark && { color: colors.secondaryAccent }]}>
+                Continue browsing as a guest
+              </Text>
             </Pressable>
           </View>
         </ScrollView>

@@ -15,8 +15,13 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 
 export default function AccountSuspendedScreen() {
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const { retryIdentityVerification, signOut } = useAuth();
   const [checking, setChecking] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -42,24 +47,38 @@ export default function AccountSuspendedScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView
+      testID="account-suspended-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}>
       <View style={styles.header}>
         <ArtisanConnectLogo />
       </View>
       <TibebAccentStrip />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="lock-closed-outline" size={30} color={Palette.error} />
+        <View
+          testID="account-suspended-card"
+          style={[
+            styles.card,
+            isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+          ]}>
+          <View
+            testID="account-suspended-icon-circle"
+            style={[styles.iconCircle, isDark && { backgroundColor: colors.backgroundSelected }]}>
+            <Ionicons
+              name="lock-closed-outline"
+              size={30}
+              color={isDark ? errorColor : Palette.error}
+            />
           </View>
 
-          <Text style={styles.title}>Account Suspended</Text>
-          <Text style={styles.description}>
+          <Text style={[styles.title, isDark && { color: colors.text }]}>Account Suspended</Text>
+          <Text style={[styles.description, isDark && { color: colors.textSecondary }]}>
             Your ArtisanConnect account is not active right now. Account features and checkout are
             unavailable until an administrator reactivates your account.
           </Text>
-          <Text style={styles.description}>
+          <Text style={[styles.description, isDark && { color: colors.textSecondary }]}>
             If you think this is a mistake, contact ArtisanConnect support.
           </Text>
 

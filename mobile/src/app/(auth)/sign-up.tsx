@@ -25,6 +25,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -36,6 +37,10 @@ interface FieldErrors {
 }
 
 export default function SignUpScreen() {
+  const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+  const isDark = resolvedTheme === 'dark';
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const { signUp, resendConfirmationEmail, isConfigured } = useAuth();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -131,7 +136,10 @@ export default function SignUpScreen() {
 
   if (confirmationEmail) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <SafeAreaView
+        testID="signup-screen"
+        style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+        edges={['top', 'bottom']}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.innerColumn}>
             <View style={styles.brandBlock}>
@@ -139,29 +147,82 @@ export default function SignUpScreen() {
               <TibebAccentStrip />
             </View>
 
-            <View style={styles.card}>
-              <View style={styles.confirmIconCircle}>
-                <Ionicons name="mail-open-outline" size={30} color={Palette.forestGreen} />
+            <View
+              testID="signup-card"
+              style={[
+                styles.card,
+                isDark && {
+                  backgroundColor: colors.backgroundElement,
+                  borderColor: colors.border,
+                },
+              ]}>
+              <View
+                testID="signup-confirm-icon-circle"
+                style={[
+                  styles.confirmIconCircle,
+                  isDark && { backgroundColor: colors.backgroundSelected },
+                ]}>
+                <Ionicons
+                  name="mail-open-outline"
+                  size={30}
+                  color={isDark ? colors.secondaryAccent : Palette.forestGreen}
+                />
               </View>
 
-              <Text style={styles.confirmTitle}>Check Your Email</Text>
-              <Text style={styles.confirmBody}>
+              <Text style={[styles.confirmTitle, isDark && { color: colors.text }]}>
+                Check Your Email
+              </Text>
+              <Text style={[styles.confirmBody, isDark && { color: colors.textSecondary }]}>
                 We sent a confirmation link to{' '}
-                <Text style={styles.confirmEmail}>{confirmationEmail}</Text>. Confirm your email
-                address, then sign in.
+                <Text style={[styles.confirmEmail, isDark && { color: colors.text }]}>
+                  {confirmationEmail}
+                </Text>
+                . Confirm your email address, then sign in.
               </Text>
 
               {resendMessage ? (
-                <View style={styles.successBanner}>
-                  <Ionicons name="checkmark-circle-outline" size={18} color={Palette.forestGreen} />
-                  <Text style={styles.successBannerText}>{resendMessage}</Text>
+                <View
+                  testID="signup-success-banner"
+                  style={[
+                    styles.successBanner,
+                    isDark && {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: colors.secondaryAccent,
+                    },
+                  ]}>
+                  <Ionicons
+                    name="checkmark-circle-outline"
+                    size={18}
+                    color={isDark ? colors.secondaryAccent : Palette.forestGreen}
+                  />
+                  <Text
+                    style={[
+                      styles.successBannerText,
+                      isDark && { color: colors.secondaryAccent },
+                    ]}>
+                    {resendMessage}
+                  </Text>
                 </View>
               ) : null}
 
               {resendError ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                  <Text style={styles.errorBannerText}>{resendError}</Text>
+                <View
+                  testID="signup-error-banner"
+                  style={[
+                    styles.errorBanner,
+                    isDark && {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: errorColor,
+                    },
+                  ]}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={18}
+                    color={isDark ? errorColor : Palette.error}
+                  />
+                  <Text style={[styles.errorBannerText, isDark && { color: errorColor }]}>
+                    {resendError}
+                  </Text>
                 </View>
               ) : null}
 
@@ -180,7 +241,7 @@ export default function SignUpScreen() {
                 />
               </View>
 
-              <Text style={styles.footnote}>
+              <Text style={[styles.footnote, isDark && { color: colors.textSecondary }]}>
                 If you do not see the email, check your spam folder. Email delivery settings are
                 managed in the Supabase project dashboard.
               </Text>
@@ -192,7 +253,10 @@ export default function SignUpScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView
+      testID="signup-screen"
+      style={[styles.safeArea, isDark && { backgroundColor: colors.background }]}
+      edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -208,23 +272,45 @@ export default function SignUpScreen() {
             </View>
 
             <View style={styles.headingBlock}>
-              <Text style={styles.title}>Create Your Account</Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.title, isDark && { color: colors.text }]}>
+                Create Your Account
+              </Text>
+              <Text style={[styles.subtitle, isDark && { color: colors.textSecondary }]}>
                 Join ArtisanConnect to shop authentic Ethiopian crafts and manage your orders.
               </Text>
             </View>
 
             {!isConfigured ? (
-              <View style={styles.setupBanner}>
-                <Ionicons name="information-circle-outline" size={18} color={Palette.terracotta} />
-                <Text style={styles.setupBannerText}>
+              <View
+                testID="signup-setup-banner"
+                style={[
+                  styles.setupBanner,
+                  isDark && {
+                    backgroundColor: colors.backgroundSelected,
+                    borderColor: colors.accent,
+                  },
+                ]}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={18}
+                  color={isDark ? colors.accent : Palette.terracotta}
+                />
+                <Text style={[styles.setupBannerText, isDark && { color: colors.accent }]}>
                   Authentication is not set up yet. Add your Supabase URL and publishable key to
                   mobile/.env, then restart the app.
                 </Text>
               </View>
             ) : null}
 
-            <View style={styles.card}>
+            <View
+              testID="signup-card"
+              style={[
+                styles.card,
+                isDark && {
+                  backgroundColor: colors.backgroundElement,
+                  borderColor: colors.border,
+                },
+              ]}>
               <AuthTextField
                 label="Full Name"
                 value={fullName}
@@ -289,9 +375,23 @@ export default function SignUpScreen() {
               />
 
               {formError ? (
-                <View style={styles.errorBanner}>
-                  <Ionicons name="alert-circle-outline" size={18} color={Palette.error} />
-                  <Text style={styles.errorBannerText}>{formError}</Text>
+                <View
+                  testID="signup-error-banner"
+                  style={[
+                    styles.errorBanner,
+                    isDark && {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: errorColor,
+                    },
+                  ]}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={18}
+                    color={isDark ? errorColor : Palette.error}
+                  />
+                  <Text style={[styles.errorBannerText, isDark && { color: errorColor }]}>
+                    {formError}
+                  </Text>
                 </View>
               ) : null}
 
@@ -303,20 +403,24 @@ export default function SignUpScreen() {
                 accessibilityLabel="Create account"
               />
 
-              <Text style={styles.roleNote}>
+              <Text style={[styles.roleNote, isDark && { color: colors.textSecondary }]}>
                 New accounts are created as customer accounts. Artisan and administrator roles are
                 assigned by the marketplace team.
               </Text>
             </View>
 
             <View style={styles.footerBlock}>
-              <Text style={styles.footerText}>Already have an account?</Text>
+              <Text style={[styles.footerText, isDark && { color: colors.textSecondary }]}>
+                Already have an account?
+              </Text>
               <Pressable
                 onPress={() => router.replace('/login')}
                 style={({ pressed }) => [styles.footerLinkButton, pressed && styles.pressed]}
                 accessibilityRole="button"
                 accessibilityLabel="Sign in instead">
-                <Text style={styles.footerLink}>Sign in</Text>
+                <Text style={[styles.footerLink, isDark && { color: colors.accent }]}>
+                  Sign in
+                </Text>
               </Pressable>
             </View>
           </View>
