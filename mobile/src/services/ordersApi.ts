@@ -4,9 +4,56 @@ import {
   CreateInlineAddressOrderInput,
   CreateSavedAddressOrderInput,
   CustomerOrderDetailResult,
+  CustomerOrderItem,
   CustomerOrderListData,
   CustomerOrdersQueryParams,
 } from '@/types/order';
+import { CustomerReviewRecord } from '@/types/review';
+
+function normalizeHydratedReview(
+  candidate: unknown,
+  expectedOrderItemId: string
+): CustomerReviewRecord | null {
+  if (!candidate || typeof candidate !== 'object') {
+    return null;
+  }
+
+  const record = candidate as Record<string, unknown>;
+  const rating = Number(record.rating);
+
+  if (
+    typeof record.id !== 'string' ||
+    record.id.trim().length === 0 ||
+    typeof record.order_item_id !== 'string' ||
+    record.order_item_id !== expectedOrderItemId ||
+    typeof record.product_id !== 'string' ||
+    record.product_id.trim().length === 0 ||
+    !Number.isInteger(rating) ||
+    rating < 1 ||
+    rating > 5 ||
+    (record.title !== null && record.title !== undefined && typeof record.title !== 'string') ||
+    (record.comment !== null &&
+      record.comment !== undefined &&
+      typeof record.comment !== 'string') ||
+    typeof record.is_visible !== 'boolean' ||
+    typeof record.created_at !== 'string' ||
+    typeof record.updated_at !== 'string'
+  ) {
+    return null;
+  }
+
+  return {
+    id: record.id,
+    order_item_id: record.order_item_id,
+    product_id: record.product_id,
+    rating,
+    title: typeof record.title === 'string' ? record.title : null,
+    comment: typeof record.comment === 'string' ? record.comment : null,
+    is_visible: record.is_visible,
+    created_at: record.created_at,
+    updated_at: record.updated_at,
+  };
+}
 
 function assertOrderDetailResult(candidate: unknown): CustomerOrderDetailResult {
   if (!candidate || typeof candidate !== 'object') {
@@ -25,7 +72,15 @@ function assertOrderDetailResult(candidate: unknown): CustomerOrderDetailResult 
     throw new Error('Orders API returned an invalid order detail payload.');
   }
 
-  return detail as CustomerOrderDetailResult;
+  const normalizedItems: CustomerOrderItem[] = detail.items.map((item) => ({
+    ...item,
+    review: normalizeHydratedReview(item?.review, item?.id),
+  }));
+
+  return {
+    ...(detail as CustomerOrderDetailResult),
+    items: normalizedItems,
+  };
 }
 
 function assertOrderListData(candidate: unknown): CustomerOrderListData {
@@ -155,6 +210,12 @@ export function formatOrderError(error: unknown): string {
     if (error.code === 'IDEMPOTENCY_CONFLICT') {
       return 'This checkout request conflicted with an earlier submission. Refresh your cart or check My Orders.';
     }
+    if (error.code === 'ORDER_ALREADY_PAID') {
+      return 'Paid orders cannot be cancelled directly. Please contact support for assistance.';
+    }
+    if (error.code === 'ORDER_NOT_CANCELLABLE') {
+      return 'Only pending unpaid orders can be cancelled.';
+    }
     if (error.code === 'VALIDATION_ERROR' || error.status === 400) {
       return error.message || 'Please check your order request details.';
     }
@@ -216,6 +277,31 @@ export async function getCustomerOrder(
     `/api/v1/orders/${encodeURIComponent(orderId.trim())}`,
     {
       method: 'GET',
+      accessToken,
+      signal,
+    }
+  );
+
+  return assertOrderDetailResult(response?.data);
+}
+
+export async function cancelCustomerOrder(
+  accessToken: string,
+  orderId: string,
+  reason?: string | null,
+  signal?: AbortSignal
+): Promise<CustomerOrderDetailResult> {
+  const body: { reason?: string | null } = {};
+  if (reason !== undefined) {
+    const trimmed = reason === null ? null : reason.trim();
+    body.reason = trimmed && trimmed.length > 0 ? trimmed : null;
+  }
+
+  const response = await apiRequest<{ data: CustomerOrderDetailResult }>(
+    `/api/v1/orders/${encodeURIComponent(orderId.trim())}/cancel`,
+    {
+      method: 'POST',
+      body,
       accessToken,
       signal,
     }

@@ -11,6 +11,23 @@ jest.mock('@expo/vector-icons', () => ({
   Ionicons: () => null,
 }));
 
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeContext: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return {
+      preference: 'light',
+      setPreference: jest.fn(),
+      resolvedTheme: 'light',
+      isThemeReady: true,
+      colors: ThemeColors.light,
+    };
+  },
+  useThemeColors: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return ThemeColors.light;
+  },
+}));
+
 jest.setTimeout(20000);
 
 const SAMPLE_ARTISANS: CatalogArtisanCardItem[] = [

@@ -20,6 +20,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import {
   deleteArtisanProductImage,
@@ -93,6 +94,9 @@ export function ProductImagesManager({
   onRefreshProduct,
   onBusyChange,
 }: ProductImagesManagerProps) {
+  const colors = useThemeColors();
+  const errorColor =
+    (colors as { error?: string }).error ?? Palette.error;
   const mountedRef = useRef(true);
   const operationInFlightRef = useRef(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
@@ -485,25 +489,33 @@ export function ProductImagesManager({
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      testID="product-images-card"
+      style={[
+        styles.card,
+        { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+      ]}>
       <View style={styles.headerRow}>
         <View style={styles.headerText}>
-          <Text style={styles.sectionTitle}>Product Photos</Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Product Photos</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
             {editable
               ? 'JPEG, PNG, or WebP · Max 5 MB each · At least 1 uploaded photo required for review'
               : 'Uploaded product photos (read-only in current status)'}
           </Text>
         </View>
         <View
+          testID="product-images-count-pill"
           style={[
             styles.countPill,
-            sortedUploaded.length === 0 && styles.countPillEmpty,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+            sortedUploaded.length === 0 && [styles.countPillEmpty, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }],
           ]}>
           <Text
             style={[
               styles.countPillText,
-              sortedUploaded.length === 0 && styles.countPillTextEmpty,
+              { color: colors.secondaryAccent },
+              sortedUploaded.length === 0 && [styles.countPillTextEmpty, { color: colors.accent }],
             ]}>
             {sortedUploaded.length}/{MAX_PRODUCT_IMAGES_PER_PRODUCT} uploaded
           </Text>
@@ -511,26 +523,32 @@ export function ProductImagesManager({
       </View>
 
       {statusNotice ? (
-        <View style={styles.successBanner}>
-          <Ionicons name="checkmark-circle" size={16} color={Palette.forestGreen} />
-          <Text style={styles.successText}>{statusNotice}</Text>
+        <View
+          testID="product-images-success-banner"
+          style={[styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+          <Ionicons name="checkmark-circle" size={16} color={colors.secondaryAccent} />
+          <Text style={[styles.successText, { color: colors.secondaryAccent }]}>{statusNotice}</Text>
         </View>
       ) : null}
 
       {managerError ? (
-        <View style={styles.errorBanner}>
-          <Ionicons name="alert-circle" size={16} color={Palette.error} />
-          <Text style={styles.errorText}>{managerError}</Text>
+        <View
+          testID="product-images-error-banner"
+          style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+          <Ionicons name="alert-circle" size={16} color={errorColor} />
+          <Text style={[styles.errorText, { color: errorColor }]}>{managerError}</Text>
         </View>
       ) : null}
 
       {/* Uploaded server-confirmed photos */}
       {sortedUploaded.length === 0 ? (
-        <View style={styles.emptyNotice}>
-          <Ionicons name="images-outline" size={22} color={Palette.terracotta} />
+        <View
+          testID="product-images-empty-notice"
+          style={[styles.emptyNotice, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+          <Ionicons name="images-outline" size={22} color={colors.accent} />
           <View style={styles.emptyNoticeCopy}>
-            <Text style={styles.emptyNoticeTitle}>No Uploaded Photos Yet</Text>
-            <Text style={styles.emptyNoticeBody}>
+            <Text style={[styles.emptyNoticeTitle, { color: colors.text }]}>No Uploaded Photos Yet</Text>
+            <Text style={[styles.emptyNoticeBody, { color: colors.textSecondary }]}>
               At least 1 uploaded image is required before you can submit &ldquo;{productName}&rdquo;
               for admin review. Selecting local photos below does not count until uploaded.
             </Text>
@@ -543,7 +561,10 @@ export function ProductImagesManager({
             const isMutatingThis = mutatingImageId === img.id;
 
             return (
-              <View key={img.id} style={styles.uploadedRow}>
+              <View
+                key={img.id}
+                testID={`product-image-row-${img.id}`}
+                style={[styles.uploadedRow, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
                 <Pressable
                   onPress={() => {
                     if (!isBroken) {
@@ -553,13 +574,16 @@ export function ProductImagesManager({
                       });
                     }
                   }}
-                  style={styles.thumbWrapper}
+                  style={[
+                    styles.thumbWrapper,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}
                   accessibilityRole="button"
                   accessibilityLabel={`Preview uploaded photo ${index + 1}`}>
                   {isBroken ? (
-                    <View style={styles.brokenThumb}>
-                      <Ionicons name="image-outline" size={22} color={Palette.textMuted} />
-                      <Text style={styles.brokenThumbText}>Unavailable</Text>
+                    <View style={[styles.brokenThumb, { backgroundColor: colors.backgroundSelected }]}>
+                      <Ionicons name="image-outline" size={22} color={colors.textSecondary} />
+                      <Text style={[styles.brokenThumbText, { color: colors.textSecondary }]}>Unavailable</Text>
                     </View>
                   ) : (
                     <Image
@@ -577,21 +601,30 @@ export function ProductImagesManager({
                 <View style={styles.uploadedInfo}>
                   <View style={styles.badgeRow}>
                     {img.is_primary ? (
-                      <View style={styles.primaryBadge}>
+                      <View
+                        testID={`product-image-primary-badge-${img.id}`}
+                        style={[styles.primaryBadge, { backgroundColor: colors.secondaryAccent }]}>
                         <Ionicons name="star" size={11} color={Palette.surface} />
-                        <Text style={styles.primaryBadgeText}>Primary</Text>
+                        <Text style={[styles.primaryBadgeText, { color: Palette.surface }]}>Primary</Text>
                       </View>
                     ) : (
-                      <View style={styles.orderBadge}>
-                        <Text style={styles.orderBadgeText}>Photo #{index + 1}</Text>
+                      <View
+                        testID={`product-image-order-badge-${img.id}`}
+                        style={[
+                          styles.orderBadge,
+                          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                        ]}>
+                        <Text style={[styles.orderBadgeText, { color: colors.textSecondary }]}>
+                          Photo #{index + 1}
+                        </Text>
                       </View>
                     )}
-                    <Text style={styles.metaText} numberOfLines={1}>
+                    <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
                       {formatBytes(img.file_size_bytes)}
                     </Text>
                   </View>
 
-                  <Text style={styles.altText} numberOfLines={2}>
+                  <Text style={[styles.altText, { color: colors.text }]} numberOfLines={2}>
                     {img.alt_text || productName}
                   </Text>
 
@@ -603,15 +636,21 @@ export function ProductImagesManager({
                           disabled={controlsLocked}
                           style={({ pressed }) => [
                             styles.smallOutlineBtn,
+                            {
+                              backgroundColor: colors.backgroundElement,
+                              borderColor: colors.secondaryAccent,
+                            },
                             controlsLocked && styles.disabled,
                             pressed && !controlsLocked && styles.pressed,
                           ]}
                           accessibilityRole="button"
                           accessibilityLabel={`Set photo ${index + 1} as primary`}>
                           {isMutatingThis ? (
-                            <ActivityIndicator size="small" color={Palette.forestGreen} />
+                            <ActivityIndicator size="small" color={colors.secondaryAccent} />
                           ) : (
-                            <Text style={styles.smallOutlineBtnText}>Set Primary</Text>
+                            <Text style={[styles.smallOutlineBtnText, { color: colors.secondaryAccent }]}>
+                              Set Primary
+                            </Text>
                           )}
                         </Pressable>
                       ) : null}
@@ -621,21 +660,22 @@ export function ProductImagesManager({
                         disabled={controlsLocked}
                         style={({ pressed }) => [
                           styles.smallDeleteBtn,
+                          { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
                           controlsLocked && styles.disabled,
                           pressed && !controlsLocked && styles.pressed,
                         ]}
                         accessibilityRole="button"
                         accessibilityLabel={`Remove photo ${index + 1}`}>
                         {isMutatingThis ? (
-                          <ActivityIndicator size="small" color={Palette.error} />
+                          <ActivityIndicator size="small" color={errorColor} />
                         ) : (
                           <>
                             <Ionicons
                               name="trash-outline"
                               size={13}
-                              color={Palette.error}
+                              color={errorColor}
                             />
-                            <Text style={styles.smallDeleteBtnText}>Remove</Text>
+                            <Text style={[styles.smallDeleteBtnText, { color: errorColor }]}>Remove</Text>
                           </>
                         )}
                       </Pressable>
@@ -656,17 +696,21 @@ export function ProductImagesManager({
             disabled={controlsLocked || remainingSlots === 0}
             style={({ pressed }) => [
               styles.pickButton,
+              {
+                backgroundColor: colors.backgroundElement,
+                borderColor: colors.secondaryAccent,
+              },
               (controlsLocked || remainingSlots === 0) && styles.disabled,
               pressed && !controlsLocked && remainingSlots > 0 && styles.pressed,
             ]}
             accessibilityRole="button"
             accessibilityLabel="Select product photos from device">
             {picking ? (
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
             ) : (
               <View style={styles.buttonContent}>
-                <Ionicons name="add-circle-outline" size={18} color={Palette.forestGreen} />
-                <Text style={styles.pickButtonText}>
+                <Ionicons name="add-circle-outline" size={18} color={colors.secondaryAccent} />
+                <Text style={[styles.pickButtonText, { color: colors.secondaryAccent }]}>
                   {remainingSlots === 0
                     ? `Maximum ${MAX_PRODUCT_IMAGES_PER_PRODUCT} Photos Reached`
                     : 'Select Photos from Phone'}
@@ -677,9 +721,11 @@ export function ProductImagesManager({
 
           {pendingItems.length > 0 ? (
             <View style={styles.pendingSection}>
-              <View style={styles.localWarningBanner}>
-                <Ionicons name="cloud-upload-outline" size={16} color={Palette.terracotta} />
-                <Text style={styles.localWarningText}>
+              <View
+                testID="product-images-local-warning-banner"
+                style={[styles.localWarningBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                <Ionicons name="cloud-upload-outline" size={16} color={colors.accent} />
+                <Text style={[styles.localWarningText, { color: colors.text }]}>
                   Selected photos below are local previews only. Tap Upload Selected Photos to
                   save them before submitting.
                 </Text>
@@ -692,9 +738,14 @@ export function ProductImagesManager({
                 return (
                   <View
                     key={item.localId}
+                    testID={`pending-image-card-${item.name}`}
                     style={[
                       styles.pendingCard,
-                      isFailed && styles.pendingCardError,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      isFailed && [
+                        styles.pendingCardError,
+                        { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+                      ],
                     ]}>
                     <View style={styles.pendingTopRow}>
                       <Pressable
@@ -704,7 +755,10 @@ export function ProductImagesManager({
                             title: item.name,
                           })
                         }
-                        style={styles.thumbWrapper}
+                        style={[
+                          styles.thumbWrapper,
+                          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                        ]}
                         accessibilityRole="button"
                         accessibilityLabel={`Preview selected photo ${item.name}`}>
                         <Image
@@ -715,24 +769,24 @@ export function ProductImagesManager({
                       </Pressable>
 
                       <View style={styles.pendingInfo}>
-                        <Text style={styles.pendingName} numberOfLines={1}>
+                        <Text style={[styles.pendingName, { color: colors.text }]} numberOfLines={1}>
                           {item.name}
                         </Text>
-                        <Text style={styles.metaText}>
+                        <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                           {item.mimeType || 'Unknown type'} · {formatBytes(item.size)}
                         </Text>
 
                         {isUploadingThis ? (
                           <View style={styles.uploadingInline}>
-                            <ActivityIndicator size="small" color={Palette.forestGreen} />
-                            <Text style={styles.uploadingInlineText}>Uploading...</Text>
+                            <ActivityIndicator size="small" color={colors.secondaryAccent} />
+                            <Text style={[styles.uploadingInlineText, { color: colors.secondaryAccent }]}>Uploading...</Text>
                           </View>
                         ) : isFailed ? (
-                          <Text style={styles.pendingErrorText}>
+                          <Text style={[styles.pendingErrorText, { color: errorColor }]}>
                             {item.error ?? 'Upload failed.'}
                           </Text>
                         ) : (
-                          <Text style={styles.readyBadgeText}>Ready to upload</Text>
+                          <Text style={[styles.readyBadgeText, { color: colors.secondaryAccent }]}>Ready to upload</Text>
                         )}
                       </View>
 
@@ -744,7 +798,7 @@ export function ProductImagesManager({
                           style={styles.removePendingBtn}
                           accessibilityRole="button"
                           accessibilityLabel={`Remove selected photo ${item.name}`}>
-                          <Ionicons name="close-circle" size={20} color={Palette.textMuted} />
+                          <Ionicons name="close-circle" size={20} color={colors.textSecondary} />
                         </Pressable>
                       ) : null}
                     </View>
@@ -754,10 +808,17 @@ export function ProductImagesManager({
                         value={item.altText}
                         onChangeText={(text) => handleUpdatePendingAltText(item.localId, text)}
                         placeholder={`Optional caption (defaults to "${productName}")`}
-                        placeholderTextColor={Palette.textMuted}
+                        placeholderTextColor={colors.textSecondary}
                         maxLength={200}
                         editable={!uploading}
-                        style={styles.altInput}
+                        style={[
+                          styles.altInput,
+                          {
+                            backgroundColor: colors.backgroundSelected,
+                            borderColor: colors.border,
+                            color: colors.text,
+                          },
+                        ]}
                         accessibilityLabel={`Alt text for ${item.name}`}
                       />
                     ) : null}
@@ -768,13 +829,19 @@ export function ProductImagesManager({
                         disabled={controlsLocked}
                         style={({ pressed }) => [
                           styles.retrySingleBtn,
+                          {
+                            backgroundColor: colors.backgroundElement,
+                            borderColor: colors.secondaryAccent,
+                          },
                           controlsLocked && styles.disabled,
                           pressed && !controlsLocked && styles.pressed,
                         ]}
                         accessibilityRole="button"
                         accessibilityLabel={`Retry uploading ${item.name}`}>
-                        <Ionicons name="refresh" size={14} color={Palette.forestGreen} />
-                        <Text style={styles.smallOutlineBtnText}>Retry Upload</Text>
+                        <Ionicons name="refresh" size={14} color={colors.secondaryAccent} />
+                        <Text style={[styles.smallOutlineBtnText, { color: colors.secondaryAccent }]}>
+                          Retry Upload
+                        </Text>
                       </Pressable>
                     ) : null}
                   </View>
@@ -787,6 +854,7 @@ export function ProductImagesManager({
                   disabled={controlsLocked}
                   style={({ pressed }) => [
                     styles.uploadAllBtn,
+                    { backgroundColor: colors.secondaryAccent },
                     controlsLocked && styles.disabled,
                     pressed && !controlsLocked && styles.pressed,
                   ]}
@@ -795,7 +863,7 @@ export function ProductImagesManager({
                   {uploading ? (
                     <View style={styles.buttonContent}>
                       <ActivityIndicator size="small" color={Palette.surface} />
-                      <Text style={styles.uploadAllBtnText}>
+                      <Text style={[styles.uploadAllBtnText, { color: Palette.surface }]}>
                         {uploadProgress
                           ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}...`
                           : 'Uploading...'}
@@ -808,7 +876,7 @@ export function ProductImagesManager({
                         size={18}
                         color={Palette.surface}
                       />
-                      <Text style={styles.uploadAllBtnText}>
+                      <Text style={[styles.uploadAllBtnText, { color: Palette.surface }]}>
                         {uploadableCount === 1
                           ? 'Upload Selected Photo'
                           : `Upload ${uploadableCount} Selected Photos`}
@@ -829,9 +897,11 @@ export function ProductImagesManager({
         animationType="fade"
         onRequestClose={() => setPreviewTarget(null)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View
+            testID="product-image-preview-modal"
+            style={[styles.modalCard, { backgroundColor: colors.backgroundElement }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle} numberOfLines={1}>
+              <Text style={[styles.modalTitle, { color: colors.text }]} numberOfLines={1}>
                 {previewTarget?.title ?? 'Product Photo'}
               </Text>
               <Pressable
@@ -839,13 +909,13 @@ export function ProductImagesManager({
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Close image preview">
-                <Ionicons name="close" size={24} color={Palette.charcoal} />
+                <Ionicons name="close" size={24} color={colors.text} />
               </Pressable>
             </View>
             {previewTarget ? (
               <Image
                 source={{ uri: previewTarget.uri }}
-                style={styles.modalImage}
+                style={[styles.modalImage, { backgroundColor: colors.backgroundElement }]}
                 contentFit="contain"
               />
             ) : null}
@@ -893,11 +963,11 @@ const styles = StyleSheet.create({
     borderRadius: Radius.pill,
     backgroundColor: Palette.forestGreenSoft,
     borderWidth: 1,
-    borderColor: '#C5D8CD',
+    borderColor: Palette.border,
   },
   countPillEmpty: {
-    backgroundColor: '#FDF0EB',
-    borderColor: '#E5C3B3',
+    backgroundColor: Palette.terracottaSoft,
+    borderColor: Palette.border,
   },
   countPillText: {
     fontFamily: FontFamilies.bodySemiBold,
@@ -914,7 +984,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.forestGreenSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#C5D8CD',
+    borderColor: Palette.border,
     padding: Spacing.sm,
   },
   successText: {
@@ -928,10 +998,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surfaceMuted,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.error,
     padding: Spacing.sm,
   },
   errorText: {
@@ -945,10 +1015,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.sm,
-    backgroundColor: '#FDF8EE',
+    backgroundColor: Palette.warmIvory,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#E9D6A9',
+    borderColor: Palette.border,
     padding: Spacing.md,
   },
   emptyNoticeCopy: {
@@ -1077,8 +1147,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
-    backgroundColor: '#FBEAEA',
+    borderColor: Palette.error,
+    backgroundColor: Palette.surfaceMuted,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1119,10 +1189,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.xs,
-    backgroundColor: '#FDF0EB',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E5C3B3',
+    borderColor: Palette.border,
     padding: Spacing.sm,
   },
   localWarningText: {
@@ -1141,8 +1211,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   pendingCardError: {
-    borderColor: '#E8B8B8',
-    backgroundColor: '#FDF6F6',
+    borderColor: Palette.error,
+    backgroundColor: Palette.surfaceMuted,
   },
   pendingTopRow: {
     flexDirection: 'row',

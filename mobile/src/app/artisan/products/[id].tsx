@@ -28,6 +28,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import {
@@ -105,6 +106,10 @@ export default function ArtisanProductDetailScreen() {
 
   const { isAuthenticated, user, artisanProfile, accessToken } = useAuth();
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
+
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
 
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
@@ -511,23 +516,36 @@ export default function ArtisanProductDetailScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-product-detail-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Product Details</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>Product Details</Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.centeredWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.stateBody}>
+          <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>
+              Approved Artisan Access Required
+            </Text>
+            <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can view shop product details.
             </Text>
             <AuthButton
@@ -556,32 +574,39 @@ export default function ArtisanProductDetailScreen() {
   const guidance = product ? statusGuidance(product.status) : null;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView
+      testID="artisan-product-detail-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={handleGoBack}
           disabled={acting !== null}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             acting !== null && styles.disabled,
             pressed && acting === null && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Back to shop management">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.topBarTitle}>Product Details</Text>
+        <Text style={[styles.topBarTitle, { color: colors.text }]}>
+          Product Details
+        </Text>
         <Pressable
           onPress={() => void loadProduct('refresh')}
           disabled={isBusy || !isValidProductId}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             (isBusy || !isValidProductId) && styles.disabled,
             pressed && !isBusy && isValidProductId && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Refresh product details">
-          <Ionicons name="refresh-outline" size={20} color={Palette.forestGreen} />
+          <Ionicons name="refresh-outline" size={20} color={colors.secondaryAccent} />
         </Pressable>
       </View>
 
@@ -593,23 +618,35 @@ export default function ArtisanProductDetailScreen() {
             refreshing={refreshing}
             enabled={!loading && acting === null && !imageBusy && isValidProductId}
             onRefresh={() => void loadProduct('refresh')}
-            tintColor={Palette.forestGreen}
-            colors={[Palette.forestGreen, Palette.terracotta]}
+            tintColor={colors.secondaryAccent}
+            colors={[colors.secondaryAccent, colors.accent]}
           />
         }>
         <View style={styles.innerColumn}>
           <TibebAccentStrip />
 
           {loading ? (
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.stateBody}>Loading product details...</Text>
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
+                Loading product details...
+              </Text>
             </View>
           ) : loadError && !product ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="alert-circle-outline" size={30} color={Palette.error} />
-              <Text style={styles.stateTitle}>Could Not Load Product</Text>
-              <Text style={styles.errorText}>{loadError}</Text>
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Ionicons name="alert-circle-outline" size={30} color={errorColor} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>
+                Could Not Load Product
+              </Text>
+              <Text style={[styles.errorText, { color: errorColor }]}>{loadError}</Text>
               {!loadNotFound && isValidProductId ? (
                 <AuthButton
                   label="Retry"
@@ -628,8 +665,12 @@ export default function ArtisanProductDetailScreen() {
           ) : product ? (
             <>
               {loadError ? (
-                <View style={styles.inlineErrorCard}>
-                  <Text style={styles.inlineErrorText}>{loadError}</Text>
+                <View
+                  style={[
+                    styles.inlineErrorCard,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                  ]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{loadError}</Text>
                   <AuthButton
                     label="Retry Refresh"
                     variant="secondary"
@@ -641,13 +682,20 @@ export default function ArtisanProductDetailScreen() {
               ) : null}
 
               {createdFlag && !hasUploadedImages && product.status === 'draft' ? (
-                <View style={styles.successBanner}>
+                <View
+                  style={[
+                    styles.successBanner,
+                    {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: colors.secondaryAccent,
+                    },
+                  ]}>
                   <Ionicons
                     name="checkmark-circle"
                     size={18}
-                    color={Palette.forestGreen}
+                    color={colors.secondaryAccent}
                   />
-                  <Text style={styles.successBannerText}>
+                  <Text style={[styles.successBannerText, { color: colors.secondaryAccent }]}>
                     Draft saved! Upload at least one product photo below before submitting for
                     admin review.
                   </Text>
@@ -655,26 +703,43 @@ export default function ArtisanProductDetailScreen() {
               ) : null}
 
               {actionSuccess ? (
-                <View style={styles.successBanner}>
+                <View
+                  style={[
+                    styles.successBanner,
+                    {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: colors.secondaryAccent,
+                    },
+                  ]}>
                   <Ionicons
                     name="checkmark-circle"
                     size={18}
-                    color={Palette.forestGreen}
+                    color={colors.secondaryAccent}
                   />
-                  <Text style={styles.successBannerText}>{actionSuccess}</Text>
+                  <Text style={[styles.successBannerText, { color: colors.secondaryAccent }]}>
+                    {actionSuccess}
+                  </Text>
                 </View>
               ) : null}
 
               {actionError ? (
-                <View style={styles.inlineErrorCard}>
-                  <Text style={styles.inlineErrorText}>{actionError}</Text>
+                <View
+                  style={[
+                    styles.inlineErrorCard,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                  ]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{actionError}</Text>
                 </View>
               ) : null}
 
               {/* Product status & timestamps */}
-              <View style={styles.card}>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
                 <View style={styles.statusHeader}>
-                  <Text style={styles.productName}>{product.name}</Text>
+                  <Text style={[styles.productName, { color: colors.text }]}>{product.name}</Text>
                   <ProductStatusBadge status={product.status} />
                 </View>
 
@@ -696,22 +761,30 @@ export default function ArtisanProductDetailScreen() {
                 </View>
 
                 {guidance ? (
-                  <View style={styles.guidanceBanner}>
-                    <Text style={styles.guidanceText}>{guidance}</Text>
+                  <View
+                    style={[
+                      styles.guidanceBanner,
+                      { backgroundColor: colors.background, borderColor: colors.border },
+                    ]}>
+                    <Text style={[styles.guidanceText, { color: colors.textSecondary }]}>
+                      {guidance}
+                    </Text>
                   </View>
                 ) : null}
 
                 {product.status === 'rejected' ? (
-                  <View style={styles.rejectionBanner}>
+                  <View
+                    style={[
+                      styles.rejectionBanner,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                    ]}>
                     <View style={styles.rejectionHeader}>
-                      <Ionicons
-                        name="alert-circle"
-                        size={17}
-                        color={Palette.error}
-                      />
-                      <Text style={styles.rejectionTitle}>Rejection Reason</Text>
+                      <Ionicons name="alert-circle" size={17} color={errorColor} />
+                      <Text style={[styles.rejectionTitle, { color: errorColor }]}>
+                        Rejection Reason
+                      </Text>
                     </View>
-                    <Text style={styles.rejectionText}>
+                    <Text style={[styles.rejectionText, { color: colors.text }]}>
                       {product.rejection_reason?.trim()
                         ? product.rejection_reason
                         : 'No specific rejection reason was provided by the reviewer.'}
@@ -734,8 +807,14 @@ export default function ArtisanProductDetailScreen() {
               />
 
               {/* Product information */}
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>Product Information</Text>
+              <View
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Product Information
+                </Text>
 
                 <View style={styles.metaList}>
                   <DetailRow label="Category" value={product.category.name} />
@@ -754,23 +833,23 @@ export default function ArtisanProductDetailScreen() {
                 <View style={styles.divider} />
 
                 <View style={styles.textSection}>
-                  <Text style={styles.subLabel}>Description</Text>
-                  <Text style={styles.bodyCopy}>{product.description}</Text>
+                  <Text style={[styles.subLabel, { color: colors.text }]}>Description</Text>
+                  <Text style={[styles.bodyCopy, { color: colors.text }]}>{product.description}</Text>
                 </View>
 
                 {product.craftsmanship?.trim() ? (
                   <View style={styles.textSection}>
-                    <Text style={styles.subLabel}>Craftsmanship</Text>
-                    <Text style={styles.bodyCopy}>{product.craftsmanship}</Text>
+                    <Text style={[styles.subLabel, { color: colors.text }]}>Craftsmanship</Text>
+                    <Text style={[styles.bodyCopy, { color: colors.text }]}>{product.craftsmanship}</Text>
                   </View>
                 ) : null}
 
                 {product.materials.length > 0 ? (
                   <View style={styles.textSection}>
-                    <Text style={styles.subLabel}>Materials</Text>
+                    <Text style={[styles.subLabel, { color: colors.text }]}>Materials</Text>
                     <View style={styles.bulletList}>
                       {product.materials.map((item, idx) => (
-                        <Text key={`${idx}-${item}`} style={styles.bulletItem}>
+                        <Text key={`${idx}-${item}`} style={[styles.bulletItem, { color: colors.text }]}>
                           • {item}
                         </Text>
                       ))}
@@ -780,10 +859,10 @@ export default function ArtisanProductDetailScreen() {
 
                 {product.specifications.length > 0 ? (
                   <View style={styles.textSection}>
-                    <Text style={styles.subLabel}>Specifications</Text>
+                    <Text style={[styles.subLabel, { color: colors.text }]}>Specifications</Text>
                     <View style={styles.bulletList}>
                       {product.specifications.map((item, idx) => (
-                        <Text key={`${idx}-${item}`} style={styles.bulletItem}>
+                        <Text key={`${idx}-${item}`} style={[styles.bulletItem, { color: colors.text }]}>
                           • {item}
                         </Text>
                       ))}
@@ -794,15 +873,26 @@ export default function ArtisanProductDetailScreen() {
 
               {/* Default variant (only when returned) */}
               {product.default_variant ? (
-                <View style={styles.card}>
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}>
                   <View style={styles.sectionTitleRow}>
-                    <Text style={styles.sectionTitle}>Default Variant & Stock</Text>
+                    <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                      Default Variant & Stock
+                    </Text>
                     <Text
                       style={[
                         styles.availabilityText,
                         (!product.default_variant.is_available ||
                           product.default_variant.stock_quantity <= 0) &&
                           styles.unavailableText,
+                        {
+                          color: product.default_variant.is_available
+                            ? colors.secondaryAccent
+                            : colors.textSecondary,
+                        },
                       ]}>
                       {!product.default_variant.is_available
                         ? 'Unavailable'
@@ -855,13 +945,26 @@ export default function ArtisanProductDetailScreen() {
                         />
 
                         {stockSuccess ? (
-                          <View style={styles.stockSuccessBanner}>
+                          <View
+                            style={[
+                              styles.stockSuccessBanner,
+                              {
+                                backgroundColor: colors.backgroundSelected,
+                                borderColor: colors.secondaryAccent,
+                              },
+                            ]}>
                             <Ionicons
                               name="checkmark-circle"
                               size={16}
-                              color={Palette.forestGreen}
+                              color={colors.secondaryAccent}
                             />
-                            <Text style={styles.stockSuccessText}>{stockSuccess}</Text>
+                            <Text
+                              style={[
+                                styles.stockSuccessText,
+                                { color: colors.secondaryAccent },
+                              ]}>
+                              {stockSuccess}
+                            </Text>
                           </View>
                         ) : null}
 
@@ -870,6 +973,10 @@ export default function ArtisanProductDetailScreen() {
                           disabled={isBusy}
                           style={({ pressed }) => [
                             styles.secondaryActionButton,
+                            {
+                              backgroundColor: colors.backgroundElement,
+                              borderColor: colors.secondaryAccent,
+                            },
                             isBusy && styles.disabled,
                             pressed && !isBusy && styles.pressed,
                           ]}
@@ -877,15 +984,21 @@ export default function ArtisanProductDetailScreen() {
                           accessibilityLabel="Save stock quantity"
                           accessibilityState={{ disabled: isBusy, busy: savingStock }}>
                           {savingStock ? (
-                            <ActivityIndicator size="small" color={Palette.forestGreen} />
+                            <ActivityIndicator size="small" color={colors.secondaryAccent} />
                           ) : (
                             <View style={styles.buttonContent}>
                               <Ionicons
                                 name="cube-outline"
                                 size={18}
-                                color={Palette.forestGreen}
+                                color={colors.secondaryAccent}
                               />
-                              <Text style={styles.secondaryActionText}>Save Stock</Text>
+                              <Text
+                                style={[
+                                  styles.secondaryActionText,
+                                  { color: colors.secondaryAccent },
+                                ]}>
+                                Save Stock
+                              </Text>
                             </View>
                           )}
                         </Pressable>
@@ -896,14 +1009,18 @@ export default function ArtisanProductDetailScreen() {
               ) : null}
 
               {/* Deferred features notice */}
-              <View style={styles.deferredCard}>
+              <View
+                style={[
+                  styles.deferredCard,
+                  { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                ]}>
                 <Ionicons
                   name="information-circle-outline"
                   size={18}
-                  color={Palette.gold}
+                  color={colors.accent}
                   style={styles.deferredIcon}
                 />
-                <Text style={styles.deferredText}>
+                <Text style={[styles.deferredText, { color: colors.textSecondary }]}>
                   Additional product options and multi-variant management are not available yet
                   and will be added in a later update.
                 </Text>
@@ -913,13 +1030,17 @@ export default function ArtisanProductDetailScreen() {
               {canEditAndSubmit ? (
                 <View style={styles.actionsCard}>
                   {!hasUploadedImages ? (
-                    <View style={styles.submitBlockedBanner}>
+                    <View
+                      style={[
+                        styles.submitBlockedBanner,
+                        { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      ]}>
                       <Ionicons
                         name="images-outline"
                         size={17}
-                        color={Palette.terracotta}
+                        color={colors.accent}
                       />
-                      <Text style={styles.submitBlockedText}>
+                      <Text style={[styles.submitBlockedText, { color: colors.text }]}>
                         Upload at least 1 product image above before submitting for review.
                         Selecting a photo from your phone does not count until upload completes.
                       </Text>
@@ -927,13 +1048,17 @@ export default function ArtisanProductDetailScreen() {
                   ) : null}
 
                   {!hasRequiredStock ? (
-                    <View style={styles.submitBlockedBanner}>
+                    <View
+                      style={[
+                        styles.submitBlockedBanner,
+                        { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      ]}>
                       <Ionicons
                         name="cube-outline"
                         size={17}
-                        color={Palette.terracotta}
+                        color={colors.accent}
                       />
-                      <Text style={styles.submitBlockedText}>
+                      <Text style={[styles.submitBlockedText, { color: colors.text }]}>
                         Add at least 1 unit of stock above (or via Edit Product) before
                         submitting this product for admin review.
                       </Text>
@@ -958,9 +1083,15 @@ export default function ArtisanProductDetailScreen() {
                     <Ionicons
                       name="create-outline"
                       size={18}
-                      color={Palette.forestGreen}
+                      color={colors.secondaryAccent}
                     />
-                    <Text style={styles.secondaryActionText}>Edit Product</Text>
+                    <Text
+                      style={[
+                        styles.secondaryActionText,
+                        { color: colors.secondaryAccent },
+                      ]}>
+                      Edit Product
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -968,6 +1099,7 @@ export default function ArtisanProductDetailScreen() {
                     disabled={isBusy || !canSubmitForReview}
                     style={({ pressed }) => [
                       styles.primaryActionButton,
+                      { backgroundColor: colors.secondaryAccent },
                       (isBusy || !canSubmitForReview) && styles.disabled,
                       pressed && !isBusy && canSubmitForReview && styles.pressed,
                     ]}
@@ -982,15 +1114,15 @@ export default function ArtisanProductDetailScreen() {
                       busy: acting === 'submit',
                     }}>
                     {acting === 'submit' ? (
-                      <ActivityIndicator size="small" color={Palette.surface} />
+                      <ActivityIndicator size="small" color={colors.backgroundElement} />
                     ) : (
                       <View style={styles.buttonContent}>
                         <Ionicons
                           name="send-outline"
                           size={17}
-                          color={Palette.surface}
+                          color={colors.backgroundElement}
                         />
-                        <Text style={styles.primaryActionText}>
+                        <Text style={[styles.primaryActionText, { color: colors.backgroundElement }]}>
                           {product.status === 'rejected'
                             ? 'Resubmit for Review'
                             : 'Submit for Review'}
@@ -1008,6 +1140,7 @@ export default function ArtisanProductDetailScreen() {
                     disabled={isBusy}
                     style={({ pressed }) => [
                       styles.archiveActionButton,
+                      { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
                       isBusy && styles.disabled,
                       pressed && !isBusy && styles.pressed,
                     ]}
@@ -1018,15 +1151,17 @@ export default function ArtisanProductDetailScreen() {
                       busy: acting === 'archive',
                     }}>
                     {acting === 'archive' ? (
-                      <ActivityIndicator size="small" color={Palette.error} />
+                      <ActivityIndicator size="small" color={errorColor} />
                     ) : (
                       <View style={styles.buttonContent}>
                         <Ionicons
                           name="archive-outline"
                           size={18}
-                          color={Palette.error}
+                          color={errorColor}
                         />
-                        <Text style={styles.archiveActionText}>Archive Product</Text>
+                        <Text style={[styles.archiveActionText, { color: errorColor }]}>
+                          Archive Product
+                        </Text>
                       </View>
                     )}
                   </Pressable>
@@ -1049,11 +1184,18 @@ function DetailRow({
   value: string;
   emphasize?: boolean;
 }) {
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
+      <Text style={[styles.detailLabel, { color: colors.textSecondary }]}>{label}</Text>
       <Text
-        style={[styles.detailValue, emphasize && styles.detailValueEmphasis]}
+        style={[
+          styles.detailValue,
+          { color: colors.text },
+          emphasize && styles.detailValueEmphasis,
+          emphasize && { color: colors.accent },
+        ]}
         selectable>
         {value}
       </Text>
@@ -1149,10 +1291,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   inlineErrorCard: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -1169,7 +1311,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.forestGreenSoft,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#C4D9CE',
+    borderColor: Palette.forestGreenSoft,
     padding: Spacing.md,
   },
   successBannerText: {
@@ -1288,10 +1430,10 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
   },
   rejectionBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.md,
     gap: Spacing.xs,
   },
@@ -1338,10 +1480,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.xs,
-    backgroundColor: '#FDF0EB',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E5C3B3',
+    borderColor: Palette.border,
     padding: Spacing.md,
   },
   submitBlockedText: {
@@ -1384,7 +1526,7 @@ const styles = StyleSheet.create({
   archiveActionButton: {
     minHeight: 50,
     borderRadius: Radius.pill,
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderWidth: 1,
     borderColor: Palette.error,
     alignItems: 'center',
@@ -1412,7 +1554,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.forestGreenSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#C4D9CE',
+    borderColor: Palette.forestGreenSoft,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },

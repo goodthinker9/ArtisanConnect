@@ -25,6 +25,7 @@ import React, { useEffect, useRef } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SplashScreenController } from '@/components/SplashScreenController';
+import { FirstLaunchIntroOverlay } from '@/components/FirstLaunchIntroOverlay';
 import { SessionResetBridge } from '@/components/SessionResetBridge';
 import { IdentityUnavailableScreen } from '@/components/auth/IdentityUnavailableScreen';
 import { Colors } from '@/constants/theme';
@@ -67,7 +68,8 @@ const DarkNavTheme = {
 };
 
 function NavigationThemeShell({ fontsReady }: { fontsReady: boolean }) {
-  const { resolvedTheme } = useThemeContext();
+  const { resolvedTheme, isThemeReady } = useThemeContext();
+  const { isBootstrapping } = useAuth();
   const isDark = resolvedTheme === 'dark';
 
   return (
@@ -76,6 +78,7 @@ function NavigationThemeShell({ fontsReady }: { fontsReady: boolean }) {
       <SplashScreenController fontsReady={fontsReady} />
       <SessionResetBridge />
       <RootNavigator />
+      <FirstLaunchIntroOverlay ready={fontsReady && isThemeReady && !isBootstrapping} />
     </ThemeProvider>
   );
 }
@@ -154,6 +157,7 @@ function RootNavigator() {
       <Stack.Protected guard={mainRoutesAvailable}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="product/[id]" />
+        <Stack.Screen name="artisan-shop/[id]" />
         <Stack.Screen name="cart" />
         <Stack.Screen name="notifications" />
         <Stack.Screen name="artisan/apply" />
@@ -224,15 +228,15 @@ export default function RootLayout() {
     <AppThemeProvider>
       <SafeAreaProvider>
       <AuthProvider>
-        <PushNotificationProvider>
-          <NotificationsProvider>
+        <NotificationsProvider>
+          <PushNotificationProvider>
             <FavoritesProvider>
-            <CartProvider>
-              <NavigationThemeShell fontsReady={fontsReady} />
-            </CartProvider>
-          </FavoritesProvider>
+              <CartProvider>
+                <NavigationThemeShell fontsReady={fontsReady} />
+              </CartProvider>
+            </FavoritesProvider>
+          </PushNotificationProvider>
         </NotificationsProvider>
-        </PushNotificationProvider>
       </AuthProvider>
       </SafeAreaProvider>
     </AppThemeProvider>

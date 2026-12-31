@@ -122,6 +122,12 @@ export interface PublicArtisanSummary {
   is_accepting_orders: boolean;
 }
 
+export interface PublicArtisanDetail extends PublicArtisanSummary {
+  bio: string | null;
+  verified_at: string | null;
+  published_product_count: number;
+}
+
 export interface PublicArtisanListData {
   artisans: PublicArtisanSummary[];
   pagination: Pagination;

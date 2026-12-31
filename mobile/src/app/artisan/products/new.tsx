@@ -30,6 +30,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import { getArtisanProfile } from '@/services/artisanApi';
 import {
@@ -59,6 +60,8 @@ function formatCreateError(error: unknown, fallback: string): string {
 
 export default function CreateArtisanProductScreen() {
   const { isAuthenticated, user, artisanProfile, accessToken } = useAuth();
+  const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
 
   const mountedRef = useRef(true);
@@ -238,23 +241,34 @@ export default function CreateArtisanProductScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-product-new-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>New Product</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>New Product</Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.centeredWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.stateBody}>
+          <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>Approved Artisan Access Required</Text>
+            <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can create shop products.
             </Text>
             <AuthButton
@@ -269,21 +283,25 @@ export default function CreateArtisanProductScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView
+      testID="artisan-product-new-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={handleGoBack}
           disabled={submitting}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             submitting && styles.disabled,
             pressed && !submitting && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Back to shop management">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.topBarTitle}>New Product</Text>
+        <Text style={[styles.topBarTitle, { color: colors.text }]}>New Product</Text>
         <View style={styles.iconSpacer} />
       </View>
 
@@ -297,7 +315,7 @@ export default function CreateArtisanProductScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             <View style={styles.headerBlock}>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                 New products are saved as drafts first. After saving, you will go to the
                 product screen to upload at least one product photo before submitting for
                 admin review.
@@ -306,15 +324,23 @@ export default function CreateArtisanProductScreen() {
             <TibebAccentStrip />
 
             {loading ? (
-              <View style={styles.stateCard}>
-                <ActivityIndicator size="small" color={Palette.forestGreen} />
-                <Text style={styles.stateBody}>Loading categories and shop defaults...</Text>
+              <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+                <ActivityIndicator size="small" color={colors.secondaryAccent} />
+                <Text style={[styles.stateBody, { color: colors.textSecondary }]}>Loading categories and shop defaults...</Text>
               </View>
             ) : loadError ? (
-              <View style={styles.stateCard}>
-                <Ionicons name="alert-circle-outline" size={30} color={Palette.error} />
-                <Text style={styles.stateTitle}>Unable to Prepare Form</Text>
-                <Text style={styles.errorText}>{loadError}</Text>
+              <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+                <Ionicons name="alert-circle-outline" size={30} color={errorColor} />
+                <Text style={[styles.stateTitle, { color: colors.text }]}>Unable to Prepare Form</Text>
+                <Text style={[styles.errorText, { color: errorColor }]}>{loadError}</Text>
                 <AuthButton
                   label="Retry"
                   variant="secondary"

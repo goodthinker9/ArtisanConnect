@@ -17,6 +17,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import {
   ApiError,
   ApiNetworkError,
@@ -57,6 +58,9 @@ function validateNotes(notes: string): string | null {
 
 export default function ArtisanDocumentUploadScreen() {
   const { isAuthenticated, accessToken, refreshArtisanProfile } = useAuth();
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
   const submittingRef = useRef(false);
 
   const [documentType, setDocumentType] = useState<ArtisanDocumentType>('national_id');
@@ -206,22 +210,27 @@ export default function ArtisanDocumentUploadScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="artisan-document-upload-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           <View style={styles.header}>
-            <Text style={styles.title}>Upload Verification Document</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.text }]}>Upload Verification Document</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Upload one document at a time. Accepted files: JPEG, PNG, WebP, and PDF up to 10 MB.
             </Text>
           </View>
           <TibebAccentStrip />
 
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Document Type</Text>
+          <View
+            testID="artisan-document-upload-card"
+            style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Document Type</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -231,15 +240,17 @@ export default function ArtisanDocumentUploadScreen() {
                 return (
                   <Pressable
                     key={option.value}
+                    testID={`document-type-chip-${option.value}`}
                     style={({ pressed }) => [
                       styles.typeChip,
-                      selected && styles.typeChipSelected,
+                      { borderColor: colors.border, backgroundColor: colors.backgroundElement },
+                      selected && [styles.typeChipSelected, { borderColor: colors.secondaryAccent, backgroundColor: colors.backgroundSelected }],
                       pressed && styles.typeChipPressed,
                     ]}
                     onPress={() => setDocumentType(option.value)}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}>
-                    <Text style={[styles.typeChipText, selected && styles.typeChipTextSelected]}>
+                    <Text style={[styles.typeChipText, { color: colors.textSecondary }, selected && [styles.typeChipTextSelected, { color: colors.secondaryAccent }]]}>
                       {option.label}
                     </Text>
                   </Pressable>
@@ -247,17 +258,21 @@ export default function ArtisanDocumentUploadScreen() {
               })}
             </ScrollView>
 
-            <Text style={styles.sectionTitle}>Selected File</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Selected File</Text>
             {selectedFile ? (
-              <View style={styles.fileCard}>
-                <View style={styles.fileIcon}>
-                  <Ionicons name="document-outline" size={22} color={Palette.forestGreen} />
+              <View
+                testID="selected-file-card"
+                style={[styles.fileCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                <View
+                  testID="selected-file-icon"
+                  style={[styles.fileIcon, { backgroundColor: colors.backgroundSelected }]}>
+                  <Ionicons name="document-outline" size={22} color={colors.secondaryAccent} />
                 </View>
                 <View style={styles.fileInfo}>
-                  <Text style={styles.fileName} numberOfLines={1}>
+                  <Text style={[styles.fileName, { color: colors.text }]} numberOfLines={1}>
                     {selectedFile.name}
                   </Text>
-                  <Text style={styles.fileMeta}>
+                  <Text style={[styles.fileMeta, { color: colors.textSecondary }]}>
                     {sizeKnown ? formatBytes(selectedFile.size) : 'Size unavailable'}
                     {selectedFile.mimeType ? ` • ${selectedFile.mimeType}` : ''}
                   </Text>
@@ -266,17 +281,19 @@ export default function ArtisanDocumentUploadScreen() {
                   onPress={clearSelectedFile}
                   accessibilityRole="button"
                   accessibilityLabel="Remove selected file">
-                  <Ionicons name="close-circle" size={22} color={Palette.textMuted} />
+                  <Ionicons name="close-circle" size={22} color={colors.textSecondary} />
                 </Pressable>
               </View>
             ) : (
-              <View style={styles.emptyFileCard}>
-                <Ionicons name="cloud-upload-outline" size={30} color={Palette.textMuted} />
-                <Text style={styles.emptyFileText}>No file selected.</Text>
+              <View
+                testID="empty-file-card"
+                style={[styles.emptyFileCard, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                <Ionicons name="cloud-upload-outline" size={30} color={colors.textSecondary} />
+                <Text style={[styles.emptyFileText, { color: colors.textSecondary }]}>No file selected.</Text>
               </View>
             )}
 
-            {fileError ? <Text style={styles.fieldError}>{fileError}</Text> : null}
+            {fileError ? <Text style={[styles.fieldError, { color: errorColor }]}>{fileError}</Text> : null}
 
             <AuthButton
               label="Choose File"
@@ -301,20 +318,26 @@ export default function ArtisanDocumentUploadScreen() {
             />
 
             {formError ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorBannerText}>{formError}</Text>
+              <View
+                testID="document-upload-error-banner"
+                style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                <Text style={[styles.errorBannerText, { color: errorColor }]}>{formError}</Text>
               </View>
             ) : null}
 
             {successMessage ? (
-              <View style={styles.successBanner}>
-                <Text style={styles.successBannerText}>{successMessage}</Text>
+              <View
+                testID="document-upload-success-banner"
+                style={[styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }]}>
+                <Text style={[styles.successBannerText, { color: colors.secondaryAccent }]}>{successMessage}</Text>
               </View>
             ) : null}
 
             {refreshWarning ? (
-              <View style={styles.warningBanner}>
-                <Text style={styles.warningBannerText}>{refreshWarning}</Text>
+              <View
+                testID="document-upload-warning-banner"
+                style={[styles.warningBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                <Text style={[styles.warningBannerText, { color: colors.accent }]}>{refreshWarning}</Text>
               </View>
             ) : null}
 
@@ -466,7 +489,7 @@ const styles = StyleSheet.create({
     color: Palette.error,
   },
   errorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
     borderColor: Palette.error,
     borderRadius: Radius.md,

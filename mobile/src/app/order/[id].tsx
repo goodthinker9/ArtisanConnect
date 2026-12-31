@@ -3,6 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,6 +20,10 @@ import { OrderPaymentSection } from '@/components/orders/OrderPaymentSection';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import { OrderTrackingTimeline } from '@/components/orders/OrderTrackingTimeline';
 import {
+  ReviewFormModal,
+  ReviewFormValues,
+} from '@/components/orders/ReviewFormModal';
+import {
   CardShadow,
   FontFamilies,
   MaxContentWidth,
@@ -28,10 +34,21 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
-import { formatOrderError, getCustomerOrder } from '@/services/ordersApi';
+import {
+  cancelCustomerOrder,
+  formatOrderError,
+  getCustomerOrder,
+} from '@/services/ordersApi';
 import { isValidUuid } from '@/services/productsApi';
-import { CustomerOrderDetailResult } from '@/types/order';
+import {
+  createReview,
+  deleteReview,
+  formatReviewError,
+  updateReview,
+} from '@/services/reviewsApi';
+import { CustomerOrderDetailResult, CustomerOrderItem } from '@/types/order';
 import { VerifyPaymentResult } from '@/types/payment';
+import { CustomerReviewRecord } from '@/types/review';
 import {
   formatOrderDate,
   formatVariationEntries,
@@ -41,6 +58,27 @@ import { applyVerifyResultToOrderDetail } from '@/utils/paymentAttemptStorage';
 function pickParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? '';
   return value ?? '';
+}
+
+function extractHydratedReviews(
+  items: CustomerOrderItem[]
+): Record<string, CustomerReviewRecord> {
+  const hydrated: Record<string, CustomerReviewRecord> = {};
+  for (const item of items) {
+    if (
+      item.review &&
+      typeof item.review === 'object' &&
+      item.review.order_item_id === item.id &&
+      typeof item.review.id === 'string' &&
+      item.review.id.trim().length > 0 &&
+      Number.isInteger(item.review.rating) &&
+      item.review.rating >= 1 &&
+      item.review.rating <= 5
+    ) {
+      hydrated[item.id] = item.review;
+    }
+  }
+  return hydrated;
 }
 
 export default function OrderDetailsScreen() {
@@ -61,8 +99,161 @@ export default function OrderDetailsScreen() {
     pickParam(params.total) !== '';
 
   const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const { isAuthenticated, user, accessToken } = useAuth();
   const isGuest = !isAuthenticated || !user;
+
+  const [reviewTargetItem, setReviewTargetItem] = useState<CustomerOrderItem | null>(null);
+  const [submittedReviews, setSubmittedReviews] = useState<
+    Record<string, CustomerReviewRecord>
+  >({});
+  const [alreadyReviewedIds, setAlreadyReviewedIds] = useState<Record<string, boolean>>({});
+  const [reviewFeedback, setReviewFeedback] = useState<string | null>(null);
+  const [deletingReviewId, setDeletingReviewId] = useState<string | null>(null);
+  const [pendingWebDeleteItemId, setPendingWebDeleteItemId] = useState<string | null>(null);
+  const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [pendingWebCancelOrder, setPendingWebCancelOrder] = useState(false);
+  const [cancelOrderError, setCancelOrderError] = useState<string | null>(null);
+  const [cancelOrderSuccess, setCancelOrderSuccess] = useState<string | null>(null);
+
+  const handleReviewSubmit = useCallback(
+    async (values: ReviewFormValues): Promise<string | null> => {
+      if (!accessToken || !reviewTargetItem) {
+        return 'Please sign in to submit a review.';
+      }
+      const existing = submittedReviews[reviewTargetItem.id];
+      try {
+        if (existing) {
+          const updated = await updateReview(accessToken, existing.id, {
+            rating: values.rating,
+            title: values.title,
+            comment: values.comment,
+          });
+          setSubmittedReviews((prev) => ({
+            ...prev,
+            [reviewTargetItem.id]: updated,
+          }));
+          setDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  items: prev.items.map((item) =>
+                    item.id === reviewTargetItem.id
+                      ? { ...item, review: updated }
+                      : item
+                  ),
+                }
+              : prev
+          );
+          setReviewFeedback('Your review was updated.');
+        } else {
+          const created = await createReview(accessToken, {
+            order_item_id: reviewTargetItem.id,
+            rating: values.rating,
+            title: values.title,
+            comment: values.comment,
+          });
+          setSubmittedReviews((prev) => ({
+            ...prev,
+            [reviewTargetItem.id]: created,
+          }));
+          setAlreadyReviewedIds((prev) => ({
+            ...prev,
+            [reviewTargetItem.id]: true,
+          }));
+          setDetail((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  items: prev.items.map((item) =>
+                    item.id === reviewTargetItem.id
+                      ? { ...item, review: created }
+                      : item
+                  ),
+                }
+              : prev
+          );
+          setReviewFeedback('Thank you! Your review has been published.');
+        }
+        setReviewTargetItem(null);
+        return null;
+      } catch (err) {
+        const message = formatReviewError(err);
+        if (
+          err &&
+          typeof err === 'object' &&
+          'code' in err &&
+          (err as { code?: string }).code === 'REVIEW_ALREADY_EXISTS'
+        ) {
+          setAlreadyReviewedIds((prev) => ({
+            ...prev,
+            [reviewTargetItem.id]: true,
+          }));
+        }
+        return message;
+      }
+    },
+    [accessToken, reviewTargetItem, submittedReviews]
+  );
+
+  const executeDeleteReview = useCallback(
+    async (orderItemId: string, reviewId: string) => {
+      if (!accessToken || deletingReviewId) return;
+      setDeletingReviewId(reviewId);
+      setPendingWebDeleteItemId(null);
+      try {
+        await deleteReview(accessToken, reviewId);
+        setSubmittedReviews((prev) => {
+          const next = { ...prev };
+          delete next[orderItemId];
+          return next;
+        });
+        setAlreadyReviewedIds((prev) => {
+          const next = { ...prev };
+          delete next[orderItemId];
+          return next;
+        });
+        setDetail((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.map((item) =>
+                  item.id === orderItemId ? { ...item, review: null } : item
+                ),
+              }
+            : prev
+        );
+        setReviewFeedback('Your review was deleted.');
+      } catch (err) {
+        setReviewFeedback(formatReviewError(err, 'Could not delete review.'));
+      } finally {
+        setDeletingReviewId(null);
+      }
+    },
+    [accessToken, deletingReviewId]
+  );
+
+  const handleConfirmDeleteReview = useCallback(
+    (orderItemId: string, reviewId: string) => {
+      if (Platform.OS === 'web') {
+        setPendingWebDeleteItemId(orderItemId);
+        return;
+      }
+      Alert.alert(
+        'Delete Review',
+        'Are you sure you want to delete your review?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: () => void executeDeleteReview(orderItemId, reviewId),
+          },
+        ]
+      );
+    },
+    [executeDeleteReview]
+  );
   const isNonCustomerRole = isAuthenticated && user !== null && user.role !== 'customer';
   const isActiveCustomer =
     isAuthenticated &&
@@ -133,6 +324,14 @@ export default function OrderDetailsScreen() {
           return;
         }
         setDetail(result);
+        const hydratedReviews = extractHydratedReviews(result.items);
+        setSubmittedReviews(hydratedReviews);
+        const nextAlreadyReviewed: Record<string, boolean> = {};
+        for (const itemId of Object.keys(hydratedReviews)) {
+          nextAlreadyReviewed[itemId] = true;
+        }
+        setAlreadyReviewedIds(nextAlreadyReviewed);
+        setPendingWebDeleteItemId(null);
         setError(null);
       } catch (err) {
         if (
@@ -182,6 +381,78 @@ export default function OrderDetailsScreen() {
     setDetail((prev) => applyVerifyResultToOrderDetail(prev, result));
   }, []);
 
+  const canCancelOrder =
+    isActiveCustomer &&
+    detail !== null &&
+    detail.order.order_status === 'pending' &&
+    !detail.payments.some(
+      (p) => p.payment_status === 'succeeded' || p.is_server_verified === true
+    );
+
+  const executeCancelOrder = useCallback(async () => {
+    const token = accessTokenRef.current;
+    const expectedCid = ownerCustomerIdRef.current;
+    if (!token || !expectedCid || !isValidOrderId || cancellingOrder) {
+      return;
+    }
+
+    const capturedEpoch = epochRef.current;
+    setCancellingOrder(true);
+    setCancelOrderError(null);
+    setCancelOrderSuccess(null);
+    setPendingWebCancelOrder(false);
+
+    try {
+      const updated = await cancelCustomerOrder(token, orderId);
+      if (
+        !mountedRef.current ||
+        epochRef.current !== capturedEpoch ||
+        ownerCustomerIdRef.current !== expectedCid
+      ) {
+        return;
+      }
+      setDetail(updated);
+      setCancelOrderSuccess('Your order has been cancelled.');
+    } catch (err) {
+      if (
+        !mountedRef.current ||
+        epochRef.current !== capturedEpoch ||
+        ownerCustomerIdRef.current !== expectedCid
+      ) {
+        return;
+      }
+      setCancelOrderError(formatOrderError(err));
+    } finally {
+      if (
+        mountedRef.current &&
+        epochRef.current === capturedEpoch &&
+        ownerCustomerIdRef.current === expectedCid
+      ) {
+        setCancellingOrder(false);
+      }
+    }
+  }, [cancellingOrder, isValidOrderId, orderId]);
+
+  const handleConfirmCancelOrder = useCallback(() => {
+    if (cancellingOrder) return;
+    if (Platform.OS === 'web') {
+      setPendingWebCancelOrder(true);
+      return;
+    }
+    Alert.alert(
+      'Cancel Order',
+      'Are you sure you want to cancel this pending order? Reserved stock will be released.',
+      [
+        { text: 'Keep Order', style: 'cancel' },
+        {
+          text: 'Cancel Order',
+          style: 'destructive',
+          onPress: () => void executeCancelOrder(),
+        },
+      ]
+    );
+  }, [cancellingOrder, executeCancelOrder]);
+
   useEffect(() => {
     ownerCustomerIdRef.current = activeCustomerId;
     epochRef.current += 1;
@@ -191,6 +462,16 @@ export default function OrderDetailsScreen() {
     setError(null);
     setLoading(false);
     setRefreshing(false);
+    setSubmittedReviews({});
+    setAlreadyReviewedIds({});
+    setReviewTargetItem(null);
+    setReviewFeedback(null);
+    setDeletingReviewId(null);
+    setPendingWebDeleteItemId(null);
+    setCancellingOrder(false);
+    setPendingWebCancelOrder(false);
+    setCancelOrderError(null);
+    setCancelOrderSuccess(null);
 
     if (!activeCustomerId || !isValidOrderId) {
       return;
@@ -451,6 +732,18 @@ export default function OrderDetailsScreen() {
                   {detail.items.length} {detail.items.length === 1 ? 'item' : 'items'}
                 </Text>
               </View>
+              {reviewFeedback ? (
+                <View
+                  testID="order-review-feedback"
+                  style={[
+                    styles.cancelNoteBox,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+                  ]}>
+                  <Text style={[styles.cancelNoteBody, { color: colors.secondaryAccent }]}>
+                    {reviewFeedback}
+                  </Text>
+                </View>
+              ) : null}
               <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 {detail.items.map((item, idx) => {
                   const variations = formatVariationEntries(
@@ -459,6 +752,13 @@ export default function OrderDetailsScreen() {
                   const showVariantTitle =
                     item.variant_title_snapshot &&
                     item.variant_title_snapshot !== 'Standard';
+                  const canReviewOrder =
+                    detail.order.order_status === 'delivered' &&
+                    isAuthenticated &&
+                    user?.role === 'customer' &&
+                    Boolean(accessToken);
+                  const itemReview = submittedReviews[item.id] ?? null;
+                  const alreadyReviewed = Boolean(alreadyReviewedIds[item.id]);
 
                   return (
                     <React.Fragment key={item.id}>
@@ -502,6 +802,99 @@ export default function OrderDetailsScreen() {
                               {formatEtbPrice(item.line_total_etb)}
                             </Text>
                           </View>
+
+                          {canReviewOrder ? (
+                            <View style={styles.reviewActionRow}>
+                              {itemReview ? (
+                                <>
+                                  <Text style={[styles.reviewedLabel, { color: colors.secondaryAccent }]}>
+                                    Reviewed ({itemReview.rating}/5)
+                                  </Text>
+                                  <Pressable
+                                    testID={`edit-review-${item.id}`}
+                                    onPress={() => {
+                                      setReviewFeedback(null);
+                                      setReviewTargetItem(item);
+                                    }}
+                                    style={[
+                                      styles.reviewChip,
+                                      { borderColor: colors.secondaryAccent, backgroundColor: colors.backgroundSelected },
+                                    ]}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Edit review for ${item.product_name_snapshot}`}>
+                                    <Text style={[styles.reviewChipText, { color: colors.secondaryAccent }]}>
+                                      Edit Review
+                                    </Text>
+                                  </Pressable>
+                                  <Pressable
+                                    testID={`delete-review-${item.id}`}
+                                    onPress={() => handleConfirmDeleteReview(item.id, itemReview.id)}
+                                    disabled={deletingReviewId === itemReview.id}
+                                    style={[
+                                      styles.reviewChip,
+                                      { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+                                    ]}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Delete review for ${item.product_name_snapshot}`}>
+                                    <Text style={[styles.reviewChipText, { color: errorColor }]}>
+                                      {deletingReviewId === itemReview.id ? 'Deleting...' : 'Delete'}
+                                    </Text>
+                                  </Pressable>
+                                </>
+                              ) : alreadyReviewed ? (
+                                <Text style={[styles.reviewedLabel, { color: colors.textSecondary }]}>
+                                  Already reviewed
+                                </Text>
+                              ) : (
+                                <Pressable
+                                  testID={`write-review-${item.id}`}
+                                  onPress={() => {
+                                    setReviewFeedback(null);
+                                    setReviewTargetItem(item);
+                                  }}
+                                  style={[
+                                    styles.reviewChip,
+                                    { borderColor: colors.accent, backgroundColor: colors.backgroundSelected },
+                                  ]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Write review for ${item.product_name_snapshot}`}>
+                                  <Ionicons name="star-outline" size={13} color={colors.accent} />
+                                  <Text style={[styles.reviewChipText, { color: colors.accent }]}>
+                                    Write Review
+                                  </Text>
+                                </Pressable>
+                              )}
+                            </View>
+                          ) : null}
+
+                          {canReviewOrder && itemReview && pendingWebDeleteItemId === item.id ? (
+                            <View
+                              testID={`confirm-delete-review-${item.id}`}
+                              style={[
+                                styles.webDeleteConfirmRow,
+                                { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                              ]}>
+                              <Text style={[styles.reviewChipText, { color: errorColor }]}>
+                                Delete this review?
+                              </Text>
+                              <Pressable
+                                onPress={() => setPendingWebDeleteItemId(null)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Cancel review deletion">
+                                <Text style={[styles.reviewChipText, { color: colors.text }]}>
+                                  Cancel
+                                </Text>
+                              </Pressable>
+                              <Pressable
+                                onPress={() => void executeDeleteReview(item.id, itemReview.id)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Confirm delete review">
+                                <Text style={[styles.reviewChipText, { color: errorColor }]}>
+                                  Confirm
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
                         </View>
                       </View>
                     </React.Fragment>
@@ -556,7 +949,98 @@ export default function OrderDetailsScreen() {
               cancellationReason={detail.order.cancellation_reason}
             />
 
+            {cancelOrderSuccess ? (
+              <View
+                testID="order-cancel-success"
+                style={[
+                  styles.cancelNoteBox,
+                  {
+                    backgroundColor: colors.backgroundSelected,
+                    borderColor: colors.secondaryAccent,
+                    borderWidth: 1,
+                  },
+                ]}>
+                <Text style={[styles.cancelNoteBody, { color: colors.secondaryAccent }]}>
+                  {cancelOrderSuccess}
+                </Text>
+              </View>
+            ) : null}
+
+            {cancelOrderError ? (
+              <View
+                testID="order-cancel-error"
+                style={[
+                  styles.inlineErrorBanner,
+                  { backgroundColor: colors.backgroundSelected, borderColor: errorColor },
+                ]}>
+                <Ionicons name="alert-circle-outline" size={17} color={errorColor} />
+                <Text style={[styles.inlineErrorText, { color: errorColor }]}>
+                  {cancelOrderError}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.bottomActions}>
+              {canCancelOrder ? (
+                <>
+                  <Pressable
+                    testID="cancel-order-button"
+                    onPress={handleConfirmCancelOrder}
+                    disabled={cancellingOrder}
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      {
+                        backgroundColor: colors.backgroundElement,
+                        borderColor: errorColor,
+                      },
+                      cancellingOrder && { opacity: 0.6 },
+                      pressed && !cancellingOrder && styles.pressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel Order"
+                    accessibilityState={{ disabled: cancellingOrder, busy: cancellingOrder }}>
+                    <Text style={[styles.secondaryButtonText, { color: errorColor }]}>
+                      {cancellingOrder ? 'Cancelling Order...' : 'Cancel Order'}
+                    </Text>
+                  </Pressable>
+
+                  {pendingWebCancelOrder ? (
+                    <View
+                      testID="confirm-cancel-order-row"
+                      style={[
+                        styles.webDeleteConfirmRow,
+                        {
+                          backgroundColor: colors.backgroundSelected,
+                          borderColor: errorColor,
+                        },
+                      ]}>
+                      <Text style={[styles.reviewChipText, { color: errorColor }]}>
+                        Cancel this pending order?
+                      </Text>
+                      <Pressable
+                        testID="keep-order-button"
+                        onPress={() => setPendingWebCancelOrder(false)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Keep order">
+                        <Text style={[styles.reviewChipText, { color: colors.text }]}>
+                          Keep Order
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        testID="confirm-cancel-order-button"
+                        onPress={() => void executeCancelOrder()}
+                        disabled={cancellingOrder}
+                        accessibilityRole="button"
+                        accessibilityLabel="Confirm cancel order">
+                        <Text style={[styles.reviewChipText, { color: errorColor }]}>
+                          Confirm
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+
               <Pressable
                 onPress={() => router.replace('/orders')}
                 style={({ pressed }) => [styles.secondaryButton, { backgroundColor: colors.backgroundElement, borderColor: colors.secondaryAccent }, pressed && styles.pressed]}
@@ -578,6 +1062,14 @@ export default function OrderDetailsScreen() {
           </View>
         </ScrollView>
       ) : null}
+
+      <ReviewFormModal
+        visible={reviewTargetItem !== null}
+        productName={reviewTargetItem?.product_name_snapshot ?? ''}
+        editingReview={reviewTargetItem ? (submittedReviews[reviewTargetItem.id] ?? null) : null}
+        onClose={() => setReviewTargetItem(null)}
+        onSubmit={handleReviewSubmit}
+      />
     </SafeAreaView>
   );
 }
@@ -895,6 +1387,41 @@ const styles = StyleSheet.create({
     fontFamily: FontFamilies.bodyBold,
     fontSize: 13.5,
     color: Palette.forestGreen,
+  },
+  reviewActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  reviewChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  reviewChipText: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 11.5,
+  },
+  reviewedLabel: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 11.5,
+  },
+  webDeleteConfirmRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.md,
+    borderWidth: 1,
   },
   addressRecipient: {
     fontFamily: FontFamilies.bodySemiBold,

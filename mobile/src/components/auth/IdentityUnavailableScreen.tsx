@@ -8,6 +8,7 @@ import { ArtisanConnectLogo } from '@/components/home/ArtisanConnectLogo';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 
 /**
  * Shown when the server cannot be reached while verifying a stored session.
@@ -15,6 +16,7 @@ import { useAuth } from '@/context/AuthContext';
  */
 export function IdentityUnavailableScreen() {
   const { retryIdentityVerification, signOut } = useAuth();
+  const colors = useThemeColors();
   const [retrying, setRetrying] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -39,20 +41,20 @@ export function IdentityUnavailableScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <ArtisanConnectLogo />
       </View>
       <TibebAccentStrip />
 
       <View style={styles.contentWrapper}>
-        <View style={styles.card}>
-          <View style={styles.iconCircle}>
-            <Ionicons name="cloud-offline-outline" size={30} color={Palette.forestGreen} />
+        <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+          <View style={[styles.iconCircle, { backgroundColor: colors.backgroundSelected }]}>
+            <Ionicons name="cloud-offline-outline" size={30} color={colors.secondaryAccent} />
           </View>
 
-          <Text style={styles.title}>We Could Not Verify Your Account</Text>
-          <Text style={styles.description}>
+          <Text style={[styles.title, { color: colors.text }]}>We Could Not Verify Your Account</Text>
+          <Text style={[styles.description, { color: colors.textSecondary }]}>
             Your saved session is safe on this device, but the account service could not be
             reached. Check your internet connection and try again.
           </Text>
@@ -75,7 +77,7 @@ export function IdentityUnavailableScreen() {
             />
           </View>
 
-          <Text style={styles.footnote}>
+          <Text style={[styles.footnote, { color: colors.textSecondary }]}>
             You stay signed in while offline. Signing out removes the saved session from this
             device.
           </Text>

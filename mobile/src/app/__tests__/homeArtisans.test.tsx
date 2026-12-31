@@ -1,7 +1,8 @@
 /// <reference types="jest" />
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
 import React from 'react';
 
 import HomeScreen from '@/app/(tabs)/index';
@@ -31,6 +32,23 @@ jest.mock('@/context/FavoritesContext', () => ({
 
 jest.mock('@/context/NotificationsContext', () => ({
   useNotifications: jest.fn(),
+}));
+
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeContext: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return {
+      preference: 'light',
+      setPreference: jest.fn(),
+      resolvedTheme: 'light',
+      isThemeReady: true,
+      colors: ThemeColors.light,
+    };
+  },
+  useThemeColors: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return ThemeColors.light;
+  },
 }));
 
 jest.mock('@/services/categoriesApi', () => ({
@@ -222,5 +240,13 @@ describe('HomeScreen Verified Ethiopian Artisans', () => {
     expect(
       screen.getByLabelText('Dorze Weavers, Traditional Clothing, Arba Minch, South Ethiopia')
     ).toBeTruthy();
+
+    fireEvent.press(
+      screen.getByLabelText('Kechene Pottery, Pottery & Ceramics, Kechene, Addis Ababa')
+    );
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: '/artisan-shop/[id]',
+      params: { id: 'art-2' },
+    });
   });
 });

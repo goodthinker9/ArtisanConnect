@@ -3,67 +3,180 @@ import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Polygon } from 'react-native-svg';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
-import { useThemeColors } from '@/context/ThemeContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 
-interface ArtisanConnectLogoProps {
+export type ArtisanConnectLogoVariant = 'full' | 'compact' | 'mark-only';
+export type ArtisanConnectLogoTone = 'auto' | 'light' | 'dark' | 'on-brand';
+
+export interface ArtisanConnectLogoProps {
   compact?: boolean;
+  variant?: ArtisanConnectLogoVariant;
+  size?: number;
+  tone?: ArtisanConnectLogoTone;
+  showTagline?: boolean;
+  stacked?: boolean;
+  testID?: string;
 }
 
 /**
  * Custom geometric ArtisanConnect brand mark combining a woven Ethiopian tibeb
  * diamond loom frame with interlocking craft threads.
  */
-export function ArtisanConnectLogo({ compact = false }: ArtisanConnectLogoProps) {
+export function ArtisanConnectLogo({
+  compact = false,
+  variant,
+  size = 32,
+  tone = 'auto',
+  showTagline = false,
+  stacked = false,
+  testID,
+}: ArtisanConnectLogoProps) {
   const colors = useThemeColors();
+  const { resolvedTheme } = useThemeContext();
+
+  const resolvedVariant: ArtisanConnectLogoVariant =
+    variant ?? (compact ? 'mark-only' : 'full');
+  const hideWordmark = resolvedVariant === 'mark-only' || resolvedVariant === 'compact';
+
+  const isOnBrand = tone === 'on-brand';
+  const isDarkSurface = tone === 'dark' || (tone === 'auto' && resolvedTheme === 'dark');
+
+  const titleColor = isOnBrand
+    ? Palette.warmIvory
+    : tone === 'light'
+      ? Palette.charcoal
+      : tone === 'dark'
+        ? '#F4EFE4'
+        : colors.text;
+
+  const accentColor = isOnBrand
+    ? '#E39A77'
+    : tone === 'light'
+      ? Palette.terracotta
+      : tone === 'dark'
+        ? '#D47A56'
+        : colors.accent;
+
+  const subtitleColor = isOnBrand
+    ? '#E6C27A'
+    : tone === 'light'
+      ? Palette.forestGreen
+      : tone === 'dark'
+        ? '#6FA08F'
+        : colors.secondaryAccent;
+
+  const taglineColor = isOnBrand
+    ? 'rgba(247, 243, 234, 0.82)'
+    : isDarkSurface
+      ? '#C8C0B2'
+      : Palette.textSecondary;
+
+  const outerFill = isOnBrand ? '#1D3D32' : Palette.forestGreen;
+  const outerStroke = isOnBrand ? '#D9A752' : isDarkSurface ? '#D9A752' : Palette.gold;
+  const innerStroke = Palette.warmIvory;
+  const arcPrimary = isOnBrand ? '#E08862' : Palette.terracotta;
+  const knotFill = isOnBrand ? '#E6C27A' : Palette.gold;
+
+  const safeSize = Math.max(16, Math.round(size));
+  const scale = safeSize / 32;
+  const titleSize = Math.round(Math.min(34, Math.max(16, 19 * (stacked ? Math.max(1, scale * 0.56) : Math.min(1.5, scale)))));
+  const titleLineHeight = Math.round(titleSize * 1.18);
+  const subtitleSize = Math.round(Math.min(12, Math.max(8, 9 * (stacked ? Math.max(1, scale * 0.45) : Math.min(1.3, scale)))));
+
   return (
     <View
-      style={styles.container}
+      testID={testID}
+      style={[
+        styles.container,
+        stacked && styles.containerStacked,
+        { gap: stacked ? Spacing.md : Spacing.sm },
+      ]}
       accessible
       accessibilityRole="image"
       accessibilityLabel="ArtisanConnect Ethiopia logo">
-      <View style={styles.markWrapper}>
-        <Svg width={32} height={32} viewBox="0 0 36 36" fill="none">
+      <View style={[styles.markWrapper, { width: safeSize + 2, height: safeSize + 2 }]}>
+        <Svg width={safeSize} height={safeSize} viewBox="0 0 64 64" fill="none">
           {/* Outer woven diamond frame (Forest Green) */}
           <Polygon
-            points="18,2 34,18 18,34 2,18"
-            fill={Palette.forestGreen}
-            stroke={Palette.gold}
-            strokeWidth={1.2}
+            points="32,3 61,32 32,61 3,32"
+            fill={outerFill}
+            stroke={outerStroke}
+            strokeWidth={2.2}
+            strokeLinejoin="round"
+          />
+          {/* Subtle corner weave ticks */}
+          <Path
+            d="M32 9.5V12.5M32 51.5V54.5M9.5 32H12.5M51.5 32H54.5"
+            stroke={outerStroke}
+            strokeWidth={1.6}
+            strokeLinecap="round"
           />
           {/* Inner stitched loom diamond (Warm Ivory) */}
           <Polygon
-            points="18,7 29,18 18,29 7,18"
+            points="32,13 51,32 32,51 13,32"
             fill="none"
-            stroke={Palette.warmIvory}
-            strokeWidth={1.4}
-            strokeDasharray="2.5 1.8"
+            stroke={innerStroke}
+            strokeWidth={2}
+            strokeDasharray="4.5 3.2"
+            strokeLinejoin="round"
           />
-          {/* Interlocking connecting craft arches (Terracotta & Ivory) */}
+          {/* Interlocking connecting craft arches (Terracotta & Warm Ivory) */}
           <Path
-            d="M11.5 18C11.5 14.41 14.41 11.5 18 11.5C20.2 11.5 22.15 12.6 23.33 14.28"
-            stroke={Palette.terracotta}
-            strokeWidth={2.5}
+            d="M20.5 32C20.5 25.65 25.65 20.5 32 20.5C35.9 20.5 39.35 22.45 41.45 25.4"
+            stroke={arcPrimary}
+            strokeWidth={4.2}
             strokeLinecap="round"
           />
           <Path
-            d="M24.5 18C24.5 21.59 21.59 24.5 18 24.5C15.8 24.5 13.85 23.4 12.67 21.72"
-            stroke={Palette.warmIvory}
-            strokeWidth={2.3}
+            d="M43.5 32C43.5 38.35 38.35 43.5 32 43.5C28.1 43.5 24.65 41.55 22.55 38.6"
+            stroke={innerStroke}
+            strokeWidth={3.8}
             strokeLinecap="round"
           />
           {/* Central artisan knot */}
-          <Circle cx={18} cy={18} r={2.4} fill={Palette.gold} />
+          <Circle cx={32} cy={32} r={4.6} fill={knotFill} />
+          <Circle cx={32} cy={32} r={2} fill={outerFill} opacity={0.4} />
         </Svg>
       </View>
 
-      {!compact && (
-        <View style={styles.wordmarkGroup}>
-          <Text style={[styles.brandTitle, { color: colors.text }]} numberOfLines={1}>
-            Artisan<Text style={[styles.brandAccent, { color: colors.accent }]}>Connect</Text>
+      {!hideWordmark && (
+        <View style={[styles.wordmarkGroup, stacked && styles.wordmarkGroupStacked]}>
+          <Text
+            style={[
+              styles.brandTitle,
+              {
+                color: titleColor,
+                fontSize: titleSize,
+                lineHeight: titleLineHeight,
+              },
+              stacked && styles.textCentered,
+            ]}
+            numberOfLines={1}>
+            Artisan<Text style={[styles.brandAccent, { color: accentColor }]}>Connect</Text>
           </Text>
-          <Text style={[styles.brandSubtitle, { color: colors.secondaryAccent }]} numberOfLines={1}>
+          <Text
+            style={[
+              styles.brandSubtitle,
+              {
+                color: subtitleColor,
+                fontSize: subtitleSize,
+                lineHeight: subtitleSize + 3,
+              },
+              stacked && styles.textCentered,
+            ]}
+            numberOfLines={1}>
             ETHIOPIA
           </Text>
+          {showTagline && (
+            <Text
+              style={[
+                styles.brandTagline,
+                { color: taglineColor },
+                stacked && styles.textCentered,
+              ]}>
+              Connecting People, Supporting Artisans.
+            </Text>
+          )}
         </View>
       )}
     </View>
@@ -76,14 +189,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
   },
+  containerStacked: {
+    flexDirection: 'column',
+    alignItems: 'center',
+  },
   markWrapper: {
-    width: 34,
-    height: 34,
     alignItems: 'center',
     justifyContent: 'center',
   },
   wordmarkGroup: {
     justifyContent: 'center',
+  },
+  wordmarkGroupStacked: {
+    alignItems: 'center',
   },
   brandTitle: {
     fontFamily: FontFamilies.headingBold,
@@ -102,5 +220,14 @@ const styles = StyleSheet.create({
     letterSpacing: 2.2,
     color: Palette.forestGreen,
     marginTop: 1,
+  },
+  brandTagline: {
+    fontFamily: FontFamilies.bodyRegular,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 6,
+  },
+  textCentered: {
+    textAlign: 'center',
   },
 });

@@ -13,6 +13,7 @@ import { AppState, AppStateStatus, Platform } from 'react-native';
 import { ApiError, ApiNetworkError, fetchAuthMe } from '@/lib/api';
 import { cleanupCurrentRegistration } from '@/services/pushRegistration';
 import { getArtisanProfile } from '@/services/artisanApi';
+import { getMyProfile } from '@/services/usersApi';
 import { readOnboardingComplete, writeOnboardingComplete } from '@/lib/authStorage';
 import {
   getSupabaseClient,
@@ -121,6 +122,8 @@ interface AuthContextValue {
   signOut: () => Promise<void>;
   retryIdentityVerification: () => Promise<void>;
   refreshArtisanProfile: () => Promise<void>;
+  updateUserProfile: (updatedUser: AppUser) => void;
+  refreshUserProfile: () => Promise<AppUser | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -720,6 +723,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [accessToken]);
 
+  const updateUserProfile = useCallback((updatedUser: AppUser) => {
+    if (phaseRef.current !== 'authenticated') return;
+    setUser((prev) => {
+      if (!prev || prev.id !== updatedUser.id) return prev;
+      return updatedUser;
+    });
+  }, []);
+
+  const refreshUserProfile = useCallback(async (): Promise<AppUser | null> => {
+    if (!accessToken || phaseRef.current !== 'authenticated' || !user?.id) {
+      return null;
+    }
+    const capturedSeq = verificationSeqRef.current;
+    const expectedUserId = user.id;
+    try {
+      const freshUser = await getMyProfile(accessToken);
+      if (
+        phaseRef.current !== 'authenticated' ||
+        verificationSeqRef.current !== capturedSeq
+      ) {
+        return null;
+      }
+      setUser((prev) => {
+        if (!prev || prev.id !== expectedUserId || prev.id !== freshUser.id) {
+          return prev;
+        }
+        return freshUser;
+      });
+      return freshUser;
+    } catch {
+      return null;
+    }
+  }, [accessToken, user?.id]);
+
   const isAuthenticated = phase === 'authenticated' && user !== null;
   const isBootstrapping = !bootstrapped || onboardingComplete === null;
 
@@ -740,6 +777,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signOut,
       retryIdentityVerification,
       refreshArtisanProfile,
+      updateUserProfile,
+      refreshUserProfile,
     }),
     [
       accessToken,
@@ -752,9 +791,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resendConfirmationEmail,
       retryIdentityVerification,
       refreshArtisanProfile,
+      refreshUserProfile,
       signIn,
       signOut,
       signUp,
+      updateUserProfile,
       user,
     ]
   );

@@ -15,6 +15,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import {
   ApiError,
   ApiNetworkError,
@@ -74,20 +75,6 @@ function statusDescription(status: ArtisanProfile['verification_status']): strin
   }
 }
 
-function statusColor(status: ArtisanProfile['verification_status']): string {
-  switch (status) {
-    case 'approved':
-      return Palette.forestGreen;
-    case 'rejected':
-    case 'suspended':
-      return Palette.error;
-    case 'pending':
-      return Palette.terracotta;
-    default:
-      return Palette.textMuted;
-  }
-}
-
 function decisionLabel(decision: string): string {
   switch (decision) {
     case 'approved':
@@ -105,6 +92,23 @@ function decisionLabel(decision: string): string {
 
 export default function ArtisanVerificationScreen() {
   const { isAuthenticated, accessToken, refreshArtisanProfile } = useAuth();
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
+
+  const statusColor = (status: ArtisanProfile['verification_status']): string => {
+    switch (status) {
+      case 'approved':
+        return colors.secondaryAccent;
+      case 'rejected':
+      case 'suspended':
+        return errorColor;
+      case 'pending':
+        return colors.accent;
+      default:
+        return colors.textSecondary;
+    }
+  };
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,25 +222,25 @@ export default function ArtisanVerificationScreen() {
     profile.verification_status !== 'suspended';
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           <View style={styles.header}>
-            <Text style={styles.title}>Verification Status</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.text }]}>Verification Status</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Your role and verification status come from the ArtisanConnect server.
             </Text>
           </View>
           <TibebAccentStrip />
 
           {loading ? (
-            <View style={styles.loadingCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.loadingText}>Loading verification status...</Text>
+            <View style={[styles.loadingCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading verification status...</Text>
             </View>
           ) : error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
+            <View style={[styles.errorCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Text style={[styles.errorText, { color: errorColor }]}>{error}</Text>
               <AuthButton
                 label="Retry"
                 variant="secondary"
@@ -247,37 +251,37 @@ export default function ArtisanVerificationScreen() {
           ) : profile ? (
             <>
               {refreshWarning ? (
-                <View style={styles.warningBanner}>
-                  <Text style={styles.warningBannerText}>{refreshWarning}</Text>
+                <View style={[styles.warningBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+                  <Text style={[styles.warningBannerText, { color: colors.accent }]}>{refreshWarning}</Text>
                 </View>
               ) : null}
-              <View style={styles.statusCard}>
+              <View style={[styles.statusCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <View style={styles.statusTopRow}>
                   <View style={[styles.statusDot, { backgroundColor: statusColor(profile.verification_status) }]} />
-                  <Text style={styles.statusTitle}>{statusTitle(profile.verification_status)}</Text>
+                  <Text style={[styles.statusTitle, { color: colors.text }]}>{statusTitle(profile.verification_status)}</Text>
                 </View>
-                <Text style={styles.statusText}>{statusDescription(profile.verification_status)}</Text>
+                <Text style={[styles.statusText, { color: colors.textSecondary }]}>{statusDescription(profile.verification_status)}</Text>
 
                 {profile.verification_status === 'approved' && profile.verified_at ? (
-                  <Text style={styles.statusMeta}>Approved on {formatDate(profile.verified_at)}</Text>
+                  <Text style={[styles.statusMeta, { color: colors.secondaryAccent }]}>Approved on {formatDate(profile.verified_at)}</Text>
                 ) : null}
 
                 {profile.verification_status === 'rejected' && latestReview ? (
-                  <View style={styles.feedbackCard}>
-                    <Text style={styles.feedbackTitle}>Latest review feedback</Text>
+                  <View style={[styles.feedbackCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                    <Text style={[styles.feedbackTitle, { color: colors.text }]}>Latest review feedback</Text>
                     {latestReview.review_notes ? (
-                      <Text style={styles.feedbackText}>{latestReview.review_notes}</Text>
+                      <Text style={[styles.feedbackText, { color: colors.textSecondary }]}>{latestReview.review_notes}</Text>
                     ) : null}
                     {latestReview.rejection_reasons.length > 0 ? (
                       <View style={styles.reasonList}>
                         {latestReview.rejection_reasons.map((reason, index) => (
-                          <Text key={`${reason}-${index}`} style={styles.reasonText}>
+                          <Text key={`${reason}-${index}`} style={[styles.reasonText, { color: errorColor }]}>
                             • {reason}
                           </Text>
                         ))}
                       </View>
                     ) : null}
-                    <Text style={styles.feedbackMeta}>
+                    <Text style={[styles.feedbackMeta, { color: colors.textSecondary }]}>
                       Submission round {latestReview.submission_round} • {formatDate(latestReview.created_at)}
                     </Text>
                   </View>
@@ -285,18 +289,18 @@ export default function ArtisanVerificationScreen() {
               </View>
 
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Verification Documents</Text>
-                <View style={styles.card}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Verification Documents</Text>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                   {documents.length === 0 ? (
-                    <Text style={styles.emptyText}>No documents submitted yet.</Text>
+                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No documents submitted yet.</Text>
                   ) : (
                     documents.map((document, index) => (
                       <View key={document.id}>
-                        {index > 0 ? <View style={styles.divider} /> : null}
+                        {index > 0 ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
                         <View style={styles.documentRow}>
                           <View style={styles.documentInfo}>
-                            <Text style={styles.documentType}>{document.document_type.replace(/_/g, ' ')}</Text>
-                            <Text style={styles.documentMeta}>
+                            <Text style={[styles.documentType, { color: colors.text }]}>{document.document_type.replace(/_/g, ' ')}</Text>
+                            <Text style={[styles.documentMeta, { color: colors.textSecondary }]}>
                               {formatDate(document.created_at)} • {document.document_status}
                             </Text>
                           </View>
@@ -308,29 +312,29 @@ export default function ArtisanVerificationScreen() {
               </View>
 
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Review History</Text>
-                <View style={styles.card}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Review History</Text>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                   {reviews.length === 0 ? (
-                    <Text style={styles.emptyText}>No review history yet.</Text>
+                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No review history yet.</Text>
                   ) : (
                     reviews.map((review, index) => (
                       <View key={review.id}>
-                        {index > 0 ? <View style={styles.divider} /> : null}
+                        {index > 0 ? <View style={[styles.divider, { backgroundColor: colors.border }]} /> : null}
                         <View style={styles.reviewRow}>
                           <View style={styles.reviewTopRow}>
-                            <Text style={styles.reviewDecision}>{decisionLabel(review.decision)}</Text>
-                            <Text style={styles.reviewDate}>{formatDate(review.created_at)}</Text>
+                            <Text style={[styles.reviewDecision, { color: colors.text }]}>{decisionLabel(review.decision)}</Text>
+                            <Text style={[styles.reviewDate, { color: colors.textSecondary }]}>{formatDate(review.created_at)}</Text>
                           </View>
-                          <Text style={styles.reviewMeta}>
+                          <Text style={[styles.reviewMeta, { color: colors.textSecondary }]}>
                             Round {review.submission_round} • Previous status: {review.previous_status}
                           </Text>
                           {review.review_notes ? (
-                            <Text style={styles.reviewNotes}>{review.review_notes}</Text>
+                            <Text style={[styles.reviewNotes, { color: colors.textSecondary }]}>{review.review_notes}</Text>
                           ) : null}
                           {review.rejection_reasons.length > 0 ? (
                             <View style={styles.reasonList}>
                               {review.rejection_reasons.map((reason, reasonIndex) => (
-                                <Text key={`${reason}-${reasonIndex}`} style={styles.reasonText}>
+                                <Text key={`${reason}-${reasonIndex}`} style={[styles.reasonText, { color: errorColor }]}>
                                   • {reason}
                                 </Text>
                               ))}

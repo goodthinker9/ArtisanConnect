@@ -211,13 +211,13 @@ describe('LoginScreen theme migration', () => {
     await waitFor(() => expect(screen.getByTestId('login-error-banner')).toBeTruthy());
     expect(flatStyle(screen.getByTestId('login-error-banner'))).toMatchObject({
       backgroundColor: Colors.dark.backgroundSelected,
-      borderColor: Palette.error,
+      borderColor: Colors.dark.error,
     });
     expect(flatStyle(screen.getByTestId('icon-alert-circle-outline'))).toMatchObject({
-      color: Palette.error,
+      color: Colors.dark.error,
     });
     expect(flatStyle(screen.getByText('Bad email or password.'))).toMatchObject({
-      color: Palette.error,
+      color: Colors.dark.error,
     });
   });
 

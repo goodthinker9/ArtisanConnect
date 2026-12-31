@@ -26,6 +26,8 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationsContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import { getArtisanProfile, updateArtisanProfile } from '@/services/artisanApi';
@@ -71,7 +73,14 @@ function mergeUniqueProducts(
 
 export default function ArtisanShopDashboardScreen() {
   const { isAuthenticated, user, artisanProfile, accessToken, refreshArtisanProfile } = useAuth();
+  const { unreadCount } = useNotifications();
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
+  const unreadBadgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+  const notificationsLabel =
+    unreadCount > 0 ? `Notifications, ${unreadBadgeLabel} unread` : 'Notifications';
 
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
@@ -315,23 +324,25 @@ export default function ArtisanShopDashboardScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView testID="artisan-products-screen" style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+        <View
+          testID="artisan-products-restricted-top-bar"
+          style={[styles.topBar, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Shop Management</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>Shop Management</Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.restrictedWrapper}>
-          <View style={styles.restrictedCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.restrictedTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.restrictedBody}>
+          <View style={[styles.restrictedCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.restrictedTitle, { color: colors.text }]}>Approved Artisan Access Required</Text>
+            <Text style={[styles.restrictedBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can manage shop products.
             </Text>
             <AuthButton
@@ -359,28 +370,54 @@ export default function ArtisanShopDashboardScreen() {
   const isBusy = loading || refreshing;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView testID="artisan-products-screen" style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
+      <View
+        testID="artisan-products-top-bar"
+        style={[styles.topBar, { backgroundColor: colors.background, borderBottomColor: colors.border }]}>
         <Pressable
           onPress={handleGoBack}
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.iconButton, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Back to profile">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.topBarTitle}>Shop Management</Text>
-        <Pressable
-          onPress={() => void loadDashboard('refresh')}
-          disabled={isBusy || savingAcceptingOrders}
-          style={({ pressed }) => [
-            styles.iconButton,
-            (isBusy || savingAcceptingOrders) && styles.iconButtonDisabled,
-            pressed && !isBusy && !savingAcceptingOrders && styles.pressed,
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel="Refresh shop dashboard">
-          <Ionicons name="refresh-outline" size={20} color={Palette.forestGreen} />
-        </Pressable>
+        <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
+          Shop Management
+        </Text>
+        <View style={styles.topBarActions}>
+          <Pressable
+            testID="artisan-products-notifications-button"
+            onPress={() => router.push('/notifications')}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={notificationsLabel}>
+            <Ionicons name="notifications-outline" size={20} color={colors.text} />
+            {unreadCount > 0 ? (
+              <View
+                testID="artisan-products-notifications-badge"
+                style={[styles.unreadBadge, { backgroundColor: colors.accent }]}>
+                <Text style={styles.unreadBadgeText}>{unreadBadgeLabel}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            onPress={() => void loadDashboard('refresh')}
+            disabled={isBusy || savingAcceptingOrders}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              (isBusy || savingAcceptingOrders) && styles.iconButtonDisabled,
+              pressed && !isBusy && !savingAcceptingOrders && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh shop dashboard">
+            <Ionicons name="refresh-outline" size={20} color={colors.secondaryAccent} />
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
@@ -391,56 +428,60 @@ export default function ArtisanShopDashboardScreen() {
             refreshing={refreshing}
             enabled={!loading && !savingAcceptingOrders}
             onRefresh={() => void loadDashboard('refresh')}
-            tintColor={Palette.forestGreen}
-            colors={[Palette.forestGreen, Palette.terracotta]}
+            tintColor={colors.secondaryAccent}
+            colors={[colors.secondaryAccent, colors.accent]}
           />
         }>
         <View style={styles.innerColumn}>
           <TibebAccentStrip />
 
           {/* Shop overview and accepting-orders control */}
-          <View style={styles.shopCard}>
+          <View
+            testID="artisan-shop-card"
+            style={[styles.shopCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
             <View style={styles.shopHeaderRow}>
               <View style={styles.shopIdentity}>
-                <Text style={styles.shopOverline}>Artisan Shop</Text>
-                <Text style={styles.shopName}>{businessName}</Text>
+                <Text style={[styles.shopOverline, { color: colors.accent }]}>Artisan Shop</Text>
+                <Text style={[styles.shopName, { color: colors.text }]}>{businessName}</Text>
                 {craftSpecialty ? (
-                  <Text style={styles.shopMeta}>{craftSpecialty}</Text>
+                  <Text style={[styles.shopMeta, { color: colors.textSecondary }]}>{craftSpecialty}</Text>
                 ) : null}
                 {shopLocation ? (
                   <View style={styles.locationRow}>
                     <Ionicons
                       name="location-outline"
                       size={14}
-                      color={Palette.textSecondary}
+                      color={colors.textSecondary}
                     />
-                    <Text style={styles.shopLocation}>{shopLocation}</Text>
+                    <Text style={[styles.shopLocation, { color: colors.textSecondary }]}>{shopLocation}</Text>
                   </View>
                 ) : null}
               </View>
 
-              <View style={styles.approvedBadge}>
+              <View
+                testID="artisan-approved-badge"
+                style={[styles.approvedBadge, { backgroundColor: colors.backgroundSelected }]}>
                 <Ionicons
                   name="checkmark-circle"
                   size={14}
-                  color={Palette.forestGreen}
+                  color={colors.secondaryAccent}
                 />
-                <Text style={styles.approvedBadgeText}>Approved</Text>
+                <Text style={[styles.approvedBadgeText, { color: colors.secondaryAccent }]}>Approved</Text>
               </View>
             </View>
 
             {profileError ? (
-              <View style={styles.inlineErrorBanner}>
-                <Text style={styles.inlineErrorText}>{profileError}</Text>
+              <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                <Text style={[styles.inlineErrorText, { color: errorColor }]}>{profileError}</Text>
               </View>
             ) : null}
 
-            <View style={styles.divider} />
+            <View style={[styles.divider, { backgroundColor: colors.border }]} />
 
             <View style={styles.toggleRow}>
               <View style={styles.toggleCopy}>
-                <Text style={styles.toggleTitle}>Accepting Orders</Text>
-                <Text style={styles.toggleSubtitle}>
+                <Text style={[styles.toggleTitle, { color: colors.text }]}>Accepting Orders</Text>
+                <Text style={[styles.toggleSubtitle, { color: colors.textSecondary }]}>
                   {savingAcceptingOrders
                     ? 'Saving shop availability...'
                     : isAcceptingOrders
@@ -451,14 +492,14 @@ export default function ArtisanShopDashboardScreen() {
 
               <View style={styles.toggleControl}>
                 {savingAcceptingOrders ? (
-                  <ActivityIndicator size="small" color={Palette.forestGreen} />
+                  <ActivityIndicator size="small" color={colors.secondaryAccent} />
                 ) : null}
                 <Switch
                   value={isAcceptingOrders}
                   onValueChange={(value) => void handleToggleAcceptingOrders(value)}
                   disabled={isBusy || savingAcceptingOrders || !accessToken}
-                  trackColor={{ false: Palette.border, true: Palette.forestGreen }}
-                  thumbColor={Palette.surface}
+                  trackColor={{ false: colors.border, true: colors.secondaryAccent }}
+                  thumbColor={colors.backgroundElement}
                   accessibilityLabel="Accepting orders"
                   accessibilityState={{
                     checked: isAcceptingOrders,
@@ -469,8 +510,10 @@ export default function ArtisanShopDashboardScreen() {
             </View>
 
             {toggleError ? (
-              <View style={styles.inlineErrorBanner}>
-                <Text style={styles.inlineErrorText}>{toggleError}</Text>
+              <View
+                testID="artisan-toggle-error-banner"
+                style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                <Text style={[styles.inlineErrorText, { color: errorColor }]}>{toggleError}</Text>
               </View>
             ) : null}
           </View>
@@ -484,14 +527,16 @@ export default function ArtisanShopDashboardScreen() {
           />
 
           {/* Deferred capabilities notice */}
-          <View style={styles.deferredCard}>
+          <View
+            testID="artisan-deferred-card"
+            style={[styles.deferredCard, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
             <Ionicons
               name="information-circle-outline"
               size={18}
-              color={Palette.gold}
+              color={colors.accent}
               style={styles.deferredIcon}
             />
-            <Text style={styles.deferredText}>
+            <Text style={[styles.deferredText, { color: colors.textSecondary }]}>
               Manage default variant stock when creating, editing, or restocking products.
               Additional product options and multi-variant management will be added in a later
               update.
@@ -500,10 +545,12 @@ export default function ArtisanShopDashboardScreen() {
 
           {/* My Products section */}
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>My Products</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>My Products</Text>
             {!loading && !productsError ? (
-              <View style={styles.countPill}>
-                <Text style={styles.countPillText}>
+              <View
+                testID="artisan-products-count-pill"
+                style={[styles.countPill, { backgroundColor: colors.backgroundSelected }]}>
+                <Text style={[styles.countPillText, { color: colors.secondaryAccent }]}>
                   {totalProducts} {totalProducts === 1 ? 'product' : 'products'}
                 </Text>
               </View>
@@ -511,15 +558,19 @@ export default function ArtisanShopDashboardScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.stateSubtitle}>Loading your shop products...</Text>
+            <View
+              testID="artisan-products-state-card"
+              style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>Loading your shop products...</Text>
             </View>
           ) : productsError && products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="alert-circle-outline" size={30} color={Palette.error} />
-              <Text style={styles.stateTitle}>Could Not Load Products</Text>
-              <Text style={styles.errorStateText}>{productsError}</Text>
+            <View
+              testID="artisan-products-state-card"
+              style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="alert-circle-outline" size={30} color={errorColor} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Products</Text>
+              <Text style={[styles.errorStateText, { color: errorColor }]}>{productsError}</Text>
               <AuthButton
                 label="Retry"
                 variant="secondary"
@@ -528,18 +579,20 @@ export default function ArtisanShopDashboardScreen() {
               />
             </View>
           ) : products.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="cube-outline" size={32} color={Palette.textMuted} />
-              <Text style={styles.stateTitle}>No products in your shop yet</Text>
-              <Text style={styles.stateSubtitle}>
+            <View
+              testID="artisan-products-state-card"
+              style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="cube-outline" size={32} color={colors.textSecondary} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>No products in your shop yet</Text>
+              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>
                 Tap Add Product above to create your first draft product.
               </Text>
             </View>
           ) : (
             <View style={styles.productList}>
               {productsError ? (
-                <View style={styles.refreshErrorCard}>
-                  <Text style={styles.inlineErrorText}>{productsError}</Text>
+                <View style={[styles.refreshErrorCard, { backgroundColor: colors.backgroundElement, borderColor: errorColor }]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{productsError}</Text>
                   <AuthButton
                     label="Retry Refresh"
                     variant="secondary"
@@ -555,7 +608,10 @@ export default function ArtisanShopDashboardScreen() {
                   uploadedImages.find((img) => img.is_primary) ?? uploadedImages[0] ?? null;
 
                 return (
-                <View key={product.id} style={styles.productCard}>
+                <View
+                  key={product.id}
+                  testID={`artisan-product-card-${product.id}`}
+                  style={[styles.productCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                   <Pressable
                     onPress={() =>
                       router.push({
@@ -573,20 +629,20 @@ export default function ArtisanShopDashboardScreen() {
                       {primaryImage?.image_url ? (
                         <Image
                           source={{ uri: primaryImage.image_url }}
-                          style={styles.productThumb}
+                          style={[styles.productThumb, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}
                           contentFit="cover"
                           transition={120}
                         />
                       ) : (
-                        <View style={styles.productThumbPlaceholder}>
+                        <View style={[styles.productThumbPlaceholder, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
                           <Ionicons
                             name="image-outline"
                             size={18}
-                            color={Palette.textMuted}
+                            color={colors.textSecondary}
                           />
                         </View>
                       )}
-                      <Text style={styles.productName} numberOfLines={2}>
+                      <Text style={[styles.productName, { color: colors.text }]} numberOfLines={2}>
                         {product.name}
                       </Text>
                       <ProductStatusBadge status={product.status} />
@@ -597,26 +653,29 @@ export default function ArtisanShopDashboardScreen() {
                         <Ionicons
                           name="pricetag-outline"
                           size={12}
-                          color={Palette.forestGreen}
+                          color={colors.secondaryAccent}
                         />
-                        <Text style={styles.categoryText} numberOfLines={1}>
+                        <Text style={[styles.categoryText, { color: colors.secondaryAccent }]} numberOfLines={1}>
                           {product.category.name}
                         </Text>
                       </View>
-                      <Text style={styles.basePriceText}>
+                      <Text style={[styles.basePriceText, { color: colors.accent }]}>
                         {formatEtbPrice(product.base_price_etb)}
                       </Text>
                     </View>
 
                     {product.default_variant ? (
-                      <View style={styles.variantBox}>
+                      <View
+                        testID={`artisan-product-variant-box-${product.id}`}
+                        style={[styles.variantBox, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
                         <View style={styles.variantHeader}>
-                          <Text style={styles.variantTitle} numberOfLines={1}>
+                          <Text style={[styles.variantTitle, { color: colors.text }]} numberOfLines={1}>
                             Default variant: {product.default_variant.title}
                           </Text>
                           <Text
                             style={[
                               styles.variantAvailability,
+                              { color: product.default_variant.is_available ? colors.secondaryAccent : colors.textSecondary },
                               !product.default_variant.is_available &&
                                 styles.variantUnavailable,
                             ]}>
@@ -626,10 +685,10 @@ export default function ArtisanShopDashboardScreen() {
                           </Text>
                         </View>
                         <View style={styles.variantStatsRow}>
-                          <Text style={styles.variantStatText}>
+                          <Text style={[styles.variantStatText, { color: colors.textSecondary }]}>
                             Price: {formatEtbPrice(product.default_variant.price_etb)}
                           </Text>
-                          <Text style={styles.variantStatText}>
+                          <Text style={[styles.variantStatText, { color: colors.textSecondary }]}>
                             Stock: {product.default_variant.stock_quantity}
                           </Text>
                         </View>
@@ -637,17 +696,17 @@ export default function ArtisanShopDashboardScreen() {
                     ) : null}
 
                     <View style={styles.detailHintRow}>
-                      <Text style={styles.detailHintText}>View Details</Text>
+                      <Text style={[styles.detailHintText, { color: colors.textSecondary }]}>View Details</Text>
                       <Ionicons
                         name="chevron-forward"
                         size={14}
-                        color={Palette.textSecondary}
+                        color={colors.textSecondary}
                       />
                     </View>
                   </Pressable>
 
                   {product.status === 'draft' || product.status === 'rejected' ? (
-                    <View style={styles.cardFooterRow}>
+                    <View style={[styles.cardFooterRow, { borderTopColor: colors.border }]}>
                       <Pressable
                         onPress={() =>
                           router.push({
@@ -657,6 +716,7 @@ export default function ArtisanShopDashboardScreen() {
                         }
                         style={({ pressed }) => [
                           styles.editButton,
+                          { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
                           pressed && styles.pressed,
                         ]}
                         accessibilityRole="button"
@@ -664,9 +724,9 @@ export default function ArtisanShopDashboardScreen() {
                         <Ionicons
                           name="create-outline"
                           size={15}
-                          color={Palette.forestGreen}
+                          color={colors.secondaryAccent}
                         />
-                        <Text style={styles.editButtonText}>Edit Product</Text>
+                        <Text style={[styles.editButtonText, { color: colors.secondaryAccent }]}>Edit Product</Text>
                       </Pressable>
                     </View>
                   ) : null}
@@ -674,15 +734,15 @@ export default function ArtisanShopDashboardScreen() {
                 );
               })}
 
-              <Text style={styles.paginationSummary}>
+              <Text style={[styles.paginationSummary, { color: colors.textSecondary }]}>
                 Showing {products.length} of {totalProducts}{' '}
                 {totalProducts === 1 ? 'product' : 'products'} (Page {page} of{' '}
                 {Math.max(totalPages, 1)})
               </Text>
 
               {loadMoreError ? (
-                <View style={styles.inlineErrorBanner}>
-                  <Text style={styles.inlineErrorText}>{loadMoreError}</Text>
+                <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{loadMoreError}</Text>
                 </View>
               ) : null}
 
@@ -737,9 +797,31 @@ const styles = StyleSheet.create({
     height: 38,
   },
   topBarTitle: {
+    flexShrink: 1,
     fontFamily: FontFamilies.headingBold,
     fontSize: 21,
     color: Palette.charcoal,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  unreadBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    fontFamily: FontFamilies.bodyBold,
+    fontSize: 10,
+    color: Palette.surface,
   },
   pressed: {
     opacity: 0.8,
@@ -877,10 +959,10 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   inlineErrorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surfaceMuted,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.error,
     padding: Spacing.md,
   },
   inlineErrorText: {
@@ -968,7 +1050,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.error,
     padding: Spacing.md,
     gap: Spacing.sm,
   },

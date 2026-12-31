@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 
 import { BottomNavButton, BottomNavigation } from '@/components/home/BottomNavigation';
@@ -67,6 +67,67 @@ describe('BottomNavigation', () => {
     await render(<BottomNavigation><></></BottomNavigation>);
     await waitFor(() => {
       expect(true).toBeTruthy();
+    });
+  });
+
+  it('marks an active tab as selected', async () => {
+    await render(<BottomNavButton tabKey="home" label="Home" isFocused={true} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByRole('tab').props.accessibilityState.selected).toBe(true);
+    });
+  });
+
+  it('marks an inactive tab as not selected', async () => {
+    await render(<BottomNavButton tabKey="home" label="Home" isFocused={false} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByRole('tab').props.accessibilityState.selected).toBe(false);
+    });
+  });
+
+  it('displays badge count 1', async () => {
+    await render(<BottomNavButton tabKey="wishlist" label="Wishlist" badgeCount={1} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByText('1')).toBeTruthy();
+    });
+  });
+
+  it('displays 9+ for badge count 12', async () => {
+    await render(<BottomNavButton tabKey="wishlist" label="Wishlist" badgeCount={12} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByText('9+')).toBeTruthy();
+    });
+  });
+
+  it('hides badge for badge count 0', async () => {
+    await render(<BottomNavButton tabKey="wishlist" label="Wishlist" badgeCount={0} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.queryByText('0')).toBeNull();
+    });
+  });
+
+  it('hides badge for undefined badge count', async () => {
+    await render(<BottomNavButton tabKey="wishlist" label="Wishlist" onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.queryByText('1')).toBeNull();
+    });
+  });
+
+  it('includes badge count in accessibility label', async () => {
+    await render(<BottomNavButton tabKey="wishlist" label="Wishlist" badgeCount={3} onPress={() => {}} />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Wishlist, 3 saved')).toBeTruthy();
+    });
+  });
+
+  it('calls onPress when pressed', async () => {
+    const onPress = jest.fn();
+    await render(<BottomNavButton tabKey="home" label="Home" onPress={onPress} />);
+    await waitFor(() => {
+      expect(screen.getByRole('tab')).toBeTruthy();
+    });
+    fireEvent.press(screen.getByRole('tab'));
+    await waitFor(() => {
+      expect(onPress).toHaveBeenCalled();
     });
   });
 });

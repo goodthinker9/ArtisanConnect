@@ -33,6 +33,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import {
   getArtisanProduct,
@@ -127,6 +128,10 @@ export default function EditArtisanProductScreen() {
 
   const { isAuthenticated, user, artisanProfile, accessToken } = useAuth();
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
+
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
 
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
@@ -409,23 +414,36 @@ export default function EditArtisanProductScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-product-edit-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={navigateBackToList}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Edit Product</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>Edit Product</Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.centeredWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.stateBody}>
+          <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>
+              Approved Artisan Access Required
+            </Text>
+            <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can edit shop products.
             </Text>
             <AuthButton
@@ -443,21 +461,27 @@ export default function EditArtisanProductScreen() {
     product !== null && (product.status === 'draft' || product.status === 'rejected');
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView
+      testID="artisan-product-edit-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={navigateBackToList}
           disabled={submitting}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             submitting && styles.disabled,
             pressed && !submitting && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Back to shop management">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.topBarTitle}>Edit Product</Text>
+        <Text style={[styles.topBarTitle, { color: colors.text }]}>
+          Edit Product
+        </Text>
         <View style={styles.iconSpacer} />
       </View>
 
@@ -473,15 +497,27 @@ export default function EditArtisanProductScreen() {
             <TibebAccentStrip />
 
             {loading ? (
-              <View style={styles.stateCard}>
-                <ActivityIndicator size="small" color={Palette.forestGreen} />
-                <Text style={styles.stateBody}>Loading product details...</Text>
+              <View
+                style={[
+                  styles.stateCard,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
+                <ActivityIndicator size="small" color={colors.secondaryAccent} />
+                <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
+                  Loading product details...
+                </Text>
               </View>
             ) : loadError || !product ? (
-              <View style={styles.stateCard}>
-                <Ionicons name="alert-circle-outline" size={30} color={Palette.error} />
-                <Text style={styles.stateTitle}>Could Not Load Product</Text>
-                <Text style={styles.errorText}>
+              <View
+                style={[
+                  styles.stateCard,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
+                <Ionicons name="alert-circle-outline" size={30} color={errorColor} />
+                <Text style={[styles.stateTitle, { color: colors.text }]}>
+                  Could Not Load Product
+                </Text>
+                <Text style={[styles.errorText, { color: errorColor }]}>
                   {loadError ?? 'Product details are unavailable.'}
                 </Text>
                 {!loadNotFound ? (
@@ -500,10 +536,14 @@ export default function EditArtisanProductScreen() {
                 />
               </View>
             ) : !isEditable ? (
-              <View style={styles.stateCard}>
+              <View
+                style={[
+                  styles.stateCard,
+                  { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                ]}>
                 <ProductStatusBadge status={product.status} />
-                <Text style={styles.stateTitle}>{product.name}</Text>
-                <Text style={styles.stateBody}>
+                <Text style={[styles.stateTitle, { color: colors.text }]}>{product.name}</Text>
+                <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
                   {nonEditableDescription(product.status)}
                 </Text>
                 <AuthButton
@@ -515,12 +555,18 @@ export default function EditArtisanProductScreen() {
               </View>
             ) : (
               <>
-                <View style={styles.statusSummaryCard}>
+                <View
+                  style={[
+                    styles.statusSummaryCard,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}>
                   <View style={styles.statusSummaryRow}>
-                    <Text style={styles.statusSummaryLabel}>Current Status</Text>
+                    <Text style={[styles.statusSummaryLabel, { color: colors.text }]}>
+                      Current Status
+                    </Text>
                     <ProductStatusBadge status={product.status} />
                   </View>
-                  <Text style={styles.statusSummaryHint}>
+                  <Text style={[styles.statusSummaryHint, { color: colors.textSecondary }]}>
                     {product.status === 'rejected'
                       ? 'Update the product details below, then save changes or save and resubmit for review.'
                       : 'Update your draft details below. Protected fields and slug remain managed by the server.'}
@@ -528,16 +574,18 @@ export default function EditArtisanProductScreen() {
                 </View>
 
                 {product.status === 'rejected' ? (
-                  <View style={styles.rejectionCard}>
+                  <View
+                    style={[
+                      styles.rejectionCard,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                    ]}>
                     <View style={styles.rejectionHeader}>
-                      <Ionicons
-                        name="alert-circle"
-                        size={18}
-                        color={Palette.error}
-                      />
-                      <Text style={styles.rejectionTitle}>Rejection Reason</Text>
+                      <Ionicons name="alert-circle" size={18} color={errorColor} />
+                      <Text style={[styles.rejectionTitle, { color: errorColor }]}>
+                        Rejection Reason
+                      </Text>
                     </View>
-                    <Text style={styles.rejectionBody}>
+                    <Text style={[styles.rejectionBody, { color: colors.text }]}>
                       {product.rejection_reason?.trim()
                         ? product.rejection_reason
                         : 'No specific rejection reason was provided by the reviewer.'}
@@ -718,10 +766,10 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
   },
   rejectionCard: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.lg,
     gap: Spacing.xs,
   },

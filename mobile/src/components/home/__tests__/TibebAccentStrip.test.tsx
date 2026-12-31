@@ -38,7 +38,7 @@ const lightColors = {
   secondaryAccent: '#244A3D',
   border: '#E4DDD0',
 };
-const darkColors = { ...lightColors, background: '#171512', text: '#F4EFE4' };
+const darkColors = { ...lightColors, background: '#171512', text: '#F4EFE4', secondaryAccent: '#6FA08F' };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -64,6 +64,22 @@ describe('TibebAccentStrip', () => {
     const { toJSON } = await render(<TibebAccentStrip />);
     await waitFor(() => {
       expect(toJSON()).toBeTruthy();
+    });
+  });
+
+  it('uses forest green for green motifs in light mode', async () => {
+    const { toJSON } = await render(<TibebAccentStrip />);
+    await waitFor(() => {
+      expect(JSON.stringify(toJSON())).toContain(lightColors.secondaryAccent);
+    });
+  });
+
+  it('uses lighter green for green motifs in dark mode', async () => {
+    mockedUseThemeColors.mockReturnValue(darkColors as any);
+    mockedUseThemeContext.mockReturnValue({ preference: 'dark', setPreference: jest.fn(), resolvedTheme: 'dark', isThemeReady: true } as any);
+    const { toJSON } = await render(<TibebAccentStrip />);
+    await waitFor(() => {
+      expect(JSON.stringify(toJSON())).toContain(darkColors.secondaryAccent);
     });
   });
 });

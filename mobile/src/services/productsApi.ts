@@ -50,6 +50,9 @@ function buildPublicProductsQuery(params: PublicProductQueryParams): string {
   if (params.category_id && isValidUuid(params.category_id)) {
     parts.push(`category_id=${encodeURIComponent(params.category_id.trim())}`);
   }
+  if (params.artisan_profile_id && isValidUuid(params.artisan_profile_id)) {
+    parts.push(`artisan_profile_id=${encodeURIComponent(params.artisan_profile_id.trim())}`);
+  }
   if (
     typeof params.min_price === 'number' &&
     Number.isFinite(params.min_price) &&

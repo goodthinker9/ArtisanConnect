@@ -21,6 +21,7 @@ import {
   Radius,
   Spacing,
 } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { MAX_PRODUCT_STOCK_QUANTITY } from '@/services/artisanProductsApi';
 import { listPublicCategories } from '@/services/categoriesApi';
 import { ProductCategory } from '@/types/product';
@@ -245,6 +246,9 @@ export function ArtisanProductForm({
   submitError,
   infoNotice,
 }: ArtisanProductFormProps) {
+  const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
+
   const [categoryId, setCategoryId] = useState(initialValues.categoryId);
   const [name, setName] = useState(initialValues.name);
   const [description, setDescription] = useState(initialValues.description);
@@ -334,11 +338,14 @@ export function ArtisanProductForm({
   };
 
   return (
-    <View style={styles.card}>
+    <View
+      testID="artisan-product-form-card"
+      style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
       {/* Category Selector */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Category *</Text>
+        <Text style={[styles.label, { color: colors.text }]}>Category *</Text>
         <Pressable
+          testID="category-picker"
           onPress={() => {
             if (submitting) return;
             Keyboard.dismiss();
@@ -347,7 +354,11 @@ export function ArtisanProductForm({
           disabled={submitting}
           style={({ pressed }) => [
             styles.pickerButton,
-            errors.category_id && styles.inputError,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+            errors.category_id && [
+              styles.inputError,
+              { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+            ],
             pressed && !submitting && styles.pressed,
           ]}
           accessibilityRole="button"
@@ -355,22 +366,27 @@ export function ArtisanProductForm({
           <Text
             style={[
               styles.pickerText,
-              !selectedActiveCategory && !isCurrentCategoryInactive && styles.pickerPlaceholder,
+              { color: colors.text },
+              !selectedActiveCategory &&
+                !isCurrentCategoryInactive && [
+                  styles.pickerPlaceholder,
+                  { color: colors.textSecondary },
+                ],
             ]}
             numberOfLines={1}>
             {selectedCategoryLabel}
           </Text>
-          <Ionicons name="chevron-down" size={18} color={Palette.textSecondary} />
+          <Ionicons name="chevron-down" size={18} color={colors.textSecondary} />
         </Pressable>
 
         {errors.category_id ? (
-          <Text style={styles.errorText}>{errors.category_id}</Text>
+          <Text style={[styles.errorText, { color: errorColor }]}>{errors.category_id}</Text>
         ) : isCurrentCategoryInactive && inactiveCategory ? (
-          <Text style={styles.warningText}>
+          <Text style={[styles.warningText, { color: colors.accent }]}>
             Current category "{inactiveCategory.name}" is inactive. Choose an active category before saving.
           </Text>
         ) : (
-          <Text style={styles.helperText}>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>
             {mode === 'create'
               ? 'Choose the marketplace category for this product.'
               : 'Loaded from active catalog categories.'}
@@ -394,28 +410,38 @@ export function ArtisanProductForm({
 
       {/* Description (multiline) */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Description *</Text>
-        <View style={[styles.multilineBox, errors.description && styles.inputError]}>
+        <Text style={[styles.label, { color: colors.text }]}>Description *</Text>
+        <View
+          testID="description-input-box"
+          style={[
+            styles.multilineBox,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+            errors.description && [
+              styles.inputError,
+              { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+            ],
+          ]}>
           <TextInput
+            testID="description-input"
             value={description}
             onChangeText={(text) => {
               setDescription(text);
               clearFieldError('description');
             }}
             placeholder="Describe the design, texture, dimensions, and intended use."
-            placeholderTextColor={Palette.textMuted}
+            placeholderTextColor={colors.textSecondary}
             multiline
             numberOfLines={4}
             textAlignVertical="top"
             editable={!submitting}
-            style={styles.multilineInput}
+            style={[styles.multilineInput, { color: colors.text }]}
             accessibilityLabel="Product description"
           />
         </View>
         {errors.description ? (
-          <Text style={styles.errorText}>{errors.description}</Text>
+          <Text style={[styles.errorText, { color: errorColor }]}>{errors.description}</Text>
         ) : (
-          <Text style={styles.helperText}>Required. Up to 4,000 characters.</Text>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>Required. Up to 4,000 characters.</Text>
         )}
       </View>
 
@@ -463,8 +489,17 @@ export function ArtisanProductForm({
 
       {/* Craftsmanship (optional multiline) */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Craftsmanship</Text>
-        <View style={[styles.multilineBox, errors.craftsmanship && styles.inputError]}>
+        <Text style={[styles.label, { color: colors.text }]}>Craftsmanship</Text>
+        <View
+          testID="craftsmanship-input-box"
+          style={[
+            styles.multilineBox,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+            errors.craftsmanship && [
+              styles.inputError,
+              { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+            ],
+          ]}>
           <TextInput
             value={craftsmanship}
             onChangeText={(text) => {
@@ -472,26 +507,35 @@ export function ArtisanProductForm({
               clearFieldError('craftsmanship');
             }}
             placeholder="Traditional pit-loom weaving technique, finishing method, or heritage notes."
-            placeholderTextColor={Palette.textMuted}
+            placeholderTextColor={colors.textSecondary}
             multiline
             numberOfLines={3}
             textAlignVertical="top"
             editable={!submitting}
-            style={[styles.multilineInput, styles.multilineShort]}
+            style={[styles.multilineInput, styles.multilineShort, { color: colors.text }]}
             accessibilityLabel="Craftsmanship notes"
           />
         </View>
         {errors.craftsmanship ? (
-          <Text style={styles.errorText}>{errors.craftsmanship}</Text>
+          <Text style={[styles.errorText, { color: errorColor }]}>{errors.craftsmanship}</Text>
         ) : (
-          <Text style={styles.helperText}>Optional. Up to 1,000 characters.</Text>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>Optional. Up to 1,000 characters.</Text>
         )}
       </View>
 
       {/* Materials (optional multiline, one per line) */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Materials</Text>
-        <View style={[styles.multilineBox, errors.materials && styles.inputError]}>
+        <Text style={[styles.label, { color: colors.text }]}>Materials</Text>
+        <View
+          testID="materials-input-box"
+          style={[
+            styles.multilineBox,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+            errors.materials && [
+              styles.inputError,
+              { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+            ],
+          ]}>
           <TextInput
             value={materialsText}
             onChangeText={(text) => {
@@ -499,19 +543,19 @@ export function ArtisanProductForm({
               clearFieldError('materials');
             }}
             placeholder={'Spun Ethiopian cotton\nNatural indigo dye'}
-            placeholderTextColor={Palette.textMuted}
+            placeholderTextColor={colors.textSecondary}
             multiline
             numberOfLines={3}
             textAlignVertical="top"
             editable={!submitting}
-            style={[styles.multilineInput, styles.multilineShort]}
+            style={[styles.multilineInput, styles.multilineShort, { color: colors.text }]}
             accessibilityLabel="Materials list"
           />
         </View>
         {errors.materials ? (
-          <Text style={styles.errorText}>{errors.materials}</Text>
+          <Text style={[styles.errorText, { color: errorColor }]}>{errors.materials}</Text>
         ) : (
-          <Text style={styles.helperText}>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>
             Optional. Enter one material per line (up to 50 items, 120 chars each).
           </Text>
         )}
@@ -519,8 +563,17 @@ export function ArtisanProductForm({
 
       {/* Specifications (optional multiline, one per line) */}
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Specifications</Text>
-        <View style={[styles.multilineBox, errors.specifications && styles.inputError]}>
+        <Text style={[styles.label, { color: colors.text }]}>Specifications</Text>
+        <View
+          testID="specifications-input-box"
+          style={[
+            styles.multilineBox,
+            { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+            errors.specifications && [
+              styles.inputError,
+              { borderColor: errorColor, backgroundColor: colors.backgroundSelected },
+            ],
+          ]}>
           <TextInput
             value={specificationsText}
             onChangeText={(text) => {
@@ -528,19 +581,19 @@ export function ArtisanProductForm({
               clearFieldError('specifications');
             }}
             placeholder={'Dimensions: 200 cm x 75 cm\nCare: Hand wash cold'}
-            placeholderTextColor={Palette.textMuted}
+            placeholderTextColor={colors.textSecondary}
             multiline
             numberOfLines={3}
             textAlignVertical="top"
             editable={!submitting}
-            style={[styles.multilineInput, styles.multilineShort]}
+            style={[styles.multilineInput, styles.multilineShort, { color: colors.text }]}
             accessibilityLabel="Product specifications"
           />
         </View>
         {errors.specifications ? (
-          <Text style={styles.errorText}>{errors.specifications}</Text>
+          <Text style={[styles.errorText, { color: errorColor }]}>{errors.specifications}</Text>
         ) : (
-          <Text style={styles.helperText}>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>
             Optional. Enter one specification per line (up to 50 items, 200 chars each).
           </Text>
         )}
@@ -549,8 +602,8 @@ export function ArtisanProductForm({
       {/* Handmade Toggle */}
       <View style={styles.switchRow}>
         <View style={styles.switchCopy}>
-          <Text style={styles.label}>Handmade Product</Text>
-          <Text style={styles.helperText}>
+          <Text style={[styles.label, { color: colors.text }]}>Handmade Product</Text>
+          <Text style={[styles.helperText, { color: colors.textSecondary }]}>
             Indicate whether this piece is crafted by hand.
           </Text>
         </View>
@@ -558,7 +611,7 @@ export function ArtisanProductForm({
           value={isHandmade}
           onValueChange={setIsHandmade}
           disabled={submitting}
-          trackColor={{ false: Palette.border, true: Palette.forestGreen }}
+          trackColor={{ false: colors.border, true: colors.secondaryAccent }}
           thumbColor={Palette.surface}
           accessibilityLabel="Handmade product"
           accessibilityState={{ checked: isHandmade, disabled: submitting }}
@@ -566,23 +619,29 @@ export function ArtisanProductForm({
       </View>
 
       {infoNotice ? (
-        <View style={styles.infoBanner}>
-          <Text style={styles.infoBannerText}>{infoNotice}</Text>
+        <View
+          testID="info-banner"
+          style={[styles.infoBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+          <Text style={[styles.infoBannerText, { color: colors.text }]}>{infoNotice}</Text>
         </View>
       ) : null}
 
       {submitError ? (
-        <View style={styles.errorBanner}>
-          <Text style={styles.errorBannerText}>{submitError}</Text>
+        <View
+          testID="error-banner"
+          style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+          <Text style={[styles.errorBannerText, { color: errorColor }]}>{submitError}</Text>
         </View>
       ) : null}
 
       {/* Primary Action */}
       <Pressable
+        testID="primary-submit-button"
         onPress={() => handleAction('save')}
         disabled={submitting}
         style={({ pressed }) => [
           styles.primaryButton,
+          { backgroundColor: colors.secondaryAccent },
           submitting && styles.buttonDisabled,
           pressed && !submitting && styles.buttonPressed,
         ]}
@@ -598,7 +657,7 @@ export function ArtisanProductForm({
               size={18}
               color={Palette.surface}
             />
-            <Text style={styles.primaryButtonText}>{submitLabel}</Text>
+            <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>{submitLabel}</Text>
           </View>
         )}
       </Pressable>
@@ -607,15 +666,19 @@ export function ArtisanProductForm({
       {resubmitLabel && onResubmit ? (
         <>
           {resubmitDisabledNotice ? (
-            <View style={styles.warningBanner}>
-              <Text style={styles.warningBannerText}>{resubmitDisabledNotice}</Text>
+            <View
+              testID="warning-banner"
+              style={[styles.warningBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.accent }]}>
+              <Text style={[styles.warningBannerText, { color: colors.accent }]}>{resubmitDisabledNotice}</Text>
             </View>
           ) : null}
           <Pressable
+            testID="resubmit-button"
             onPress={() => handleAction('resubmit')}
             disabled={submitting || resubmitDisabled}
             style={({ pressed }) => [
               styles.resubmitButton,
+              { backgroundColor: colors.accent },
               (submitting || resubmitDisabled) && styles.buttonDisabled,
               pressed && !submitting && !resubmitDisabled && styles.buttonPressed,
             ]}
@@ -630,7 +693,7 @@ export function ArtisanProductForm({
             ) : (
               <View style={styles.buttonContent}>
                 <Ionicons name="send-outline" size={17} color={Palette.surface} />
-                <Text style={styles.primaryButtonText}>{resubmitLabel}</Text>
+                <Text style={[styles.primaryButtonText, { color: Palette.surface }]}>{resubmitLabel}</Text>
               </View>
             )}
           </Pressable>
@@ -644,15 +707,19 @@ export function ArtisanProductForm({
         animationType="slide"
         onRequestClose={() => setCategoryModalVisible(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Category</Text>
+          <View
+            testID="category-modal-sheet"
+            style={[styles.modalSheet, { backgroundColor: colors.backgroundElement }]}>
+            <View
+              testID="category-modal-header"
+              style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Select Category</Text>
               <Pressable
                 onPress={() => setCategoryModalVisible(false)}
                 hitSlop={8}
                 accessibilityRole="button"
                 accessibilityLabel="Close category selector">
-                <Ionicons name="close" size={22} color={Palette.charcoal} />
+                <Ionicons name="close" size={22} color={colors.text} />
               </Pressable>
             </View>
 
@@ -672,7 +739,11 @@ export function ArtisanProductForm({
                     }}
                     style={({ pressed }) => [
                       styles.modalOption,
-                      selected && styles.modalOptionSelected,
+                      { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                      selected && [
+                        styles.modalOptionSelected,
+                        { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
+                      ],
                       pressed && styles.pressed,
                     ]}
                     accessibilityRole="button"
@@ -682,12 +753,16 @@ export function ArtisanProductForm({
                       <Text
                         style={[
                           styles.modalOptionTitle,
-                          selected && styles.modalOptionTitleSelected,
+                          { color: colors.text },
+                          selected && [
+                            styles.modalOptionTitleSelected,
+                            { color: colors.secondaryAccent },
+                          ],
                         ]}>
                         {cat.name}
                       </Text>
                       {cat.description ? (
-                        <Text style={styles.modalOptionDesc} numberOfLines={2}>
+                        <Text style={[styles.modalOptionDesc, { color: colors.textSecondary }]} numberOfLines={2}>
                           {cat.description}
                         </Text>
                       ) : null}
@@ -696,7 +771,7 @@ export function ArtisanProductForm({
                       <Ionicons
                         name="checkmark-circle"
                         size={20}
-                        color={Palette.forestGreen}
+                        color={colors.secondaryAccent}
                       />
                     ) : null}
                   </Pressable>
@@ -769,7 +844,7 @@ const styles = StyleSheet.create({
   },
   inputError: {
     borderColor: Palette.error,
-    backgroundColor: '#FDF6F6',
+    backgroundColor: Palette.warmIvory,
   },
   errorText: {
     fontFamily: FontFamilies.bodyMedium,
@@ -801,7 +876,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.forestGreenSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#C4D9CE',
+    borderColor: Palette.border,
     padding: Spacing.md,
   },
   infoBannerText: {
@@ -811,10 +886,10 @@ const styles = StyleSheet.create({
     color: Palette.forestGreenDark,
   },
   errorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.md,
   },
   errorBannerText: {
@@ -855,10 +930,10 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   warningBanner: {
-    backgroundColor: '#FDF0EB',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E5C3B3',
+    borderColor: Palette.terracotta,
     padding: Spacing.sm,
   },
   warningBannerText: {

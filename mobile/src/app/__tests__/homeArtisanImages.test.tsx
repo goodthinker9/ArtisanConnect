@@ -37,6 +37,23 @@ jest.mock('@/context/NotificationsContext', () => ({
   useNotifications: jest.fn(),
 }));
 
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeContext: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return {
+      preference: 'light',
+      setPreference: jest.fn(),
+      resolvedTheme: 'light',
+      isThemeReady: true,
+      colors: ThemeColors.light,
+    };
+  },
+  useThemeColors: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return ThemeColors.light;
+  },
+}));
+
 jest.mock('@/services/categoriesApi', () => ({
   listPublicCategories: jest.fn(),
 }));

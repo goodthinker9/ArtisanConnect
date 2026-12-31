@@ -16,6 +16,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import {
   ApiError,
   ApiNetworkError,
@@ -63,21 +64,24 @@ function documentTypeLabel(type: ArtisanDocument['document_type']): string {
   }
 }
 
-function statusColor(status: ArtisanDocument['document_status']): string {
-  switch (status) {
-    case 'accepted':
-      return Palette.forestGreen;
-    case 'rejected':
-      return Palette.error;
-    case 'superseded':
-      return Palette.textMuted;
-    default:
-      return Palette.terracotta;
-  }
-}
-
 export default function ArtisanDocumentsScreen() {
   const { isAuthenticated, accessToken } = useAuth();
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
+
+  const statusColor = (status: ArtisanDocument['document_status']): string => {
+    switch (status) {
+      case 'accepted':
+        return colors.secondaryAccent;
+      case 'rejected':
+        return errorColor;
+      case 'superseded':
+        return colors.textSecondary;
+      default:
+        return colors.accent;
+    }
+  };
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -169,12 +173,15 @@ export default function ArtisanDocumentsScreen() {
   const canLoadMore = page < totalPages;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="artisan-documents-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           <View style={styles.header}>
-            <Text style={styles.title}>Submitted Documents</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.text }]}>Submitted Documents</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               These documents support your artisan verification application.
             </Text>
           </View>
@@ -188,13 +195,17 @@ export default function ArtisanDocumentsScreen() {
           />
 
           {loading ? (
-            <View style={styles.loadingCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.loadingText}>Loading documents...</Text>
+            <View
+              testID="artisan-documents-loading-card"
+              style={[styles.loadingCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading documents...</Text>
             </View>
           ) : error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{error}</Text>
+            <View
+              testID="artisan-documents-error-card"
+              style={[styles.errorCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Text style={[styles.errorText, { color: errorColor }]}>{error}</Text>
               <AuthButton
                 label="Retry"
                 variant="secondary"
@@ -203,10 +214,12 @@ export default function ArtisanDocumentsScreen() {
               />
             </View>
           ) : documents.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Ionicons name="document-outline" size={34} color={Palette.textMuted} />
-              <Text style={styles.emptyTitle}>No documents submitted yet</Text>
-              <Text style={styles.emptyText}>
+            <View
+              testID="artisan-documents-empty-card"
+              style={[styles.emptyCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="document-outline" size={34} color={colors.textSecondary} />
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>No documents submitted yet</Text>
+              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
                 Upload identity, license, certificate, or workshop photos to start verification.
               </Text>
             </View>
@@ -215,22 +228,27 @@ export default function ArtisanDocumentsScreen() {
               {documents.map((document) => (
                 <Pressable
                   key={document.id}
-                  style={({ pressed }) => [styles.documentCard, pressed && styles.documentCardPressed]}
+                  testID={`artisan-document-card-${document.id}`}
+                  style={({ pressed }) => [styles.documentCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.documentCardPressed]}
                   onPress={() => void handleView(document)}
                   disabled={viewingId !== null}
                   accessibilityRole="button"
                   accessibilityLabel={`View ${documentTypeLabel(document.document_type)} document`}>
                   <View style={styles.documentTopRow}>
-                    <View style={styles.documentIcon}>
-                      <Ionicons name="document-text-outline" size={20} color={Palette.forestGreen} />
+                    <View
+                      testID={`artisan-document-icon-${document.id}`}
+                      style={[styles.documentIcon, { backgroundColor: colors.backgroundSelected }]}>
+                      <Ionicons name="document-text-outline" size={20} color={colors.secondaryAccent} />
                     </View>
                     <View style={styles.documentInfo}>
-                      <Text style={styles.documentType}>{documentTypeLabel(document.document_type)}</Text>
-                      <Text style={styles.documentName} numberOfLines={1}>
+                      <Text style={[styles.documentType, { color: colors.text }]}>{documentTypeLabel(document.document_type)}</Text>
+                      <Text style={[styles.documentName, { color: colors.textSecondary }]} numberOfLines={1}>
                         {document.file_name}
                       </Text>
                     </View>
-                    <View style={[styles.statusPill, { borderColor: statusColor(document.document_status) }]}>
+                    <View
+                      testID={`artisan-document-status-pill-${document.id}`}
+                      style={[styles.statusPill, { borderColor: statusColor(document.document_status) }]}>
                       <Text style={[styles.statusText, { color: statusColor(document.document_status) }]}>
                         {document.document_status}
                       </Text>
@@ -238,23 +256,25 @@ export default function ArtisanDocumentsScreen() {
                   </View>
 
                   <View style={styles.documentMetaRow}>
-                    <Text style={styles.documentMeta}>Submitted {formatDate(document.created_at)}</Text>
-                    <Text style={styles.documentMeta}>{formatBytes(document.file_size_bytes)}</Text>
+                    <Text style={[styles.documentMeta, { color: colors.textSecondary }]}>Submitted {formatDate(document.created_at)}</Text>
+                    <Text style={[styles.documentMeta, { color: colors.textSecondary }]}>{formatBytes(document.file_size_bytes)}</Text>
                   </View>
 
                   <View style={styles.documentActionRow}>
                     {viewingId === document.id ? (
-                      <ActivityIndicator size="small" color={Palette.forestGreen} />
+                      <ActivityIndicator size="small" color={colors.secondaryAccent} />
                     ) : (
-                      <Text style={styles.viewText}>Tap to view</Text>
+                      <Text style={[styles.viewText, { color: colors.secondaryAccent }]}>Tap to view</Text>
                     )}
                   </View>
                 </Pressable>
               ))}
 
               {viewError ? (
-                <View style={styles.errorBanner}>
-                  <Text style={styles.errorBannerText}>{viewError}</Text>
+                <View
+                  testID="artisan-documents-view-error-banner"
+                  style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                  <Text style={[styles.errorBannerText, { color: errorColor }]}>{viewError}</Text>
                 </View>
               ) : null}
 
@@ -430,7 +450,7 @@ const styles = StyleSheet.create({
     color: Palette.forestGreen,
   },
   errorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
     borderColor: Palette.error,
     borderRadius: Radius.md,

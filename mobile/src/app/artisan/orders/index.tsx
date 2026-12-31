@@ -25,6 +25,8 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationsContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import { listArtisanOrders } from '@/services/artisanOrdersApi';
 import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
@@ -91,7 +93,14 @@ function mergeUniqueOrders(
 
 export default function ArtisanOrdersScreen() {
   const { isAuthenticated, user, artisanProfile, accessToken } = useAuth();
+  const { unreadCount } = useNotifications();
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
+
+  const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
+  const unreadBadgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+  const notificationsLabel =
+    unreadCount > 0 ? `Notifications, ${unreadBadgeLabel} unread` : 'Notifications';
 
   const mountedRef = useRef(true);
   const loadSeqRef = useRef(0);
@@ -330,23 +339,38 @@ export default function ArtisanOrdersScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-orders-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Artisan Orders</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>
+            Artisan Orders
+          </Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.restrictedWrapper}>
-          <View style={styles.restrictedCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.restrictedTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.restrictedBody}>
+          <View
+            style={[
+              styles.restrictedCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.restrictedTitle, { color: colors.text }]}>
+              Approved Artisan Access Required
+            </Text>
+            <Text style={[styles.restrictedBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can view artisan orders.
             </Text>
             <AuthButton
@@ -364,28 +388,59 @@ export default function ArtisanOrdersScreen() {
   const isBusy = loading || refreshing;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView
+      testID="artisan-orders-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={handleGoBack}
-          style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-          accessibilityRole="button"
-          accessibilityLabel="Back to profile">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
-        </Pressable>
-        <Text style={styles.topBarTitle}>Artisan Orders</Text>
-        <Pressable
-          onPress={() => void loadOrders('refresh', 1, false)}
-          disabled={isBusy}
           style={({ pressed }) => [
             styles.iconButton,
-            isBusy && styles.iconButtonDisabled,
-            pressed && !isBusy && styles.pressed,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            pressed && styles.pressed,
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Refresh orders">
-          <Ionicons name="refresh-outline" size={20} color={Palette.forestGreen} />
+          accessibilityLabel="Back to profile">
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
+        <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
+          Artisan Orders
+        </Text>
+        <View style={styles.topBarActions}>
+          <Pressable
+            testID="artisan-orders-notifications-button"
+            onPress={() => router.push('/notifications')}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={notificationsLabel}>
+            <Ionicons name="notifications-outline" size={20} color={colors.text} />
+            {unreadCount > 0 ? (
+              <View
+                testID="artisan-orders-notifications-badge"
+                style={[styles.unreadBadge, { backgroundColor: colors.accent }]}>
+                <Text style={styles.unreadBadgeText}>{unreadBadgeLabel}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            onPress={() => void loadOrders('refresh', 1, false)}
+            disabled={isBusy}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              isBusy && styles.iconButtonDisabled,
+              pressed && !isBusy && styles.pressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh orders">
+            <Ionicons name="refresh-outline" size={20} color={colors.secondaryAccent} />
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView
@@ -396,22 +451,26 @@ export default function ArtisanOrdersScreen() {
             refreshing={refreshing}
             enabled={!loading}
             onRefresh={() => void loadOrders('refresh', 1, false)}
-            tintColor={Palette.forestGreen}
-            colors={[Palette.forestGreen, Palette.terracotta]}
+            tintColor={colors.secondaryAccent}
+            colors={[colors.secondaryAccent, colors.accent]}
           />
         }>
         <View style={styles.innerColumn}>
           <TibebAccentStrip />
 
-          <View style={styles.searchCard}>
+          <View
+            style={[
+              styles.searchCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
             <View style={styles.searchRow}>
-              <Ionicons name="search-outline" size={18} color={Palette.textSecondary} />
+              <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
               <TextInput
                 value={searchInput}
                 onChangeText={setSearchInput}
                 placeholder="Search by order reference"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.searchInput}
+                placeholderTextColor={colors.textSecondary}
+                style={[styles.searchInput, { color: colors.text }]}
                 returnKeyType="search"
                 accessibilityLabel="Search orders by reference"
               />
@@ -420,14 +479,14 @@ export default function ArtisanOrdersScreen() {
                   onPress={() => setSearchInput('')}
                   accessibilityRole="button"
                   accessibilityLabel="Clear search">
-                  <Ionicons name="close-circle" size={18} color={Palette.textMuted} />
+                  <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
                 </Pressable>
               ) : null}
             </View>
           </View>
 
           <View style={styles.filterSection}>
-            <Text style={styles.filterLabel}>Order status</Text>
+            <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>Order status</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -440,7 +499,9 @@ export default function ArtisanOrdersScreen() {
                     onPress={() => setOrderStatusFilter(status)}
                     style={({ pressed }) => [
                       styles.filterChip,
+                      { backgroundColor: colors.backgroundElement, borderColor: colors.border },
                       selected && styles.filterChipSelected,
+                      selected && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
                       pressed && styles.pressed,
                     ]}
                     accessibilityRole="button"
@@ -448,7 +509,9 @@ export default function ArtisanOrdersScreen() {
                     <Text
                       style={[
                         styles.filterChipText,
+                        { color: colors.textSecondary },
                         selected && styles.filterChipTextSelected,
+                        selected && { color: colors.secondaryAccent },
                       ]}>
                       {status === 'all' ? 'All' : humanizeCodeLabel(status)}
                     </Text>
@@ -459,7 +522,7 @@ export default function ArtisanOrdersScreen() {
           </View>
 
           <View style={styles.filterSection}>
-            <Text style={styles.filterLabel}>Fulfillment status</Text>
+            <Text style={[styles.filterLabel, { color: colors.textSecondary }]}>Fulfillment status</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -472,7 +535,9 @@ export default function ArtisanOrdersScreen() {
                     onPress={() => setFulfillmentStatusFilter(status)}
                     style={({ pressed }) => [
                       styles.filterChip,
+                      { backgroundColor: colors.backgroundElement, borderColor: colors.border },
                       selected && styles.filterChipSelected,
+                      selected && { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent },
                       pressed && styles.pressed,
                     ]}
                     accessibilityRole="button"
@@ -480,7 +545,9 @@ export default function ArtisanOrdersScreen() {
                     <Text
                       style={[
                         styles.filterChipText,
+                        { color: colors.textSecondary },
                         selected && styles.filterChipTextSelected,
+                        selected && { color: colors.secondaryAccent },
                       ]}>
                       {status === 'all' ? 'All' : humanizeCodeLabel(status)}
                     </Text>
@@ -491,15 +558,23 @@ export default function ArtisanOrdersScreen() {
           </View>
 
           {loading ? (
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.stateSubtitle}>Loading your orders...</Text>
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>Loading your orders...</Text>
             </View>
           ) : error && orders.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="alert-circle-outline" size={30} color={Palette.error} />
-              <Text style={styles.stateTitle}>Could Not Load Orders</Text>
-              <Text style={styles.errorStateText}>{error}</Text>
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Ionicons name="alert-circle-outline" size={30} color={errorColor} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Orders</Text>
+              <Text style={[styles.errorStateText, { color: errorColor }]}>{error}</Text>
               <AuthButton
                 label="Retry"
                 variant="secondary"
@@ -508,18 +583,26 @@ export default function ArtisanOrdersScreen() {
               />
             </View>
           ) : orders.length === 0 ? (
-            <View style={styles.stateCard}>
-              <Ionicons name="receipt-outline" size={32} color={Palette.textMuted} />
-              <Text style={styles.stateTitle}>No orders found</Text>
-              <Text style={styles.stateSubtitle}>
+            <View
+              style={[
+                styles.stateCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Ionicons name="receipt-outline" size={32} color={colors.textSecondary} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>No orders found</Text>
+              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>
                 Orders containing your products will appear here.
               </Text>
             </View>
           ) : (
             <View style={styles.orderList}>
               {error ? (
-                <View style={styles.refreshErrorCard}>
-                  <Text style={styles.inlineErrorText}>{error}</Text>
+                <View
+                  style={[
+                    styles.refreshErrorCard,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{error}</Text>
                   <AuthButton
                     label="Retry Refresh"
                     variant="secondary"
@@ -530,7 +613,12 @@ export default function ArtisanOrdersScreen() {
               ) : null}
 
               {orders.map((order) => (
-                <View key={order.id} style={styles.orderCard}>
+                <View
+                  key={order.id}
+                  style={[
+                    styles.orderCard,
+                    { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                  ]}>
                   <Pressable
                     onPress={() => {
                       router.push({
@@ -545,7 +633,7 @@ export default function ArtisanOrdersScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`Order ${order.order_reference}`}>
                     <View style={styles.cardHeaderRow}>
-                      <Text style={styles.reference} numberOfLines={1}>
+                      <Text style={[styles.reference, { color: colors.text }]} numberOfLines={1}>
                         {order.order_reference}
                       </Text>
                       <OrderStatusBadge status={order.order_status} />
@@ -555,9 +643,9 @@ export default function ArtisanOrdersScreen() {
                       <Ionicons
                         name="calendar-outline"
                         size={13}
-                        color={Palette.textSecondary}
+                        color={colors.textSecondary}
                       />
-                      <Text style={styles.metaText}>
+                      <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                         Placed {formatOrderDate(order.placed_at)}
                       </Text>
                     </View>
@@ -566,9 +654,9 @@ export default function ArtisanOrdersScreen() {
                       <Ionicons
                         name="cube-outline"
                         size={13}
-                        color={Palette.textSecondary}
+                        color={colors.textSecondary}
                       />
-                      <Text style={styles.metaText}>
+                      <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                         {order.own_item_count}{' '}
                         {order.own_item_count === 1 ? 'item' : 'items'} in this
                         order
@@ -580,9 +668,9 @@ export default function ArtisanOrdersScreen() {
                         <Ionicons
                           name="pricetag-outline"
                           size={13}
-                          color={Palette.textSecondary}
+                          color={colors.textSecondary}
                         />
-                        <Text style={styles.metaText} numberOfLines={1}>
+                        <Text style={[styles.metaText, { color: colors.textSecondary }]} numberOfLines={1}>
                           {order.first_own_product_name}
                         </Text>
                       </View>
@@ -593,35 +681,39 @@ export default function ArtisanOrdersScreen() {
                         <Ionicons
                           name="car-outline"
                           size={13}
-                          color={Palette.textSecondary}
+                          color={colors.textSecondary}
                         />
-                        <Text style={styles.metaText}>
+                        <Text style={[styles.metaText, { color: colors.textSecondary }]}>
                           Delivery: {humanizeCodeLabel(order.delivery_status)}
                         </Text>
                       </View>
                     ) : null}
 
                     <View style={styles.detailHintRow}>
-                      <Text style={styles.detailHintText}>View details</Text>
+                      <Text style={[styles.detailHintText, { color: colors.textSecondary }]}>View details</Text>
                       <Ionicons
                         name="chevron-forward"
                         size={14}
-                        color={Palette.textSecondary}
+                        color={colors.textSecondary}
                       />
                     </View>
                   </Pressable>
                 </View>
               ))}
 
-              <Text style={styles.paginationSummary}>
+              <Text style={[styles.paginationSummary, { color: colors.textSecondary }]}>
                 Showing {orders.length} of {total}{' '}
                 {total === 1 ? 'order' : 'orders'} (Page {page} of{' '}
                 {Math.max(totalPages, 1)})
               </Text>
 
               {loadMoreError ? (
-                <View style={styles.inlineErrorBanner}>
-                  <Text style={styles.inlineErrorText}>{loadMoreError}</Text>
+                <View
+                  style={[
+                    styles.inlineErrorBanner,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                  ]}>
+                  <Text style={[styles.inlineErrorText, { color: errorColor }]}>{loadMoreError}</Text>
                 </View>
               ) : null}
 
@@ -676,9 +768,31 @@ const styles = StyleSheet.create({
     height: 38,
   },
   topBarTitle: {
+    flexShrink: 1,
     fontFamily: FontFamilies.headingBold,
     fontSize: 21,
     color: Palette.charcoal,
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  unreadBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    fontFamily: FontFamilies.bodyBold,
+    fontSize: 10,
+    color: Palette.surface,
   },
   pressed: {
     opacity: 0.8,
@@ -871,10 +985,10 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   inlineErrorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.md,
   },
   inlineErrorText: {
@@ -887,7 +1001,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#E8B8B8',
+    borderColor: Palette.border,
     padding: Spacing.md,
     gap: Spacing.sm,
   },

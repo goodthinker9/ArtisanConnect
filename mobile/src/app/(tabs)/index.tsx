@@ -519,8 +519,10 @@ export default function HomeScreen() {
   };
 
   const handlePressArtisan = (artisan: CatalogArtisanCardItem) => {
-    setSearchInput(artisan.name);
-    setCommittedSearch(artisan.name);
+    router.push({
+      pathname: '/artisan-shop/[id]',
+      params: { id: artisan.id },
+    });
   };
 
   const handlePressCart = () => {

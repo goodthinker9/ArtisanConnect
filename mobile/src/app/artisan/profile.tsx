@@ -1,3 +1,4 @@
+import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -9,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthButton } from '@/components/auth/AuthButton';
@@ -23,13 +25,19 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import {
   ApiError,
   ApiNetworkError,
   createArtisanProfile,
   getArtisanProfile,
+  getArtisanProfileImageUrl,
   updateArtisanProfile,
+  uploadArtisanProfileImage,
+  validateProfileImageFile,
+  inferProfileImageMimeType,
 } from '@/services/artisanApi';
+import { SafeImage } from '@/components/home/SafeImage';
 import { ArtisanProfile as ArtisanProfileRecord } from '@/types/artisan';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -115,6 +123,9 @@ function hasErrors(errors: FormErrors): boolean {
 
 export default function ArtisanProfileScreen() {
   const { isAuthenticated, accessToken, refreshArtisanProfile } = useAuth();
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
   const submittingRef = useRef(false);
 
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -132,6 +143,18 @@ export default function ArtisanProfileScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const [selectedImageUri, setSelectedImageUri] = useState<string | null>(null);
+  const [selectedImageFile, setSelectedImageFile] = useState<{
+    uri: string;
+    name: string;
+    size: number | null;
+    mimeType: string;
+  } | null>(null);
+  const [imageValidationError, setImageValidationError] = useState<string | null>(null);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
+  const [imageUploadSuccess, setImageUploadSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -193,6 +216,91 @@ export default function ArtisanProfileScreen() {
       delete next[field];
       return next;
     });
+  };
+
+  const currentImageUrl = getArtisanProfileImageUrl(profile);
+
+  const pickProfileImage = async () => {
+    setImageUploadError(null);
+    setImageUploadSuccess(null);
+    setImageValidationError(null);
+
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      if (!asset) {
+        setImageValidationError('No image was selected.');
+        return;
+      }
+
+      const mimeType = inferProfileImageMimeType(asset.name, asset.mimeType);
+      const file = {
+        uri: asset.uri,
+        name: asset.name,
+        size: typeof asset.size === 'number' ? asset.size : null,
+        mimeType,
+      };
+
+      setSelectedImageFile(file);
+      setSelectedImageUri(asset.uri);
+      setImageValidationError(validateProfileImageFile(file));
+    } catch {
+      setImageValidationError('Could not open the image picker. Try again.');
+    }
+  };
+
+  const clearSelectedImage = () => {
+    setSelectedImageFile(null);
+    setSelectedImageUri(null);
+    setImageValidationError(null);
+    setImageUploadError(null);
+    setImageUploadSuccess(null);
+  };
+
+  const handleUploadProfileImage = async () => {
+    if (!selectedImageFile || imageUploading) return;
+
+    const validationError = validateProfileImageFile(selectedImageFile);
+    if (validationError) {
+      setImageValidationError(validationError);
+      return;
+    }
+
+    if (!accessToken) {
+      setImageUploadError('Your session is not available. Sign in again and retry.');
+      return;
+    }
+
+    setImageUploading(true);
+    setImageUploadError(null);
+    setImageUploadSuccess(null);
+    try {
+      const saved = await uploadArtisanProfileImage(accessToken, selectedImageFile);
+      setProfile(saved);
+      setSelectedImageFile(null);
+      setSelectedImageUri(null);
+      setImageValidationError(null);
+      await refreshArtisanProfile();
+      setImageUploadSuccess('Profile image uploaded successfully.');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setImageUploadError(error.message);
+      } else if (error instanceof ApiNetworkError) {
+        setImageUploadError(
+          'Could not reach the ArtisanConnect server. The image was not uploaded.'
+        );
+      } else {
+        setImageUploadError('Could not upload the profile image. Please try again.');
+      }
+    } finally {
+      setImageUploading(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -293,7 +401,10 @@ export default function ArtisanProfileScreen() {
       : 'Create Artisan Profile';
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="artisan-profile-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -304,8 +415,8 @@ export default function ArtisanProfileScreen() {
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             <View style={styles.header}>
-              <Text style={styles.title}>{title}</Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                 {isEditing
                   ? 'Update your workshop details. Protected fields are managed by the server.'
                   : 'Tell buyers about your workshop, craft, and location.'}
@@ -314,13 +425,17 @@ export default function ArtisanProfileScreen() {
             <TibebAccentStrip />
 
             {loadingProfile ? (
-              <View style={styles.loadingCard}>
-                <ActivityIndicator size="small" color={Palette.forestGreen} />
-                <Text style={styles.loadingText}>Loading profile...</Text>
+              <View
+                testID="artisan-profile-loading-card"
+                style={[styles.loadingCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                <ActivityIndicator size="small" color={colors.secondaryAccent} />
+                <Text style={[styles.loadingText, { color: colors.textSecondary }]}>Loading profile...</Text>
               </View>
             ) : loadError ? (
-              <View style={styles.errorCard}>
-                <Text style={styles.errorText}>{loadError}</Text>
+              <View
+                testID="artisan-profile-error-card"
+                style={[styles.errorCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                <Text style={[styles.errorText, { color: errorColor }]}>{loadError}</Text>
                 <AuthButton
                   label="Retry"
                   variant="secondary"
@@ -356,7 +471,82 @@ export default function ArtisanProfileScreen() {
                 />
               </View>
             ) : (
-              <View style={styles.card}>
+              <View
+                testID="artisan-profile-card"
+                style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                <View style={styles.imageSection}>
+                  <Text style={[styles.sectionTitle, { color: colors.text }]}>Profile Image</Text>
+                  <View style={styles.imagePreviewRow}>
+                    <SafeImage
+                      source={currentImageUrl ?? ''}
+                      alt="Current profile image"
+                      style={[styles.imagePreview, { backgroundColor: colors.backgroundElement }]}
+                      fallbackLabel={profile?.business_name ?? 'Profile'}
+                    />
+                    {selectedImageUri ? (
+                      <Image
+                        source={{ uri: selectedImageUri }}
+                        style={[styles.imagePreview, { backgroundColor: colors.backgroundElement }]}
+                        contentFit="cover"
+                      />
+                    ) : null}
+                  </View>
+
+                  {imageValidationError ? (
+                    <Text style={[styles.fieldError, { color: errorColor }]}>{imageValidationError}</Text>
+                  ) : null}
+                  {imageUploadError ? (
+                    <View
+                      testID="profile-image-error-banner"
+                      style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                      <Text style={[styles.errorBannerText, { color: errorColor }]}>{imageUploadError}</Text>
+                    </View>
+                  ) : null}
+                  {imageUploadSuccess ? (
+                    <View
+                      testID="profile-image-success-banner"
+                      style={[styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }]}>
+                      <Text style={[styles.successBannerText, { color: colors.secondaryAccent }]}>{imageUploadSuccess}</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.imageButtonRow}>
+                    <AuthButton
+                      label="Choose Profile Image"
+                      variant="secondary"
+                      onPress={() => void pickProfileImage()}
+                      disabled={imageUploading || submitting}
+                      icon="image-outline"
+                      accessibilityLabel="Choose profile image"
+                    />
+                    {selectedImageUri ? (
+                      <AuthButton
+                        label="Remove Selection"
+                        variant="secondary"
+                        onPress={clearSelectedImage}
+                        disabled={imageUploading}
+                        icon="close-circle-outline"
+                        accessibilityLabel="Remove selected profile image"
+                      />
+                    ) : null}
+                  </View>
+
+                  {selectedImageUri ? (
+                    <AuthButton
+                      label="Upload Profile Image"
+                      onPress={() => void handleUploadProfileImage()}
+                      loading={imageUploading}
+                      disabled={
+                        imageUploading ||
+                        Boolean(imageValidationError) ||
+                        !selectedImageFile
+                      }
+                      icon="cloud-upload-outline"
+                      accessibilityLabel="Upload selected profile image"
+                    />
+                  ) : null}
+                </View>
+
                 <AuthTextField
                   label="Business Name *"
                   value={businessName}
@@ -438,14 +628,18 @@ export default function ArtisanProfileScreen() {
                 />
 
                 {formError ? (
-                  <View style={styles.errorBanner}>
-                    <Text style={styles.errorBannerText}>{formError}</Text>
+                  <View
+                    testID="profile-form-error-banner"
+                    style={[styles.errorBanner, { backgroundColor: colors.backgroundSelected, borderColor: errorColor }]}>
+                    <Text style={[styles.errorBannerText, { color: errorColor }]}>{formError}</Text>
                   </View>
                 ) : null}
 
                 {successMessage ? (
-                  <View style={styles.successBanner}>
-                    <Text style={styles.successBannerText}>{successMessage}</Text>
+                  <View
+                    testID="profile-form-success-banner"
+                    style={[styles.successBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.secondaryAccent }]}>
+                    <Text style={[styles.successBannerText, { color: colors.secondaryAccent }]}>{successMessage}</Text>
                   </View>
                 ) : null}
 
@@ -563,7 +757,7 @@ const styles = StyleSheet.create({
     color: Palette.error,
   },
   errorBanner: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.surfaceMuted,
     borderWidth: 1,
     borderColor: Palette.error,
     borderRadius: Radius.md,
@@ -592,5 +786,34 @@ const styles = StyleSheet.create({
   },
   managementSection: {
     gap: Spacing.md,
+  },
+  imageSection: {
+    gap: Spacing.md,
+  },
+  imagePreviewRow: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+    alignItems: 'center',
+  },
+  imagePreview: {
+    width: 96,
+    height: 96,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  imageButtonRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    flexWrap: 'wrap',
+  },
+  sectionTitle: {
+    fontFamily: FontFamilies.bodySemiBold,
+    fontSize: 14,
+    color: Palette.charcoal,
+  },
+  fieldError: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    color: Palette.error,
   },
 });

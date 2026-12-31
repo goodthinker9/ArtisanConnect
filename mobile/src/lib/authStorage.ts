@@ -19,6 +19,7 @@ const CHUNK_COUNT_SUFFIX = '__chunks';
 const CHUNK_PART_SEGMENT = '__part_';
 
 const ONBOARDING_KEY = 'artisanconnect.onboarding-complete';
+const INTRO_SEEN_KEY = 'artisanconnect.intro-seen-v1';
 
 const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED,
@@ -156,4 +157,22 @@ export async function readOnboardingComplete(): Promise<boolean> {
 
 export async function writeOnboardingComplete(): Promise<void> {
   await authStorage.setItem(ONBOARDING_KEY, 'true');
+}
+
+export async function readIntroSeen(): Promise<boolean> {
+  try {
+    const value = await authStorage.getItem(INTRO_SEEN_KEY);
+    return value === 'true';
+  } catch {
+    // Storage failures must never block startup or replay the intro endlessly.
+    return true;
+  }
+}
+
+export async function writeIntroSeen(): Promise<void> {
+  try {
+    await authStorage.setItem(INTRO_SEEN_KEY, 'true');
+  } catch {
+    // Storage can be blocked or unavailable; fail silently.
+  }
 }

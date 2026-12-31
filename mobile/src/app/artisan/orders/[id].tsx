@@ -29,6 +29,7 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 import { ApiError, ApiNetworkError } from '@/lib/api';
 import {
@@ -82,18 +83,21 @@ function isValidImageUrl(value: string | null | undefined): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function fulfillmentStatusColor(status: string): { bg: string; text: string } {
+function fulfillmentStatusColor(
+  status: string,
+  colors: ReturnType<typeof useThemeColors>
+): { bg: string; text: string } {
   const normalized = status.trim().toLowerCase();
   if (normalized === 'rejected' || normalized === 'cancelled') {
-    return { bg: '#FBEAEA', text: Palette.error };
+    return { bg: colors.backgroundSelected, text: (colors as { error?: string }).error ?? Palette.error };
   }
   if (normalized === 'fulfilled') {
-    return { bg: Palette.forestGreen, text: Palette.surface };
+    return { bg: colors.secondaryAccent, text: colors.backgroundElement };
   }
   if (normalized === 'ready_for_shipment') {
-    return { bg: Palette.forestGreenSoft, text: Palette.forestGreenDark };
+    return { bg: colors.backgroundSelected, text: colors.secondaryAccent };
   }
-  return { bg: Palette.surfaceMuted, text: Palette.charcoal };
+  return { bg: colors.backgroundElement, text: colors.text };
 }
 
 export default function ArtisanOrderDetailScreen() {
@@ -103,6 +107,9 @@ export default function ArtisanOrderDetailScreen() {
 
   const { isAuthenticated, user, artisanProfile, accessToken } = useAuth();
   const isShopEligible = isEligibleArtisanShopUser(user, artisanProfile);
+
+  const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
 
   const mountedRef = useRef(true);
   const epochRef = useRef(0);
@@ -596,23 +603,38 @@ export default function ArtisanOrderDetailScreen() {
 
   if (!isShopEligible) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-order-detail-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Order Details</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>
+            Order Details
+          </Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.centeredWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="shield-outline" size={32} color={Palette.terracotta} />
-            <Text style={styles.stateTitle}>Approved Artisan Access Required</Text>
-            <Text style={styles.stateBody}>
+          <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="shield-outline" size={32} color={colors.accent} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>
+              Approved Artisan Access Required
+            </Text>
+            <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
               Only active accounts with an approved artisan profile can view artisan order
               details.
             </Text>
@@ -629,23 +651,38 @@ export default function ArtisanOrderDetailScreen() {
 
   if (!isValidOrderId) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <View style={styles.topBar}>
+      <SafeAreaView
+        testID="artisan-order-detail-screen"
+        style={[styles.safeArea, { backgroundColor: colors.background }]}
+        edges={['top']}>
+        <View style={[styles.topBar, { backgroundColor: colors.background }]}>
           <Pressable
             onPress={handleGoBack}
-            style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.iconButton,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              pressed && styles.pressed,
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Back to artisan orders">
-            <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+            <Ionicons name="chevron-back" size={22} color={colors.text} />
           </Pressable>
-          <Text style={styles.topBarTitle}>Order Details</Text>
+          <Text style={[styles.topBarTitle, { color: colors.text }]}>
+            Order Details
+          </Text>
           <View style={styles.iconSpacer} />
         </View>
         <View style={styles.centeredWrapper}>
-          <View style={styles.stateCard}>
-            <Ionicons name="alert-circle-outline" size={32} color={Palette.error} />
-            <Text style={styles.stateTitle}>Invalid Order Link</Text>
-            <Text style={styles.stateBody}>
+          <View
+            style={[
+              styles.stateCard,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Ionicons name="alert-circle-outline" size={32} color={errorColor} />
+            <Text style={[styles.stateTitle, { color: colors.text }]}>
+              Invalid Order Link
+            </Text>
+            <Text style={[styles.stateBody, { color: colors.textSecondary }]}>
               The requested order identifier is not valid.
             </Text>
             <AuthButton
@@ -662,21 +699,27 @@ export default function ArtisanOrderDetailScreen() {
   const isBusy = loading || refreshing || anyItemBusy;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.topBar}>
+    <SafeAreaView
+      testID="artisan-order-detail-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: colors.background }]}>
         <Pressable
           onPress={handleGoBack}
           disabled={isBusy}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             isBusy && styles.disabled,
             pressed && !isBusy && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Back to artisan orders">
-          <Ionicons name="chevron-back" size={22} color={Palette.charcoal} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.topBarTitle} numberOfLines={1}>
+        <Text
+          style={[styles.topBarTitle, { color: colors.text }]}
+          numberOfLines={1}>
           {detail?.order_reference ?? 'Order Details'}
         </Text>
         <Pressable
@@ -684,12 +727,13 @@ export default function ArtisanOrderDetailScreen() {
           disabled={isBusy}
           style={({ pressed }) => [
             styles.iconButton,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.border },
             isBusy && styles.disabled,
             pressed && !isBusy && styles.pressed,
           ]}
           accessibilityRole="button"
           accessibilityLabel="Refresh order details">
-          <Ionicons name="refresh-outline" size={20} color={Palette.forestGreen} />
+          <Ionicons name="refresh-outline" size={20} color={colors.secondaryAccent} />
         </Pressable>
       </View>
 
@@ -701,9 +745,9 @@ export default function ArtisanOrderDetailScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
-            <View style={styles.stateCard}>
-              <ActivityIndicator size="small" color={Palette.forestGreen} />
-              <Text style={styles.stateBody}>Loading order details...</Text>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <ActivityIndicator size="small" color={colors.secondaryAccent} />
+              <Text style={[styles.stateBody, { color: colors.textSecondary }]}>Loading order details...</Text>
             </View>
           </View>
         </ScrollView>
@@ -713,10 +757,10 @@ export default function ArtisanOrderDetailScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
-            <View style={styles.stateCard}>
-              <Ionicons name="cloud-offline-outline" size={32} color={Palette.error} />
-              <Text style={styles.stateTitle}>Could Not Load Order Details</Text>
-              <Text style={styles.stateBody}>{error}</Text>
+            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+              <Ionicons name="cloud-offline-outline" size={32} color={errorColor} />
+              <Text style={[styles.stateTitle, { color: colors.text }]}>Could Not Load Order Details</Text>
+              <Text style={[styles.stateBody, { color: colors.textSecondary }]}>{error}</Text>
               <View style={styles.errorActions}>
                 <AuthButton
                   label="Retry"
@@ -756,16 +800,16 @@ export default function ArtisanOrderDetailScreen() {
                   );
                 }) ?? false)
               }
-              tintColor={Palette.forestGreen}
-              colors={[Palette.forestGreen, Palette.terracotta]}
+              tintColor={colors.secondaryAccent}
+              colors={[colors.secondaryAccent, colors.accent]}
             />
           }
           showsVerticalScrollIndicator={false}>
           <View style={styles.innerColumn}>
             {error ? (
-              <View style={styles.inlineErrorBanner}>
-                <Ionicons name="alert-circle-outline" size={17} color={Palette.error} />
-                <Text style={styles.inlineErrorText}>{error}</Text>
+              <View style={[styles.inlineErrorBanner, { backgroundColor: colors.backgroundSelected, borderColor: colors.border }]}>
+                <Ionicons name="alert-circle-outline" size={17} color={errorColor} />
+                <Text style={[styles.inlineErrorText, { color: errorColor }]}>{error}</Text>
               </View>
             ) : null}
 
@@ -776,6 +820,9 @@ export default function ArtisanOrderDetailScreen() {
                   actionMessage.type === 'error'
                     ? styles.actionMessageError
                     : styles.actionMessageSuccess,
+                  actionMessage.type === 'error'
+                    ? { backgroundColor: colors.backgroundSelected, borderColor: colors.border }
+                    : { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
                 ]}>
                 <Ionicons
                   name={
@@ -786,8 +833,8 @@ export default function ArtisanOrderDetailScreen() {
                   size={17}
                   color={
                     actionMessage.type === 'error'
-                      ? Palette.error
-                      : Palette.forestGreen
+                      ? errorColor
+                      : colors.secondaryAccent
                   }
                 />
                 <Text
@@ -804,10 +851,10 @@ export default function ArtisanOrderDetailScreen() {
 
             {/* Order header */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Order Header</Text>
-              <View style={styles.card}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Order Header</Text>
+              <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                 <View style={styles.headerRow}>
-                  <Text style={styles.reference} numberOfLines={1}>
+                  <Text style={[styles.reference, { color: colors.text }]} numberOfLines={1}>
                     {detail.order_reference}
                   </Text>
                   <OrderStatusBadge status={detail.order_status} />
@@ -833,9 +880,9 @@ export default function ArtisanOrderDetailScreen() {
 
             {/* Delivery information */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Delivery Information</Text>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>Delivery Information</Text>
               {detail.delivery ? (
-                <View style={styles.card}>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
                   <InfoRow
                     label="Delivery Status"
                     value={humanizeCodeLabel(detail.delivery.delivery_status)}
@@ -868,7 +915,7 @@ export default function ArtisanOrderDetailScreen() {
 
                   {detail.delivery.tracking_events.length > 0 ? (
                     <View style={styles.subSection}>
-                      <Text style={styles.subTitle}>Tracking History</Text>
+                      <Text style={[styles.subTitle, { color: colors.text }]}>Tracking History</Text>
                       {detail.delivery.tracking_events.map((event, index) => (
                         <TrackingEventRow
                           key={event.id}
@@ -878,14 +925,14 @@ export default function ArtisanOrderDetailScreen() {
                       ))}
                     </View>
                   ) : (
-                    <Text style={styles.emptyInlineText}>
+                    <Text style={[styles.emptyInlineText, { color: colors.textSecondary }]}>
                       No tracking events recorded yet.
                     </Text>
                   )}
                 </View>
               ) : (
-                <View style={styles.card}>
-                  <Text style={styles.emptyInlineText}>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.emptyInlineText, { color: colors.textSecondary }]}>
                     Delivery information is not available for this order yet.
                   </Text>
                 </View>
@@ -895,15 +942,15 @@ export default function ArtisanOrderDetailScreen() {
             {/* Artisan's own items */}
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Your Items in This Order</Text>
-                <Text style={styles.sectionCount}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Your Items in This Order</Text>
+                <Text style={[styles.sectionCount, { color: colors.textSecondary }]}>
                   {detail.items.length} {detail.items.length === 1 ? 'item' : 'items'}
                 </Text>
               </View>
 
               {detail.items.length === 0 ? (
-                <View style={styles.card}>
-                  <Text style={styles.emptyInlineText}>
+                <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+                  <Text style={[styles.emptyInlineText, { color: colors.textSecondary }]}>
                     No items were returned for your shop in this order.
                   </Text>
                 </View>
@@ -930,30 +977,34 @@ export default function ArtisanOrderDetailScreen() {
         animationType="fade"
         transparent
         onRequestClose={closeRejectDialog}>
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.modalKeyboard}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Reject this item?</Text>
-              <Text style={styles.modalBody}>
+            <View style={[styles.modalCard, { backgroundColor: colors.backgroundElement }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Reject this item?</Text>
+              <Text style={[styles.modalBody, { color: colors.textSecondary }]}>
                 Provide a reason (3 to 500 characters). Optional notes may be added.
               </Text>
 
               {rejectDialog?.error ? (
-                <View style={styles.modalErrorBanner}>
+                <View
+                  style={[
+                    styles.modalErrorBanner,
+                    { backgroundColor: colors.backgroundSelected, borderColor: colors.border },
+                  ]}>
                   <Ionicons
                     name="alert-circle-outline"
                     size={16}
-                    color={Palette.error}
+                    color={errorColor}
                   />
-                  <Text style={styles.modalErrorText}>{rejectDialog.error}</Text>
+                  <Text style={[styles.modalErrorText, { color: errorColor }]}>{rejectDialog.error}</Text>
                 </View>
               ) : null}
 
               <View style={styles.modalFieldGroup}>
-                <Text style={styles.modalLabel}>
-                  Rejection reason <Text style={styles.requiredMark}>*</Text>
+                <Text style={[styles.modalLabel, { color: colors.text }]}>
+                  Rejection reason <Text style={[styles.requiredMark, { color: errorColor }]}>*</Text>
                 </Text>
                 <TextInput
                   value={rejectDialog?.reason ?? ''}
@@ -968,7 +1019,7 @@ export default function ArtisanOrderDetailScreen() {
                     )
                   }
                   placeholder="Explain why this item is being rejected"
-                  placeholderTextColor={Palette.textMuted}
+                  placeholderTextColor={colors.textSecondary}
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"
@@ -986,13 +1037,13 @@ export default function ArtisanOrderDetailScreen() {
                   accessibilityLabel="Rejection reason"
                 />
                 <View style={styles.charCountRow}>
-                  <Text style={styles.charCountText}>
+                  <Text style={[styles.charCountText, { color: colors.textSecondary }]}>
                     {(rejectDialog?.reason.trim().length ?? 0)}/500
                   </Text>
                   {rejectDialog?.reasonTouched &&
                   (rejectDialog.reason.trim().length < 3 ||
                     rejectDialog.reason.trim().length > 500) ? (
-                    <Text style={styles.modalFieldError}>
+                    <Text style={[styles.modalFieldError, { color: errorColor }]}>
                       Reason must be between 3 and 500 characters.
                     </Text>
                   ) : null}
@@ -1000,8 +1051,8 @@ export default function ArtisanOrderDetailScreen() {
               </View>
 
               <View style={styles.modalFieldGroup}>
-                <Text style={styles.modalLabel}>
-                  Notes <Text style={styles.optionalTag}>(optional)</Text>
+                <Text style={[styles.modalLabel, { color: colors.text }]}>
+                  Notes <Text style={[styles.optionalTag, { color: colors.textSecondary }]}>(optional)</Text>
                 </Text>
                 <TextInput
                   value={rejectDialog?.notes ?? ''}
@@ -1016,7 +1067,7 @@ export default function ArtisanOrderDetailScreen() {
                     )
                   }
                   placeholder="Additional notes (up to 500 characters)"
-                  placeholderTextColor={Palette.textMuted}
+                  placeholderTextColor={colors.textSecondary}
                   multiline
                   numberOfLines={3}
                   textAlignVertical="top"
@@ -1033,12 +1084,12 @@ export default function ArtisanOrderDetailScreen() {
                   accessibilityLabel="Optional notes"
                 />
                 <View style={styles.charCountRow}>
-                  <Text style={styles.charCountText}>
+                  <Text style={[styles.charCountText, { color: colors.textSecondary }]}>
                     {(rejectDialog?.notes.trim().length ?? 0)}/500
                   </Text>
                   {rejectDialog?.notesTouched &&
                   (rejectDialog.notes.trim().length > 500) ? (
-                    <Text style={styles.modalFieldError}>
+                    <Text style={[styles.modalFieldError, { color: errorColor }]}>
                       Notes cannot exceed 500 characters.
                     </Text>
                   ) : null}
@@ -1056,7 +1107,7 @@ export default function ArtisanOrderDetailScreen() {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel rejection">
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Cancel</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void submitRejectDialog()}
@@ -1089,9 +1140,9 @@ export default function ArtisanOrderDetailScreen() {
                     busy: rejectDialog?.submitting,
                   }}>
                   {rejectDialog?.submitting ? (
-                    <ActivityIndicator size="small" color={Palette.surface} />
+                    <ActivityIndicator size="small" color={colors.backgroundElement} />
                   ) : (
-                    <Text style={styles.modalSubmitText}>Reject Item</Text>
+                    <Text style={[styles.modalSubmitText, { color: colors.backgroundElement }]}>Reject Item</Text>
                   )}
                 </Pressable>
               </View>
@@ -1105,13 +1156,13 @@ export default function ArtisanOrderDetailScreen() {
         animationType="fade"
         transparent
         onRequestClose={closeAcceptDialog}>
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.modalKeyboard}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Accept this item?</Text>
-              <Text style={styles.modalBody}>
+            <View style={[styles.modalCard, { backgroundColor: colors.backgroundElement }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Accept this item?</Text>
+              <Text style={[styles.modalBody, { color: colors.textSecondary }]}>
                 Accepting confirms you will fulfill this product item.
               </Text>
 
@@ -1134,7 +1185,7 @@ export default function ArtisanOrderDetailScreen() {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel accept">
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Cancel</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void confirmAccept()}
@@ -1170,9 +1221,9 @@ export default function ArtisanOrderDetailScreen() {
                   }}>
                   {acceptDialogItemId !== null &&
                   itemBusy[acceptDialogItemId] === 'accept' ? (
-                    <ActivityIndicator size="small" color={Palette.surface} />
+                    <ActivityIndicator size="small" color={colors.backgroundElement} />
                   ) : (
-                    <Text style={styles.modalSubmitText}>Accept</Text>
+                    <Text style={[styles.modalSubmitText, { color: colors.backgroundElement }]}>Accept</Text>
                   )}
                 </Pressable>
               </View>
@@ -1186,13 +1237,13 @@ export default function ArtisanOrderDetailScreen() {
         animationType="fade"
         transparent
         onRequestClose={closePrepareDialog}>
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.modalKeyboard}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Mark as preparing?</Text>
-              <Text style={styles.modalBody}>
+            <View style={[styles.modalCard, { backgroundColor: colors.backgroundElement }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Mark as preparing?</Text>
+              <Text style={[styles.modalBody, { color: colors.textSecondary }]}>
                 This tells the buyer that work on this item has started.
               </Text>
 
@@ -1215,7 +1266,7 @@ export default function ArtisanOrderDetailScreen() {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel prepare">
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Cancel</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void confirmPrepare()}
@@ -1251,9 +1302,9 @@ export default function ArtisanOrderDetailScreen() {
                   }}>
                   {prepareDialogItemId !== null &&
                   itemBusy[prepareDialogItemId] === 'prepare' ? (
-                    <ActivityIndicator size="small" color={Palette.surface} />
+                    <ActivityIndicator size="small" color={colors.backgroundElement} />
                   ) : (
-                    <Text style={styles.modalSubmitText}>Mark Preparing</Text>
+                    <Text style={[styles.modalSubmitText, { color: colors.backgroundElement }]}>Mark Preparing</Text>
                   )}
                 </Pressable>
               </View>
@@ -1267,13 +1318,13 @@ export default function ArtisanOrderDetailScreen() {
         animationType="fade"
         transparent
         onRequestClose={closeReadyDialog}>
-        <View style={styles.modalOverlay}>
+        <View style={[styles.modalOverlay, { backgroundColor: "rgba(0,0,0,0.5)" }]}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             style={styles.modalKeyboard}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Mark ready for shipment?</Text>
-              <Text style={styles.modalBody}>
+            <View style={[styles.modalCard, { backgroundColor: colors.backgroundElement }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Mark ready for shipment?</Text>
+              <Text style={[styles.modalBody, { color: colors.textSecondary }]}>
                 This confirms the item is packed and ready to ship.
               </Text>
 
@@ -1296,7 +1347,7 @@ export default function ArtisanOrderDetailScreen() {
                   ]}
                   accessibilityRole="button"
                   accessibilityLabel="Cancel ready">
-                  <Text style={styles.modalCancelText}>Cancel</Text>
+                  <Text style={[styles.modalCancelText, { color: colors.textSecondary }]}>Cancel</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void confirmReady()}
@@ -1326,9 +1377,9 @@ export default function ArtisanOrderDetailScreen() {
                   }}>
                   {readyDialogItemId !== null &&
                   itemBusy[readyDialogItemId] === 'ready' ? (
-                    <ActivityIndicator size="small" color={Palette.surface} />
+                    <ActivityIndicator size="small" color={colors.backgroundElement} />
                   ) : (
-                    <Text style={styles.modalSubmitText}>Mark Ready</Text>
+                    <Text style={[styles.modalSubmitText, { color: colors.backgroundElement }]}>Mark Ready</Text>
                   )}
                 </Pressable>
               </View>
@@ -1349,9 +1400,10 @@ function InfoRow({
   value: string;
   mono?: boolean;
 }) {
+  const colors = useThemeColors();
   return (
     <View style={styles.infoRow}>
-      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>{label}</Text>
       <Text
         style={[styles.infoValue, mono && styles.infoValueMono]}
         selectable>
@@ -1368,6 +1420,7 @@ function TrackingEventRow({
   event: ArtisanDeliveryTrackingEvent;
   isLast: boolean;
 }) {
+  const colors = useThemeColors();
   return (
     <View style={[styles.eventRow, !isLast && styles.eventRowSpacing]}>
       <View style={styles.eventIndicator}>
@@ -1376,18 +1429,18 @@ function TrackingEventRow({
       </View>
       <View style={styles.eventBody}>
         <View style={styles.eventHeader}>
-          <Text style={styles.eventTitle}>
+          <Text style={[styles.eventTitle, { color: colors.text }]}>
             {humanizeCodeLabel(event.event_status)}
           </Text>
-          <Text style={styles.eventDate}>
+          <Text style={[styles.eventDate, { color: colors.textSecondary }]}>
             {formatOrderDate(event.occurred_at, true)}
           </Text>
         </View>
         {event.description ? (
-          <Text style={styles.eventDescription}>{event.description}</Text>
+          <Text style={[styles.eventDescription, { color: colors.textSecondary }]}>{event.description}</Text>
         ) : null}
         {event.location ? (
-          <Text style={styles.eventLocation}>Location: {event.location}</Text>
+          <Text style={[styles.eventLocation, { color: colors.textSecondary }]}>Location: {event.location}</Text>
         ) : null}
       </View>
     </View>
@@ -1409,6 +1462,8 @@ function ItemCard({
   onReady: () => void;
   onReject: () => void;
 }) {
+  const colors = useThemeColors();
+  const errorColor = (colors as { error?: string }).error ?? Palette.error;
   const fulfillment = item.fulfillment;
   const variations = formatVariationEntries(item.selected_variations_snapshot);
   const showVariantTitle =
@@ -1418,7 +1473,7 @@ function ItemCard({
 
   const hasImage = isValidImageUrl(item.image_url_snapshot);
 
-  const statusColors = fulfillmentStatusColor(fulfillment.fulfillment_status);
+  const statusColors = fulfillmentStatusColor(fulfillment.fulfillment_status, colors);
   const normalizedStatus = fulfillment.fulfillment_status.trim().toLowerCase();
   const canAccept = normalizedStatus === 'pending';
   const canPrepare = normalizedStatus === 'accepted';
@@ -1429,7 +1484,7 @@ function ItemCard({
   const isItemBusy = Boolean(busyAction);
 
   return (
-    <View style={styles.itemCard}>
+    <View style={[styles.itemCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
       <View style={styles.itemHeaderRow}>
         {hasImage ? (
           <SafeImage
@@ -1440,11 +1495,11 @@ function ItemCard({
           />
         ) : (
           <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
-            <Ionicons name="image-outline" size={22} color={Palette.textMuted} />
+            <Ionicons name="image-outline" size={22} color={colors.textSecondary} />
           </View>
         )}
         <View style={styles.itemHeaderBody}>
-          <Text style={styles.itemTitle} numberOfLines={2}>
+          <Text style={[styles.itemTitle, { color: colors.text }]} numberOfLines={2}>
             {item.product_name_snapshot}
           </Text>
           <View
@@ -1464,7 +1519,7 @@ function ItemCard({
       </View>
 
       {showVariantTitle ? (
-        <Text style={styles.itemVariant}>
+        <Text style={[styles.itemVariant, { color: colors.textSecondary }]}>
           Variant: {item.variant_title_snapshot}
         </Text>
       ) : null}
@@ -1473,7 +1528,7 @@ function ItemCard({
         <View style={styles.variationsWrap}>
           {variations.map(([k, v]) => (
             <View key={`${k}:${v}`} style={styles.variationPill}>
-              <Text style={styles.variationText}>
+              <Text style={[styles.variationText, { color: colors.textSecondary }]}>
                 {k}: {v}
               </Text>
             </View>
@@ -1482,15 +1537,15 @@ function ItemCard({
       ) : null}
 
       <View style={styles.priceRow}>
-        <Text style={styles.priceMeta}>
+        <Text style={[styles.priceMeta, { color: colors.textSecondary }]}>
           Qty: {item.quantity} × {formatEtbPrice(item.unit_price_etb)}
         </Text>
-        <Text style={styles.lineTotal}>{formatEtbPrice(item.line_total_etb)}</Text>
+        <Text style={[styles.lineTotal, { color: colors.text }]}>{formatEtbPrice(item.line_total_etb)}</Text>
       </View>
 
       {/* Fulfillment information */}
       <View style={styles.fulfillmentSection}>
-        <Text style={styles.fulfillmentSectionTitle}>Fulfillment</Text>
+        <Text style={[styles.fulfillmentSectionTitle, { color: colors.text }]}>Fulfillment</Text>
         <InfoRow
           label="Current Status"
           value={humanizeCodeLabel(fulfillment.fulfillment_status)}
@@ -1550,7 +1605,7 @@ function ItemCard({
 
         {fulfillment.events.length > 0 ? (
           <View style={styles.subSection}>
-            <Text style={styles.subTitle}>Fulfillment History</Text>
+            <Text style={[styles.subTitle, { color: colors.text }]}>Fulfillment History</Text>
             {fulfillment.events.map((event, index) => (
               <FulfillmentEventRow
                 key={event.id}
@@ -1560,7 +1615,7 @@ function ItemCard({
             ))}
           </View>
         ) : (
-          <Text style={styles.emptyInlineText}>
+          <Text style={[styles.emptyInlineText, { color: colors.textSecondary }]}>
             No fulfillment events recorded yet.
           </Text>
         )}
@@ -1568,7 +1623,7 @@ function ItemCard({
 
       {hasActions ? (
         <View style={styles.actionsSection}>
-          <Text style={styles.actionsTitle}>Actions</Text>
+          <Text style={[styles.actionsTitle, { color: colors.text }]}>Actions</Text>
           <View style={styles.actionsRow}>
             {canAccept ? (
               <Pressable
@@ -1584,9 +1639,9 @@ function ItemCard({
                 accessibilityLabel="Accept item"
                 accessibilityState={{ disabled: isItemBusy, busy: busyAction === 'accept' }}>
                 {busyAction === 'accept' ? (
-                  <ActivityIndicator size="small" color={Palette.surface} />
+                  <ActivityIndicator size="small" color={colors.backgroundElement} />
                 ) : (
-                  <Text style={styles.actionButtonPrimaryText}>Accept</Text>
+                  <Text style={[styles.actionButtonPrimaryText, { color: colors.backgroundElement }]}>Accept</Text>
                 )}
               </Pressable>
             ) : null}
@@ -1605,9 +1660,9 @@ function ItemCard({
                 accessibilityLabel="Mark item as preparing"
                 accessibilityState={{ disabled: isItemBusy, busy: busyAction === 'prepare' }}>
                 {busyAction === 'prepare' ? (
-                  <ActivityIndicator size="small" color={Palette.forestGreen} />
+                  <ActivityIndicator size="small" color={colors.secondaryAccent} />
                 ) : (
-                  <Text style={styles.actionButtonSecondaryText}>
+                  <Text style={[styles.actionButtonSecondaryText, { color: colors.secondaryAccent }]}>
                     Mark Preparing
                   </Text>
                 )}
@@ -1628,9 +1683,9 @@ function ItemCard({
                 accessibilityLabel="Mark item ready for shipment"
                 accessibilityState={{ disabled: isItemBusy, busy: busyAction === 'ready' }}>
                 {busyAction === 'ready' ? (
-                  <ActivityIndicator size="small" color={Palette.surface} />
+                  <ActivityIndicator size="small" color={colors.backgroundElement} />
                 ) : (
-                  <Text style={styles.actionButtonPrimaryText}>
+                  <Text style={[styles.actionButtonPrimaryText, { color: colors.backgroundElement }]}>
                     Mark Ready
                   </Text>
                 )}
@@ -1651,9 +1706,9 @@ function ItemCard({
                 accessibilityLabel="Reject item"
                 accessibilityState={{ disabled: isItemBusy, busy: busyAction === 'reject' }}>
                 {busyAction === 'reject' ? (
-                  <ActivityIndicator size="small" color={Palette.error} />
+                  <ActivityIndicator size="small" color={errorColor} />
                 ) : (
-                  <Text style={styles.actionButtonDestructiveText}>Reject</Text>
+                  <Text style={[styles.actionButtonDestructiveText, { color: errorColor }]}>Reject</Text>
                 )}
               </Pressable>
             ) : null}
@@ -1671,6 +1726,7 @@ function FulfillmentEventRow({
   event: ArtisanFulfillmentEvent;
   isLast: boolean;
 }) {
+  const colors = useThemeColors();
   return (
     <View style={[styles.eventRow, !isLast && styles.eventRowSpacing]}>
       <View style={styles.eventIndicator}>
@@ -1679,14 +1735,14 @@ function FulfillmentEventRow({
       </View>
       <View style={styles.eventBody}>
         <View style={styles.eventHeader}>
-          <Text style={styles.eventTitle}>
+          <Text style={[styles.eventTitle, { color: colors.text }]}>
             {event.previous_status
               ? `${humanizeCodeLabel(event.previous_status)} → ${humanizeCodeLabel(
                   event.new_status
                 )}`
               : humanizeCodeLabel(event.new_status)}
           </Text>
-          <Text style={styles.eventDate}>
+          <Text style={[styles.eventDate, { color: colors.textSecondary }]}>
             {formatOrderDate(event.created_at, true)}
           </Text>
         </View>
@@ -1694,10 +1750,10 @@ function FulfillmentEventRow({
           Action: {humanizeCodeLabel(event.action_type)}
         </Text>
         {event.reason ? (
-          <Text style={styles.eventDescription}>Reason: {event.reason}</Text>
+          <Text style={[styles.eventDescription, { color: colors.textSecondary }]}>Reason: {event.reason}</Text>
         ) : null}
         {event.notes ? (
-          <Text style={styles.eventDescription}>Notes: {event.notes}</Text>
+          <Text style={[styles.eventDescription, { color: colors.textSecondary }]}>Notes: {event.notes}</Text>
         ) : null}
       </View>
     </View>
@@ -1800,7 +1856,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderWidth: 1,
     borderColor: Palette.error,
     borderRadius: Radius.md,
@@ -2059,10 +2115,10 @@ const styles = StyleSheet.create({
   },
   actionMessageSuccess: {
     backgroundColor: Palette.forestGreenSoft,
-    borderColor: '#C4D9CE',
+    borderColor: Palette.border,
   },
   actionMessageError: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderColor: Palette.error,
   },
   actionMessageText: {
@@ -2120,7 +2176,7 @@ const styles = StyleSheet.create({
     color: Palette.forestGreen,
   },
   actionButtonDestructive: {
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderWidth: 1,
     borderColor: Palette.error,
   },
@@ -2165,7 +2221,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
-    backgroundColor: '#FBEAEA',
+    backgroundColor: Palette.terracottaSoft,
     borderWidth: 1,
     borderColor: Palette.error,
     borderRadius: Radius.md,
@@ -2211,7 +2267,7 @@ const styles = StyleSheet.create({
   },
   modalInputError: {
     borderColor: Palette.error,
-    backgroundColor: '#FDF6F6',
+    backgroundColor: Palette.terracottaSoft,
   },
   charCountRow: {
     flexDirection: 'row',

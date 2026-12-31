@@ -1,9 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { ImageSource } from 'expo-image';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSequence,
+  withSpring,
+} from 'react-native-reanimated';
 
-import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
+import { CardShadow, FontFamilies, Motion, Palette, Radius, Spacing } from '@/constants/theme';
 import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
 
@@ -34,6 +41,28 @@ export function ProductCard({
 }: ProductCardProps) {
   const isOutOfStock = product.inStock === false;
   const colors = useThemeColors();
+  const reducedMotion = useReducedMotion();
+  const heartScale = useSharedValue(1);
+  const didMountRef = useRef(false);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    if (reducedMotion) {
+      heartScale.value = 1;
+      return;
+    }
+    heartScale.value = withSequence(
+      withSpring(1.26, Motion.popSpring),
+      withSpring(1, Motion.pressSpring)
+    );
+  }, [heartScale, isFavorite, reducedMotion]);
+
+  const heartAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: heartScale.value }],
+  }));
 
   return (
     <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
@@ -68,11 +97,13 @@ export function ProductCard({
               ? `Remove ${product.name} from wishlist`
               : `Add ${product.name} to wishlist`
           }>
-          <Ionicons
-            name={isFavorite ? 'heart' : 'heart-outline'}
-            size={18}
-            color={isFavorite ? colors.accent : colors.text}
-          />
+          <Animated.View style={heartAnimatedStyle}>
+            <Ionicons
+              name={isFavorite ? 'heart' : 'heart-outline'}
+              size={18}
+              color={isFavorite ? colors.accent : colors.text}
+            />
+          </Animated.View>
         </Pressable>
       </View>
 

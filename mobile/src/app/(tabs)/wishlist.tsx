@@ -16,6 +16,7 @@ import { CatalogProductCardItem } from '@/components/home/ProductCard';
 import { ProductGrid } from '@/components/home/ProductGrid';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import {
@@ -25,6 +26,7 @@ import {
   isValidUuid,
 } from '@/services/productsApi';
 import { PublicProductDetail } from '@/types/product';
+import { WishlistItemRecord } from '@/types/wishlist';
 
 function toCardFromDetail(product: PublicProductDetail): CatalogProductCardItem {
   const sortedImages = [...product.images].sort(
@@ -48,17 +50,41 @@ function toCardFromDetail(product: PublicProductDetail): CatalogProductCardItem 
   };
 }
 
+function toCardFromWishlistItem(item: WishlistItemRecord): CatalogProductCardItem {
+  return {
+    id: item.product_id,
+    name: item.name,
+    artisanName: item.artisan_name,
+    priceEtb: item.price_etb,
+    image: item.image_url,
+    imageAlt: item.image_alt ?? item.name,
+    inStock: item.in_stock,
+  };
+}
+
 export default function WishlistScreen() {
-  const { favoriteIds, isFavorite, toggleFavorite } = useFavorites();
+  const { isAuthenticated, user, accessToken } = useAuth();
+  const isSignedIn = Boolean(isAuthenticated && user && accessToken);
+
+  const {
+    favoriteIds,
+    wishlistItems = [],
+    unavailableProductIds = [],
+    wishlistLoading = false,
+    wishlistError = null,
+    isFavorite,
+    toggleFavorite,
+    refreshWishlist,
+  } = useFavorites();
   const colors = useThemeColors();
   const { resolvedTheme } = useThemeContext();
   const isDark = resolvedTheme === 'dark';
 
-  const [products, setProducts] = useState<PublicProductDetail[]>([]);
-  const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [guestProducts, setGuestProducts] = useState<PublicProductDetail[]>([]);
+  const [guestUnavailableIds, setGuestUnavailableIds] = useState<string[]>([]);
+  const [guestLoading, setGuestLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [guestError, setGuestError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const requestSeqRef = useRef(0);
@@ -72,7 +98,7 @@ export default function WishlistScreen() {
     };
   }, []);
 
-  const loadFavorites = useCallback(
+  const loadGuestFavorites = useCallback(
     async (options?: { isRefresh?: boolean }) => {
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -81,10 +107,10 @@ export default function WishlistScreen() {
 
       if (favoriteIds.length === 0) {
         if (mountedRef.current) {
-          setProducts([]);
-          setUnavailableIds([]);
-          setError(null);
-          setLoading(false);
+          setGuestProducts([]);
+          setGuestUnavailableIds([]);
+          setGuestError(null);
+          setGuestLoading(false);
           setRefreshing(false);
         }
         return;
@@ -93,9 +119,9 @@ export default function WishlistScreen() {
       if (options?.isRefresh) {
         setRefreshing(true);
       } else {
-        setLoading(true);
+        setGuestLoading(true);
       }
-      setError(null);
+      setGuestError(null);
 
       const validIds = favoriteIds.filter((id) => isValidUuid(id));
       const invalidIds = favoriteIds.filter((id) => !isValidUuid(id));
@@ -130,12 +156,12 @@ export default function WishlistScreen() {
           }
         });
 
-        setProducts(loaded);
-        setUnavailableIds(missing);
-        setError(firstFailure);
+        setGuestProducts(loaded);
+        setGuestUnavailableIds(missing);
+        setGuestError(firstFailure);
       } finally {
         if (mountedRef.current && seq === requestSeqRef.current) {
-          setLoading(false);
+          setGuestLoading(false);
           setRefreshing(false);
         }
       }
@@ -145,17 +171,41 @@ export default function WishlistScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void loadFavorites();
+      if (isSignedIn) {
+        void refreshWishlist?.();
+        return undefined;
+      }
+      void loadGuestFavorites();
       return () => {
         abortRef.current?.abort();
       };
-    }, [loadFavorites])
+    }, [isSignedIn, loadGuestFavorites, refreshWishlist])
   );
 
+  const handleRefresh = useCallback(() => {
+    if (isSignedIn) {
+      setRefreshing(true);
+      void Promise.resolve(refreshWishlist?.()).finally(() => {
+        if (mountedRef.current) {
+          setRefreshing(false);
+        }
+      });
+      return;
+    }
+    void loadGuestFavorites({ isRefresh: true });
+  }, [isSignedIn, loadGuestFavorites, refreshWishlist]);
+
   const cardItems = useMemo<CatalogProductCardItem[]>(
-    () => products.map(toCardFromDetail),
-    [products]
+    () =>
+      isSignedIn
+        ? wishlistItems.map(toCardFromWishlistItem)
+        : guestProducts.map(toCardFromDetail),
+    [guestProducts, isSignedIn, wishlistItems]
   );
+
+  const unavailableIds = isSignedIn ? unavailableProductIds : guestUnavailableIds;
+  const loading = isSignedIn ? wishlistLoading : guestLoading;
+  const error = isSignedIn ? wishlistError : guestError;
 
   const handlePressProduct = (product: CatalogProductCardItem) => {
     router.push({
@@ -175,7 +225,7 @@ export default function WishlistScreen() {
           testID="wishlist-count-badge"
           style={[styles.badge, isDark && { backgroundColor: colors.backgroundSelected }]}>
           <Text style={[styles.badgeText, isDark && { color: colors.secondaryAccent }]}>
-            {favoriteIds.length} {favoriteIds.length === 1 ? 'Saved' : 'Saved'}
+            {favoriteIds.length} Saved
           </Text>
         </View>
       </View>
@@ -186,20 +236,26 @@ export default function WishlistScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadFavorites({ isRefresh: true })}
+            onRefresh={handleRefresh}
             tintColor={isDark ? colors.accent : Palette.terracotta}
           />
         }>
         <View style={styles.innerColumn}>
-          {favoriteIds.length === 0 ? (
+          {favoriteIds.length === 0 && !loading ? (
             <View
               testID="wishlist-empty-card"
               style={[
                 styles.emptyCard,
                 isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
               ]}>
-              <Ionicons name="heart-outline" size={32} color={isDark ? colors.accent : Palette.terracotta} />
-              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>No saved crafts yet</Text>
+              <Ionicons
+                name="heart-outline"
+                size={32}
+                color={isDark ? colors.accent : Palette.terracotta}
+              />
+              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>
+                No saved crafts yet
+              </Text>
               <Text style={[styles.emptyBody, isDark && { color: colors.textSecondary }]}>
                 Tap the heart icon on any craft on Home or Explore to save it to your
                 wishlist.
@@ -214,18 +270,25 @@ export default function WishlistScreen() {
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Browse Home screen">
-                <Text style={[styles.ctaText, { color: Palette.surface }]}>Browse Home</Text>
+                <Text style={[styles.ctaText, { color: Palette.surface }]}>
+                  Browse Home
+                </Text>
               </Pressable>
             </View>
-          ) : loading && products.length === 0 && unavailableIds.length === 0 ? (
+          ) : loading && cardItems.length === 0 && unavailableIds.length === 0 ? (
             <View
               testID="wishlist-loading-card"
               style={[
                 styles.emptyCard,
                 isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
               ]}>
-              <ActivityIndicator size="large" color={isDark ? colors.accent : Palette.terracotta} />
-              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>Loading Saved Crafts...</Text>
+              <ActivityIndicator
+                size="large"
+                color={isDark ? colors.accent : Palette.terracotta}
+              />
+              <Text style={[styles.emptyTitle, isDark && { color: colors.text }]}>
+                Loading Saved Crafts...
+              </Text>
               <Text style={[styles.emptyBody, isDark && { color: colors.textSecondary }]}>
                 Checking live product availability for your wishlist items.
               </Text>
@@ -237,11 +300,22 @@ export default function WishlistScreen() {
                   testID="wishlist-notice-banner"
                   style={[
                     styles.noticeBanner,
-                    isDark && { backgroundColor: colors.backgroundSelected, borderColor: colors.accent },
+                    isDark && {
+                      backgroundColor: colors.backgroundSelected,
+                      borderColor: colors.accent,
+                    },
                   ]}>
-                  <Text style={[styles.noticeText, isDark && { color: colors.text }]}>{error}</Text>
-                  <Pressable onPress={() => void loadFavorites()}>
-                    <Text style={[styles.noticeAction, isDark && { color: colors.accent }]}>Retry</Text>
+                  <Text style={[styles.noticeText, isDark && { color: colors.text }]}>
+                    {error}
+                  </Text>
+                  <Pressable onPress={handleRefresh}>
+                    <Text
+                      style={[
+                        styles.noticeAction,
+                        isDark && { color: colors.accent },
+                      ]}>
+                      Retry
+                    </Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -249,7 +323,11 @@ export default function WishlistScreen() {
               {cardItems.length > 0 ? (
                 <ProductGrid
                   title="Saved Crafts"
-                  subtitle="Live product details from the catalog"
+                  subtitle={
+                    isSignedIn
+                      ? 'Saved to your ArtisanConnect account'
+                      : 'Live product details from the catalog'
+                  }
                   products={cardItems}
                   isFavorite={isFavorite}
                   onToggleFavorite={toggleFavorite}
@@ -262,12 +340,19 @@ export default function WishlistScreen() {
                   testID="wishlist-unavailable-card"
                   style={[
                     styles.unavailableCard,
-                    isDark && { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+                    isDark && {
+                      backgroundColor: colors.backgroundElement,
+                      borderColor: colors.border,
+                    },
                   ]}>
                   <Text style={[styles.unavailableTitle, isDark && { color: colors.text }]}>
                     Unavailable Saved Items ({unavailableIds.length})
                   </Text>
-                  <Text style={[styles.unavailableBody, isDark && { color: colors.textSecondary }]}>
+                  <Text
+                    style={[
+                      styles.unavailableBody,
+                      isDark && { color: colors.textSecondary },
+                    ]}>
                     {unavailableIds.length === 1
                       ? 'One saved craft is no longer published or available in the marketplace.'
                       : `${unavailableIds.length} saved crafts are no longer published or available in the marketplace.`}
@@ -282,7 +367,10 @@ export default function WishlistScreen() {
                           isDark && { backgroundColor: colors.backgroundSelected },
                         ]}>
                         <Text
-                          style={[styles.unavailableId, isDark && { color: colors.textSecondary }]}
+                          style={[
+                            styles.unavailableId,
+                            isDark && { color: colors.textSecondary },
+                          ]}
                           numberOfLines={1}>
                           Product unavailable
                         </Text>
@@ -294,7 +382,13 @@ export default function WishlistScreen() {
                             isDark && { backgroundColor: colors.backgroundElement },
                             pressed && styles.pressed,
                           ]}>
-                          <Text style={[styles.removeButtonText, isDark && { color: colors.accent }]}>Remove</Text>
+                          <Text
+                            style={[
+                              styles.removeButtonText,
+                              isDark && { color: colors.accent },
+                            ]}>
+                            Remove
+                          </Text>
                         </Pressable>
                       </View>
                     ))}

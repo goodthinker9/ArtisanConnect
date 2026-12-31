@@ -1,12 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useThemeColors } from '@/context/ThemeContext';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthButton } from '@/components/auth/AuthButton';
 import { GuestSignInPanel } from '@/components/auth/GuestSignInPanel';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import {
+  EditProfileModal,
+  EditProfileValues,
+} from '@/components/profile/EditProfileModal';
 import {
   CardShadow,
   Colors,
@@ -18,7 +22,9 @@ import {
 } from '@/constants/theme';
 import { Href, router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationsContext';
 import { isEligibleArtisanShopUser } from '@/services/artisanProductsApi';
+import { formatUserProfileError, updateMyProfile } from '@/services/usersApi';
 import { UserRole } from '@/types/auth';
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -69,9 +75,36 @@ function humanizeStatus(value: string): string {
 }
 
 export default function ProfileScreen() {
-  const { isAuthenticated, user, artisanProfile, signOut } = useAuth();
+  const {
+    isAuthenticated,
+    user,
+    artisanProfile,
+    accessToken,
+    signOut,
+    updateUserProfile,
+  } = useAuth();
+  const { unreadCount } = useNotifications();
   const [signingOut, setSigningOut] = useState(false);
+  const [editProfileVisible, setEditProfileVisible] = useState(false);
+  const [profileFeedback, setProfileFeedback] = useState<string | null>(null);
   const colors = useThemeColors();
+
+  const currentUserIdRef = useRef<string | null>(user?.id ?? null);
+  const mountedRef = useRef(true);
+
+  currentUserIdRef.current = isAuthenticated && user ? user.id : null;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setEditProfileVisible(false);
+    setProfileFeedback(null);
+  }, [user?.id, isAuthenticated]);
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -82,6 +115,34 @@ export default function ProfileScreen() {
       setSigningOut(false);
     }
   };
+
+  const handleSaveProfile = useCallback(
+    async (values: EditProfileValues): Promise<string | null> => {
+      if (!accessToken || !user) {
+        return 'Please sign in again to update your profile.';
+      }
+      const expectedUserId = user.id;
+      try {
+        const updated = await updateMyProfile(accessToken, {
+          full_name: values.full_name,
+          phone_number: values.phone_number,
+        });
+        if (!mountedRef.current || currentUserIdRef.current !== expectedUserId) {
+          return null;
+        }
+        updateUserProfile(updated);
+        setEditProfileVisible(false);
+        setProfileFeedback('Your profile was updated.');
+        return null;
+      } catch (err) {
+        if (!mountedRef.current || currentUserIdRef.current !== expectedUserId) {
+          return null;
+        }
+        return formatUserProfileError(err);
+      }
+    },
+    [accessToken, updateUserProfile, user]
+  );
 
   if (!isAuthenticated || !user) {
     return (
@@ -121,6 +182,9 @@ export default function ProfileScreen() {
   const displayName = getDisplayName(user.full_name, user.email);
   const roleLabel = ROLE_LABELS[user.role] ?? user.role;
   const canManageShop = isEligibleArtisanShopUser(user, artisanProfile);
+  const unreadBadgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+  const notificationsAccessibilityLabel =
+    unreadCount > 0 ? `Notifications, ${unreadBadgeLabel} unread` : 'Notifications';
 
   return (
     <SafeAreaView
@@ -196,6 +260,53 @@ export default function ProfileScreen() {
               <View style={[styles.divider, { backgroundColor: colors.border }]} />
               <DetailRow label="Member Since" value={formatMemberSince(user.created_at)} />
             </View>
+
+            <View
+              style={[
+                styles.cardGroup,
+                { borderColor: colors.border, backgroundColor: colors.backgroundElement },
+              ]}>
+              <ActionRow
+                testID="profile-edit-button"
+                icon="create-outline"
+                label="Edit Profile"
+                accessibilityLabel="Edit Profile"
+                onPress={() => {
+                  setProfileFeedback(null);
+                  setEditProfileVisible(true);
+                }}
+              />
+              <ActionRow
+                testID="profile-notifications-row"
+                icon="notifications-outline"
+                label="Notifications"
+                accessibilityLabel={notificationsAccessibilityLabel}
+                badge={unreadCount > 0 ? unreadBadgeLabel : undefined}
+                badgeTestID="profile-notifications-badge"
+                onPress={() => router.push('/notifications')}
+              />
+            </View>
+
+            {profileFeedback ? (
+              <View
+                testID="profile-update-feedback"
+                style={[
+                  styles.feedbackBanner,
+                  {
+                    backgroundColor: colors.backgroundSelected,
+                    borderColor: colors.secondaryAccent,
+                  },
+                ]}>
+                <Ionicons
+                  name="checkmark-circle-outline"
+                  size={16}
+                  color={colors.secondaryAccent}
+                />
+                <Text style={[styles.feedbackText, { color: colors.secondaryAccent }]}>
+                  {profileFeedback}
+                </Text>
+              </View>
+            ) : null}
 
           </View>
 
@@ -338,6 +449,13 @@ export default function ProfileScreen() {
           </View>
         </View>
       </ScrollView>
+
+      <EditProfileModal
+        visible={editProfileVisible}
+        user={user}
+        onClose={() => setEditProfileVisible(false)}
+        onSubmit={handleSaveProfile}
+      />
     </SafeAreaView>
   );
 }
@@ -349,6 +467,9 @@ function ActionRow({
   onPress,
   destructive = false,
   testID,
+  accessibilityLabel,
+  badge,
+  badgeTestID,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
@@ -356,6 +477,9 @@ function ActionRow({
   onPress: () => void;
   destructive?: boolean;
   testID?: string;
+  accessibilityLabel?: string;
+  badge?: string;
+  badgeTestID?: string;
 }) {
   const colors = useThemeColors();
   const color = destructive ? colors.accent : colors.text;
@@ -365,7 +489,7 @@ function ActionRow({
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       style={({ pressed }) => [
         styles.actionRow,
         { backgroundColor: colors.backgroundElement, borderBottomColor: colors.border },
@@ -386,6 +510,13 @@ function ActionRow({
           </Text>
         ) : null}
       </View>
+      {badge ? (
+        <View
+          testID={badgeTestID}
+          style={[styles.unreadBadge, { backgroundColor: colors.accent }]}>
+          <Text style={styles.unreadBadgeText}>{badge}</Text>
+        </View>
+      ) : null}
       <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
     </Pressable>
   );
@@ -677,5 +808,32 @@ const styles = StyleSheet.create({
   signOutLabel: {
     fontFamily: FontFamilies.bodySemiBold,
     fontSize: 14,
+  },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    fontFamily: FontFamilies.bodyBold,
+    fontSize: 11,
+    color: Palette.surface,
+  },
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  feedbackText: {
+    flex: 1,
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12.5,
   },
 });

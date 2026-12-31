@@ -40,6 +40,10 @@ jest.mock('@/components/home/ProductGrid', () => ({
   },
 }));
 
+jest.mock('@/context/AuthContext', () => ({
+  useAuth: jest.fn(),
+}));
+
 jest.mock('@/context/FavoritesContext', () => ({
   useFavorites: jest.fn(),
 }));
@@ -58,11 +62,13 @@ jest.mock('@/services/productsApi', () => ({
 
 import WishlistScreen from '@/app/(tabs)/wishlist';
 import { Colors, Palette } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { getPublicProduct } from '@/services/productsApi';
 import { router } from 'expo-router';
 
+const mockedUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
 const mockedUseFavorites = useFavorites as jest.MockedFunction<typeof useFavorites>;
 const mockedUseThemeContext = useThemeContext as jest.MockedFunction<typeof useThemeContext>;
 const mockedUseThemeColors = useThemeColors as jest.MockedFunction<typeof useThemeColors>;
@@ -100,10 +106,20 @@ const mockToggleFavorite = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   setTheme('light');
+  mockedUseAuth.mockReturnValue({
+    isAuthenticated: false,
+    user: null,
+    accessToken: null,
+  } as any);
   mockedUseFavorites.mockReturnValue({
     favoriteIds: [],
+    wishlistItems: [],
+    unavailableProductIds: [],
+    wishlistLoading: false,
+    wishlistError: null,
     isFavorite: jest.fn(() => true),
     toggleFavorite: mockToggleFavorite,
+    refreshWishlist: jest.fn(),
   } as any);
   mockedGetPublicProduct.mockResolvedValue(sampleProduct as any);
 });
@@ -258,5 +274,40 @@ describe('WishlistScreen theme migration', () => {
 
     fireEvent.press(screen.getByTestId('wishlist-remove-missing-id-1'));
     expect(mockToggleFavorite).toHaveBeenCalledWith('missing-id-1');
+  });
+
+  it('uses hydrated server items for authenticated users without calling getPublicProduct', async () => {
+    const refreshWishlist = jest.fn();
+    mockedUseAuth.mockReturnValue({
+      isAuthenticated: true,
+      user: { id: 'cust-1', role: 'customer', account_status: 'active' },
+      accessToken: 'tok-1',
+    } as any);
+    mockedUseFavorites.mockReturnValue({
+      favoriteIds: ['valid-prod-1'],
+      wishlistItems: [
+        {
+          product_id: 'valid-prod-1',
+          name: 'Server Hydrated Netela',
+          artisan_name: 'Addis Weavers',
+          price_etb: 1450,
+          image_url: 'https://example.com/netela.png',
+          image_alt: 'Netela',
+          in_stock: true,
+          saved_at: '2026-12-30T00:00:00.000Z',
+        },
+      ],
+      unavailableProductIds: [],
+      wishlistLoading: false,
+      wishlistError: null,
+      isFavorite: jest.fn(() => true),
+      toggleFavorite: mockToggleFavorite,
+      refreshWishlist,
+    } as any);
+
+    await render(<WishlistScreen />);
+    await waitFor(() => expect(screen.getByText('Server Hydrated Netela')).toBeTruthy());
+    expect(mockedGetPublicProduct).not.toHaveBeenCalled();
+    expect(refreshWishlist).toHaveBeenCalled();
   });
 });

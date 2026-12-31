@@ -245,6 +245,7 @@ export interface PublicProductQueryParams {
   limit?: number;
   search?: string;
   category_id?: string;
+  artisan_profile_id?: string;
   min_price?: number;
   max_price?: number;
   sort?: PublicProductSort;

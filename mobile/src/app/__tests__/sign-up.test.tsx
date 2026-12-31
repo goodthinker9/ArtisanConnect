@@ -231,13 +231,13 @@ describe('SignUpScreen theme migration', () => {
     await waitFor(() => expect(screen.getByTestId('signup-error-banner')).toBeTruthy());
     expect(flatStyle(screen.getByTestId('signup-error-banner'))).toMatchObject({
       backgroundColor: Colors.dark.backgroundSelected,
-      borderColor: Palette.error,
+      borderColor: Colors.dark.error,
     });
     expect(flatStyle(screen.getByTestId('icon-alert-circle-outline'))).toMatchObject({
-      color: Palette.error,
+      color: Colors.dark.error,
     });
     expect(flatStyle(screen.getByText('Signup failed.'))).toMatchObject({
-      color: Palette.error,
+      color: Colors.dark.error,
     });
   });
 
@@ -497,7 +497,7 @@ describe('SignUpScreen theme migration', () => {
     );
     expect(flatStyle(screen.getByTestId('signup-error-banner'))).toMatchObject({
       backgroundColor: Colors.dark.backgroundSelected,
-      borderColor: Palette.error,
+      borderColor: Colors.dark.error,
     });
 
     // Back to Light mode

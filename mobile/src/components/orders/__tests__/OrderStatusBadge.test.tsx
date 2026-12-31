@@ -137,7 +137,8 @@ describe('OrderStatusBadge', () => {
   });
 
   it('falls back to Palette.error for cancelled status in dark mode when colors.error is absent', async () => {
-    setTheme('dark', Colors.dark as any);
+    const { error: _error, ...darkWithoutError } = Colors.dark;
+    setTheme('dark', darkWithoutError as any);
     await render(<OrderStatusBadge status="cancelled" />);
 
     const badge = screen.getByLabelText('Order status: Cancelled');

@@ -15,9 +15,11 @@ import {
   Spacing,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useThemeColors } from '@/context/ThemeContext';
 
 export default function ArtisanApplyScreen() {
   const { isAuthenticated, artisanProfile } = useAuth();
+  const colors = useThemeColors();
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -34,43 +36,50 @@ export default function ArtisanApplyScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView
+      testID="artisan-apply-screen"
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+      edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
         <View style={styles.innerColumn}>
           <View style={styles.header}>
-            <Text style={styles.title}>Become an Artisan</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, { color: colors.text }]}>Become an Artisan</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Share your craft with buyers across Ethiopia through ArtisanConnect.
             </Text>
           </View>
           <TibebAccentStrip />
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>What to expect</Text>
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+            ]}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>What to expect</Text>
             <View style={styles.pointRow}>
-              <Ionicons name="storefront-outline" size={20} color={Palette.forestGreen} />
-              <Text style={styles.pointText}>
+              <Ionicons name="storefront-outline" size={20} color={colors.secondaryAccent} />
+              <Text style={[styles.pointText, { color: colors.textSecondary }]}>
                 Create an artisan profile with your workshop, craft specialty, and location.
               </Text>
             </View>
             <View style={styles.pointRow}>
-              <Ionicons name="document-text-outline" size={20} color={Palette.forestGreen} />
-              <Text style={styles.pointText}>
+              <Ionicons name="document-text-outline" size={20} color={colors.secondaryAccent} />
+              <Text style={[styles.pointText, { color: colors.textSecondary }]}>
                 You can upload verification documents as part of your application.
               </Text>
             </View>
             <View style={styles.pointRow}>
-              <Ionicons name="shield-checkmark-outline" size={20} color={Palette.forestGreen} />
-              <Text style={styles.pointText}>
+              <Ionicons name="shield-checkmark-outline" size={20} color={colors.secondaryAccent} />
+              <Text style={[styles.pointText, { color: colors.textSecondary }]}>
                 An administrator reviews applications. Approval is required before artisan selling
                 features become available.
               </Text>
             </View>
             <View style={styles.pointRow}>
-              <Ionicons name="person-outline" size={20} color={Palette.forestGreen} />
-              <Text style={styles.pointText}>
+              <Ionicons name="person-outline" size={20} color={colors.secondaryAccent} />
+              <Text style={[styles.pointText, { color: colors.textSecondary }]}>
                 Your account stays a customer account until an administrator approves your
                 application.
               </Text>
@@ -78,9 +87,13 @@ export default function ArtisanApplyScreen() {
           </View>
 
           {artisanProfile ? (
-            <View style={styles.existingCard}>
-              <Text style={styles.existingTitle}>You already have an artisan profile.</Text>
-              <Text style={styles.existingText}>
+            <View
+              style={[
+                styles.existingCard,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+              ]}>
+              <Text style={[styles.existingTitle, { color: colors.text }]}>You already have an artisan profile.</Text>
+              <Text style={[styles.existingText, { color: colors.textSecondary }]}>
                 You can review or update your profile details below.
               </Text>
               <AuthButton
@@ -106,7 +119,7 @@ export default function ArtisanApplyScreen() {
             />
           )}
 
-          <Text style={styles.footnote}>
+          <Text style={[styles.footnote, { color: colors.textSecondary }]}>
             ArtisanConnect supports Ethiopian weavers, potters, jewelers, and other makers.
           </Text>
         </View>

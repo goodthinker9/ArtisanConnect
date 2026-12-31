@@ -121,7 +121,7 @@ describe('AccountSuspendedScreen theme migration', () => {
       backgroundColor: Colors.dark.backgroundSelected,
     });
     expect(flatStyle(screen.getByTestId('icon-lock-closed-outline'))).toMatchObject({
-      color: Palette.error,
+      color: Colors.dark.error,
     });
     expect(flatStyle(screen.getByText('Account Suspended'))).toMatchObject({
       color: Colors.dark.text,

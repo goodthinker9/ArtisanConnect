@@ -1,3 +1,5 @@
+import { CustomerReviewRecord } from '@/types/review';
+
 export const ORDER_STATUSES = [
   'pending',
   'confirmed',
@@ -125,6 +127,7 @@ export interface CustomerOrderItem {
   quantity: number;
   unit_price_etb: number;
   line_total_etb: number;
+  review?: CustomerReviewRecord | null;
 }
 
 export interface CustomerOrderAddress {

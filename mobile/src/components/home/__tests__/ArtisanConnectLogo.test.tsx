@@ -75,4 +75,37 @@ describe('ArtisanConnectLogo', () => {
       expect(screen.queryByText('ETHIOPIA')).toBeNull();
     });
   });
+
+  it('supports mark-only and compact variants with preserved accessibility label', async () => {
+    const view = await render(<ArtisanConnectLogo variant="mark-only" size={88} />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('ArtisanConnect Ethiopia logo')).toBeTruthy();
+      expect(screen.queryByText('ETHIOPIA')).toBeNull();
+    });
+
+    await view.rerender(<ArtisanConnectLogo variant="compact" size={48} />);
+    await waitFor(() => {
+      expect(screen.queryByText('ETHIOPIA')).toBeNull();
+    });
+  });
+
+  it('supports full variant with scalable size, on-brand tone, and optional tagline', async () => {
+    await render(
+      <ArtisanConnectLogo
+        testID="brand-logo"
+        variant="full"
+        size={96}
+        tone="on-brand"
+        showTagline
+        stacked
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('brand-logo')).toBeTruthy();
+      expect(screen.getByText('ETHIOPIA')).toBeTruthy();
+      expect(screen.getByText('ArtisanConnect')).toBeTruthy();
+      expect(screen.getByText('Connecting People, Supporting Artisans.')).toBeTruthy();
+    });
+  });
 });

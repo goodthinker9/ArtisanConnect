@@ -49,3 +49,8 @@ export interface SignUpInput {
   email: string;
   password: string;
 }
+
+export interface UpdateMyProfileInput {
+  full_name?: string;
+  phone_number?: string | null;
+}

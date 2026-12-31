@@ -6,6 +6,7 @@ import React from 'react';
 
 const mockThemeProviderProps: any[] = [];
 const mockStatusBarProps: any[] = [];
+const mockProtectedScreens: Array<{ guard: boolean; screenNames: string[] }> = [];
 const mockUseThemeContext = jest.fn();
 
 jest.mock('expo-font', () => ({
@@ -29,9 +30,26 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('expo-router', () => {
+  const React = require('react');
   const Stack: any = ({ children }: any) => children;
   Stack.Screen = () => null;
-  Stack.Protected = ({ children }: any) => children;
+  Stack.Protected = ({ guard, children }: any) => {
+    const collectScreenNames = (nodes: any): string[] => {
+      const names: string[] = [];
+      React.Children.forEach(nodes, (child: any) => {
+        if (!child || !child.props) return;
+        if (child.type === Stack.Screen && typeof child.props.name === 'string') {
+          names.push(child.props.name);
+        }
+      });
+      return names;
+    };
+    mockProtectedScreens.push({
+      guard: Boolean(guard),
+      screenNames: collectScreenNames(children),
+    });
+    return guard ? children : null;
+  };
 
   const fonts = {
     regular: { fontFamily: 'System', fontWeight: '400' },
@@ -80,6 +98,10 @@ jest.mock('@/components/SplashScreenController', () => ({
   SplashScreenController: () => null,
 }));
 
+jest.mock('@/components/FirstLaunchIntroOverlay', () => ({
+  FirstLaunchIntroOverlay: () => null,
+}));
+
 jest.mock('@/components/SessionResetBridge', () => ({
   SessionResetBridge: () => null,
 }));
@@ -103,6 +125,10 @@ jest.mock('@/context/AuthContext', () => ({
 jest.mock('@/context/ThemeContext', () => ({
   ThemeProvider: ({ children }: any) => children,
   useThemeContext: () => mockUseThemeContext(),
+  useThemeColors: () => {
+    const { Colors: ThemeColors } = require('@/constants/theme');
+    return mockUseThemeContext()?.resolvedTheme === 'dark' ? ThemeColors.dark : ThemeColors.light;
+  },
 }));
 
 jest.mock('@/context/CartContext', () => ({
@@ -124,10 +150,22 @@ jest.mock('@/context/PushNotificationProvider', () => ({
 import { DarkTheme as mockDarkTheme, DefaultTheme as mockDefaultTheme } from 'expo-router';
 import RootLayout from '@/app/_layout';
 import { Colors } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
+
+const mockedUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
 
 beforeEach(() => {
   mockThemeProviderProps.length = 0;
   mockStatusBarProps.length = 0;
+  mockProtectedScreens.length = 0;
+  mockedUseAuth.mockReturnValue({
+    isBootstrapping: true,
+    phase: 'bootstrapping',
+    hasCompletedOnboarding: true,
+    isAuthenticated: false,
+    user: null,
+    artisanProfile: null,
+  } as any);
   mockUseThemeContext.mockReturnValue({
     preference: 'light',
     resolvedTheme: 'light',
@@ -225,5 +263,82 @@ describe('RootLayout theme wiring', () => {
     expect(latestNavTheme.colors.border).toBe(Colors.dark.border);
     expect(latestNavTheme.colors.notification).toBe(mockDarkTheme.colors.notification);
     expect(latestNavTheme.fonts).toBe(mockDarkTheme.fonts);
+  });
+});
+
+describe('RootLayout protected route guards', () => {
+  it('registers artisan-shop/[id] once inside mainRoutesAvailable when onboarding is complete', async () => {
+    mockedUseAuth.mockReturnValue({
+      isBootstrapping: false,
+      phase: 'authenticated',
+      hasCompletedOnboarding: true,
+      isAuthenticated: true,
+      user: { id: 'user-1', role: 'customer' },
+      artisanProfile: null,
+    } as any);
+
+    await render(<RootLayout />);
+
+    await waitFor(() => {
+      expect(mockProtectedScreens.length).toBeGreaterThan(0);
+    });
+
+    const mainGroups = mockProtectedScreens.filter((g) =>
+      g.screenNames.includes('artisan-shop/[id]')
+    );
+    expect(mainGroups).toHaveLength(1);
+    expect(mainGroups[0].guard).toBe(true);
+    expect(mainGroups[0].screenNames).toEqual(
+      expect.arrayContaining(['(tabs)', 'product/[id]', 'artisan-shop/[id]', 'cart', 'notifications'])
+    );
+    expect(
+      mainGroups[0].screenNames.filter((name) => name === 'artisan-shop/[id]')
+    ).toHaveLength(1);
+  });
+
+  it('guards artisan-shop/[id] from users who have not completed onboarding', async () => {
+    mockedUseAuth.mockReturnValue({
+      isBootstrapping: false,
+      phase: 'unauthenticated',
+      hasCompletedOnboarding: false,
+      isAuthenticated: false,
+      user: null,
+      artisanProfile: null,
+    } as any);
+
+    await render(<RootLayout />);
+
+    await waitFor(() => {
+      expect(mockProtectedScreens.length).toBeGreaterThan(0);
+    });
+
+    const mainGroup = mockProtectedScreens.find((g) =>
+      g.screenNames.includes('artisan-shop/[id]')
+    );
+    expect(mainGroup).toBeDefined();
+    expect(mainGroup?.guard).toBe(false);
+  });
+
+  it('guards artisan-shop/[id] from suspended accounts', async () => {
+    mockedUseAuth.mockReturnValue({
+      isBootstrapping: false,
+      phase: 'suspended',
+      hasCompletedOnboarding: true,
+      isAuthenticated: true,
+      user: { id: 'user-1', role: 'customer' },
+      artisanProfile: null,
+    } as any);
+
+    await render(<RootLayout />);
+
+    await waitFor(() => {
+      expect(mockProtectedScreens.length).toBeGreaterThan(0);
+    });
+
+    const mainGroup = mockProtectedScreens.find((g) =>
+      g.screenNames.includes('artisan-shop/[id]')
+    );
+    expect(mainGroup).toBeDefined();
+    expect(mainGroup?.guard).toBe(false);
   });
 });

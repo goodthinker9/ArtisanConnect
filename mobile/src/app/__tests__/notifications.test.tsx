@@ -2,10 +2,13 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 
 import NotificationsScreen from '@/app/notifications';
+import { Colors, Palette } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useNotifications } from '@/context/NotificationsContext';
+import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
 import { listCustomerOrders } from '@/services/ordersApi';
 import { formatOrderDate } from '@/utils/orderFormatting';
 
@@ -28,6 +31,11 @@ jest.mock('@/context/NotificationsContext', () => ({
   useNotifications: jest.fn(),
 }));
 
+jest.mock('@/context/ThemeContext', () => ({
+  useThemeContext: jest.fn(),
+  useThemeColors: jest.fn(),
+}));
+
 jest.mock('@/services/ordersApi', () => ({
   listCustomerOrders: jest.fn(),
 }));
@@ -36,9 +44,36 @@ const mockedUseAuth = useAuth as jest.MockedFunction<typeof useAuth>;
 const mockedUseNotifications = useNotifications as jest.MockedFunction<
   typeof useNotifications
 >;
+const mockedUseThemeContext = useThemeContext as jest.MockedFunction<
+  typeof useThemeContext
+>;
+const mockedUseThemeColors = useThemeColors as jest.MockedFunction<
+  typeof useThemeColors
+>;
 const mockedListCustomerOrders = listCustomerOrders as jest.MockedFunction<
   typeof listCustomerOrders
 >;
+
+const lightColors = { ...Colors.light };
+const darkColors = { ...Colors.dark };
+
+function setTheme(resolvedTheme: 'light' | 'dark') {
+  mockedUseThemeColors.mockReturnValue(
+    (resolvedTheme === 'dark' ? darkColors : lightColors) as ReturnType<
+      typeof useThemeColors
+    >
+  );
+  mockedUseThemeContext.mockReturnValue({
+    preference: resolvedTheme,
+    setPreference: jest.fn(),
+    resolvedTheme,
+    isThemeReady: true,
+  } as unknown as ReturnType<typeof useThemeContext>);
+}
+
+function flatStyle(node: { props: { style?: any } }) {
+  return StyleSheet.flatten(node.props.style) ?? {};
+}
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { router } = require('expo-router');
@@ -126,6 +161,7 @@ function deferred<T>() {
 beforeEach(() => {
   jest.resetAllMocks();
   setCustomerAuth();
+  setTheme('light');
   notificationsState = makeContext();
   mockedUseAuth.mockImplementation(
     () => ({ ...authState } as unknown as ReturnType<typeof useAuth>)
@@ -657,6 +693,302 @@ describe('NotificationsScreen accessibility', () => {
     expect(
       screen.getByLabelText('New order received, unread notification')
     ).toBeTruthy();
+  });
+});
+
+describe('NotificationsScreen theme migration', () => {
+  it('styles guest state and header in light and dark modes', async () => {
+    authState = { isAuthenticated: false, user: null, accessToken: null };
+    mockedUseAuth.mockImplementation(
+      () => ({ ...authState } as unknown as ReturnType<typeof useAuth>)
+    );
+
+    setTheme('light');
+    const view = await render(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-screen'))).toMatchObject({
+      backgroundColor: Palette.warmIvory,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-back-button'))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.border,
+    });
+    expect(flatStyle(screen.getByText('Notifications'))).toMatchObject({
+      color: Palette.charcoal,
+    });
+
+    setTheme('dark');
+    await view.rerender(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-screen'))).toMatchObject({
+      backgroundColor: darkColors.background,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-back-button'))).toMatchObject({
+      backgroundColor: darkColors.backgroundElement,
+      borderColor: darkColors.border,
+    });
+    expect(flatStyle(screen.getByText('Notifications'))).toMatchObject({
+      color: darkColors.text,
+    });
+  });
+
+  it('styles loading state in light and dark modes', async () => {
+    notificationsState = makeContext({ loading: true });
+    mockedUseNotifications.mockImplementation(
+      () => notificationsState as unknown as ReturnType<typeof useNotifications>
+    );
+
+    setTheme('light');
+    const loadingView = await render(<NotificationsScreen />);
+    expect(flatStyle(screen.getByText('Loading notifications...'))).toMatchObject({
+      color: Palette.textSecondary,
+    });
+
+    setTheme('dark');
+    await loadingView.rerender(<NotificationsScreen />);
+    expect(flatStyle(screen.getByText('Loading notifications...'))).toMatchObject({
+      color: darkColors.textSecondary,
+    });
+  });
+
+  it('styles initial error card in light and dark modes', async () => {
+    notificationsState = makeContext({ error: 'Network error' });
+    mockedUseNotifications.mockImplementation(
+      () => notificationsState as unknown as ReturnType<typeof useNotifications>
+    );
+
+    setTheme('light');
+    const errorView = await render(<NotificationsScreen />);
+    expect(flatStyle(screen.getByTestId('notifications-error-card'))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.border,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-error-icon-circle'))).toMatchObject({
+      backgroundColor: '#FBEAEA',
+      borderColor: '#E9B9B9',
+    });
+    expect(flatStyle(screen.getByTestId('notifications-retry-button'))).toMatchObject({
+      backgroundColor: Palette.forestGreen,
+    });
+    expect(flatStyle(screen.getByText('Try Again'))).toMatchObject({
+      color: Palette.surface,
+    });
+
+    setTheme('dark');
+    await errorView.rerender(<NotificationsScreen />);
+    expect(flatStyle(screen.getByTestId('notifications-error-card'))).toMatchObject({
+      backgroundColor: darkColors.backgroundElement,
+      borderColor: darkColors.border,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-error-icon-circle'))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+      borderColor: darkColors.error,
+    });
+    expect(flatStyle(screen.getByText('Could Not Load Notifications'))).toMatchObject({
+      color: darkColors.text,
+    });
+    expect(flatStyle(screen.getByText('Network error'))).toMatchObject({
+      color: darkColors.textSecondary,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-retry-button'))).toMatchObject({
+      backgroundColor: darkColors.secondaryAccent,
+    });
+    expect(flatStyle(screen.getByText('Try Again'))).toMatchObject({
+      color: Palette.surface,
+    });
+  });
+
+  it('styles unread/read cards, dots, titles, mark-all button, and switches live Light -> Dark -> Light', async () => {
+    const unreadId = '77777777-7777-4777-8777-777777777777';
+    const readId = '88888888-8888-4888-8888-888888888888';
+    notificationsState = makeContext({
+      notifications: [
+        makeNotification({ id: unreadId, title: 'Unread Notice', read_at: null }),
+        makeNotification({
+          id: readId,
+          title: 'Read Notice',
+          body: 'Already seen update.',
+          read_at: '2026-01-03T10:00:00.000Z',
+        }),
+      ],
+      unreadCount: 1,
+      pagination: { page: 1, limit: 20, total: 2, total_pages: 1 },
+    });
+    mockedUseNotifications.mockImplementation(
+      () => notificationsState as unknown as ReturnType<typeof useNotifications>
+    );
+
+    setTheme('light');
+    const view = await render(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-mark-all-button'))).toMatchObject({
+      backgroundColor: Palette.forestGreenSoft,
+    });
+    expect(flatStyle(screen.getByText('Mark all as read'))).toMatchObject({
+      color: Palette.forestGreen,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-card-${unreadId}`))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.forestGreen,
+      borderLeftColor: Palette.forestGreen,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-card-${readId}`))).toMatchObject({
+      backgroundColor: Palette.warmIvory,
+      borderColor: Palette.border,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-dot-${unreadId}`))).toMatchObject({
+      backgroundColor: Palette.terracotta,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-dot-${readId}`))).toMatchObject({
+      backgroundColor: Palette.surfaceMuted,
+      borderColor: Palette.border,
+    });
+    expect(flatStyle(screen.getByText('All notifications loaded'))).toMatchObject({
+      color: Palette.textMuted,
+    });
+
+    setTheme('dark');
+    await view.rerender(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-mark-all-button'))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+    });
+    expect(flatStyle(screen.getByText('Mark all as read'))).toMatchObject({
+      color: darkColors.secondaryAccent,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-card-${unreadId}`))).toMatchObject({
+      backgroundColor: darkColors.backgroundElement,
+      borderColor: darkColors.secondaryAccent,
+      borderLeftColor: darkColors.secondaryAccent,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-card-${readId}`))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+      borderColor: darkColors.border,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-dot-${unreadId}`))).toMatchObject({
+      backgroundColor: darkColors.accent,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-dot-${readId}`))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+      borderColor: darkColors.border,
+    });
+    expect(flatStyle(screen.getByText('Unread Notice'))).toMatchObject({
+      color: darkColors.text,
+    });
+    expect(flatStyle(screen.getByText('Read Notice'))).toMatchObject({
+      color: darkColors.textSecondary,
+    });
+    expect(flatStyle(screen.getByText('Already seen update.'))).toMatchObject({
+      color: darkColors.textSecondary,
+    });
+    expect(flatStyle(screen.getByText('All notifications loaded'))).toMatchObject({
+      color: darkColors.textSecondary,
+    });
+
+    setTheme('light');
+    await view.rerender(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-screen'))).toMatchObject({
+      backgroundColor: Palette.warmIvory,
+    });
+    expect(flatStyle(screen.getByTestId(`notification-card-${unreadId}`))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.forestGreen,
+    });
+  });
+
+  it('styles inline error banner, load-more button, and load-more error banner in light and dark modes', async () => {
+    notificationsState = makeContext({
+      notifications: [makeNotification()],
+      actionError: 'Could not update.',
+      loadMoreError: 'Pagination failed.',
+      pagination: { page: 1, limit: 20, total: 2, total_pages: 2 },
+    });
+    mockedUseNotifications.mockImplementation(
+      () => notificationsState as unknown as ReturnType<typeof useNotifications>
+    );
+
+    setTheme('light');
+    const view = await render(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-inline-banner'))).toMatchObject({
+      backgroundColor: '#FBEAEA',
+      borderColor: Palette.error,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-load-more-button'))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.forestGreen,
+    });
+    expect(flatStyle(screen.getByText('Load More Notifications'))).toMatchObject({
+      color: Palette.forestGreen,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-load-more-error-banner'))).toMatchObject({
+      backgroundColor: '#FBEAEA',
+      borderColor: Palette.error,
+    });
+    expect(flatStyle(screen.getByText('Retry'))).toMatchObject({
+      color: Palette.error,
+    });
+
+    setTheme('dark');
+    await view.rerender(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-inline-banner'))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+      borderColor: darkColors.error,
+    });
+    expect(flatStyle(screen.getByText('Could not update.'))).toMatchObject({
+      color: darkColors.error,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-load-more-button'))).toMatchObject({
+      backgroundColor: darkColors.backgroundElement,
+      borderColor: darkColors.secondaryAccent,
+    });
+    expect(flatStyle(screen.getByText('Load More Notifications'))).toMatchObject({
+      color: darkColors.secondaryAccent,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-load-more-error-banner'))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+      borderColor: darkColors.error,
+    });
+    expect(flatStyle(screen.getByText('Pagination failed.'))).toMatchObject({
+      color: darkColors.error,
+    });
+    expect(flatStyle(screen.getByText('Retry'))).toMatchObject({
+      color: darkColors.error,
+    });
+  });
+
+  it('styles empty state card and icon circle in light and dark modes', async () => {
+    notificationsState = makeContext({ notifications: [] });
+    mockedUseNotifications.mockImplementation(
+      () => notificationsState as unknown as ReturnType<typeof useNotifications>
+    );
+
+    setTheme('light');
+    const view = await render(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-empty-card'))).toMatchObject({
+      backgroundColor: Palette.surface,
+      borderColor: Palette.border,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-empty-icon-circle'))).toMatchObject({
+      backgroundColor: Palette.forestGreenSoft,
+    });
+
+    setTheme('dark');
+    await view.rerender(<NotificationsScreen />);
+
+    expect(flatStyle(screen.getByTestId('notifications-empty-card'))).toMatchObject({
+      backgroundColor: darkColors.backgroundElement,
+      borderColor: darkColors.border,
+    });
+    expect(flatStyle(screen.getByTestId('notifications-empty-icon-circle'))).toMatchObject({
+      backgroundColor: darkColors.backgroundSelected,
+    });
+    expect(flatStyle(screen.getByText('No notifications yet'))).toMatchObject({
+      color: darkColors.text,
+    });
   });
 });
 

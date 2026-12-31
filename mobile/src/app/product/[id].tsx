@@ -19,6 +19,7 @@ import {
 } from '@/components/product/ProductArtisanCard';
 import { ProductDetailsHeader } from '@/components/product/ProductDetailsHeader';
 import { ProductDetailsSpecs } from '@/components/product/ProductDetailsSpecs';
+import { ProductReviewsSection } from '@/components/product/ProductReviewsSection';
 import {
   CatalogGalleryImage,
   ProductImageGallery,
@@ -415,11 +416,9 @@ function ProductDetailsContent({ productId }: { productId: string }) {
   };
 
   const handlePressArtisanInfo = (selectedArtisan: ProductArtisanCardData) => {
-    setFeedback({
-      tone: 'info',
-      message: selectedArtisan.bio
-        ? `${selectedArtisan.businessName}: ${selectedArtisan.bio}`
-        : `${selectedArtisan.businessName} — ${selectedArtisan.craftSpecialty} (${selectedArtisan.location}).`,
+    router.push({
+      pathname: '/artisan-shop/[id]',
+      params: { id: selectedArtisan.id },
     });
   };
 
@@ -630,6 +629,8 @@ function ProductDetailsContent({ productId }: { productId: string }) {
               specifications: product.specifications,
             }}
           />
+
+          <ProductReviewsSection productId={product.id} />
         </View>
       </ScrollView>
 

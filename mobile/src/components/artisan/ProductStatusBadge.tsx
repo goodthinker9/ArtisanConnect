@@ -3,60 +3,19 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Radius } from '@/constants/theme';
+import { useThemeColors } from '@/context/ThemeContext';
 import { ProductStatus } from '@/types/product';
 
 interface ProductStatusBadgeProps {
   status: ProductStatus;
 }
 
-const STATUS_CONFIG: Record<
-  ProductStatus,
-  {
-    label: string;
-    bg: string;
-    text: string;
-    icon: keyof typeof Ionicons.glyphMap;
-  }
-> = {
-  draft: {
-    label: 'Draft',
-    bg: Palette.surfaceMuted,
-    text: Palette.textSecondary,
-    icon: 'document-text-outline',
-  },
-  pending: {
-    label: 'Pending Review',
-    bg: Palette.terracottaSoft,
-    text: Palette.terracottaDark,
-    icon: 'time-outline',
-  },
-  published: {
-    label: 'Published',
-    bg: Palette.forestGreenSoft,
-    text: Palette.forestGreen,
-    icon: 'checkmark-circle-outline',
-  },
-  rejected: {
-    label: 'Rejected',
-    bg: '#FBEAEA',
-    text: Palette.error,
-    icon: 'close-circle-outline',
-  },
-  archived: {
-    label: 'Archived',
-    bg: Palette.surfaceMuted,
-    text: Palette.textMuted,
-    icon: 'archive-outline',
-  },
-};
-
 export function ProductStatusBadge({ status }: ProductStatusBadgeProps) {
-  const config = STATUS_CONFIG[status] ?? {
-    label: status,
-    bg: Palette.surfaceMuted,
-    text: Palette.textSecondary,
-    icon: 'help-circle-outline' as const,
-  };
+  const colors = useThemeColors();
+  const themeColors = colors as typeof colors & { error?: string };
+  const errorColor = themeColors.error ?? Palette.error;
+
+  const config = STATUS_CONFIG(status, colors, errorColor);
 
   return (
     <View
@@ -66,6 +25,62 @@ export function ProductStatusBadge({ status }: ProductStatusBadgeProps) {
       <Text style={[styles.label, { color: config.text }]}>{config.label}</Text>
     </View>
   );
+}
+
+function STATUS_CONFIG(
+  status: ProductStatus,
+  colors: ReturnType<typeof useThemeColors>,
+  errorColor: string
+): {
+  label: string;
+  bg: string;
+  text: string;
+  icon: keyof typeof Ionicons.glyphMap;
+} {
+  switch (status) {
+    case 'draft':
+      return {
+        label: 'Draft',
+        bg: colors.backgroundSelected,
+        text: colors.textSecondary,
+        icon: 'document-text-outline',
+      };
+    case 'pending':
+      return {
+        label: 'Pending Review',
+        bg: colors.backgroundSelected,
+        text: colors.accent,
+        icon: 'time-outline',
+      };
+    case 'published':
+      return {
+        label: 'Published',
+        bg: colors.backgroundSelected,
+        text: colors.secondaryAccent,
+        icon: 'checkmark-circle-outline',
+      };
+    case 'rejected':
+      return {
+        label: 'Rejected',
+        bg: colors.backgroundSelected,
+        text: errorColor,
+        icon: 'close-circle-outline',
+      };
+    case 'archived':
+      return {
+        label: 'Archived',
+        bg: colors.backgroundSelected,
+        text: colors.textSecondary,
+        icon: 'archive-outline',
+      };
+    default:
+      return {
+        label: status,
+        bg: colors.backgroundSelected,
+        text: colors.textSecondary,
+        icon: 'help-circle-outline' as const,
+      };
+  }
 }
 
 const styles = StyleSheet.create({

@@ -4,6 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SafeImage } from '@/components/home/SafeImage';
+import { MotionPressable } from '@/components/ui/MotionPressable';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
 import { useThemeColors } from '@/context/ThemeContext';
 
@@ -77,14 +78,14 @@ export function ProductArtisanCard({
           </View>
 
           {onPressViewProfile ? (
-            <Pressable
+            <MotionPressable
               onPress={() => onPressViewProfile(artisan)}
-              style={({ pressed }) => [styles.profileButton, { backgroundColor: colors.backgroundSelected }, pressed && styles.pressed]}
+              style={[styles.profileButton, { backgroundColor: colors.backgroundSelected }]}
               accessibilityRole="button"
               accessibilityLabel={`View artisan details for ${artisan.businessName}`}>
               <Text style={[styles.profileButtonText, { color: colors.secondaryAccent }]}>About This Workshop</Text>
               <Ionicons name="arrow-forward" size={14} color={colors.secondaryAccent} />
-            </Pressable>
+            </MotionPressable>
           ) : null}
         </View>
       </View>

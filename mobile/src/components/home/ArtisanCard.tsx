@@ -3,6 +3,7 @@ import { ImageSource } from 'expo-image';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { MotionPressable } from '@/components/ui/MotionPressable';
 import { CardShadow, FontFamilies, Palette, Radius, Spacing } from '@/constants/theme';
 import { useThemeColors } from '@/context/ThemeContext';
 
@@ -25,9 +26,9 @@ interface ArtisanCardProps {
 export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
   const colors = useThemeColors();
   return (
-    <Pressable
+    <MotionPressable
       onPress={() => onPressArtisan(artisan)}
-      style={({ pressed }) => [styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }, pressed && styles.pressed]}
+      style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}
       accessibilityRole="button"
       accessibilityLabel={`${artisan.name}, ${artisan.specialty}, ${artisan.location}`}>
       <View style={[styles.portraitContainer, { backgroundColor: colors.backgroundSelected }]}>
@@ -53,7 +54,7 @@ export function ArtisanCard({ artisan, onPressArtisan }: ArtisanCardProps) {
           </Text>
         </View>
       </View>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
