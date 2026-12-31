@@ -1,6 +1,10 @@
 import { PoolClient } from 'pg';
 
-import { EXPO_PUSH_MAX_BATCH_SIZE } from './expoPush.client';
+import {
+  EXPO_PUSH_MAX_BATCH_SIZE,
+  EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE,
+  type ExpoPushReceipt,
+} from './expoPush.client';
 import { withServiceRolePaymentTransaction } from '../../config/db';
 import { AppError } from '../../utils/errors';
 import {
@@ -59,6 +63,43 @@ export interface ProcessPushDeliveriesResult {
   retried: number;
 }
 
+export interface ClaimedPushReceipt {
+  deliveryId: string;
+  notificationId: string;
+  devicePushTokenId: string;
+  expoPushTicketId: string;
+  sentAt: string;
+  receiptAttemptCount: number;
+}
+
+export interface ProcessPushReceiptsResult {
+  claimed: number;
+  ok: number;
+  error: number;
+  expired: number;
+  rescheduled: number;
+  skipped: number;
+}
+
+export interface PushReceiptServiceDeps {
+  expoPushClient?: Pick<ExpoPushClient, 'getReceipts'>;
+  claimPushReceiptChecks?: (
+    batchSize: number,
+    minAgeSeconds: number,
+    leaseSeconds: number
+  ) => Promise<ClaimedPushReceipt[]>;
+  markPushReceiptResult?: (input: {
+    deliveryId: string;
+    receiptStatus: 'pending' | 'ok' | 'error' | 'expired';
+    errorCode: string | null;
+    errorMessage: string | null;
+    nextCheckAt: Date | null;
+  }) => Promise<boolean>;
+  random?: () => number;
+  now?: () => Date;
+  expiryMs?: number;
+}
+
 const SAFE_METADATA_KEYS = new Set<string>([
   'order_id',
   'order_reference',
@@ -80,6 +121,10 @@ const SAFE_METADATA_KEYS = new Set<string>([
 
 const MAX_DELIVERY_ATTEMPTS = 8;
 const MAX_RETRY_DELAY_MS = 30 * 60 * 1000;
+const RECEIPT_EXPIRY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_RECEIPT_MIN_AGE_SECONDS = 15 * 60;
+const DEFAULT_RECEIPT_LEASE_SECONDS = 300;
+const DEFAULT_RECEIPT_BATCH_SIZE = 200;
 
 function mapClaimRow(row: any): ClaimedPushDelivery {
   return {
@@ -444,4 +489,272 @@ export async function processPushDeliveries(
   const claim = deps.claimPushDeliveries ?? defaultClaimPushDeliveries;
   const claimed = await claim(workerId, batchSize, leaseSeconds);
   return processClaimedPushDeliveries(claimed, deps);
+}
+
+export function classifyExpoPushReceiptError(receipt: ExpoPushReceipt): {
+  retryable: boolean;
+  errorCode: string;
+  deactivateToken: boolean;
+} {
+  const code = receipt.details?.error;
+  const errorCode =
+    typeof code === 'string' && code.trim() ? code.trim().slice(0, 128) : 'EXPO_RECEIPT_ERROR';
+
+  if (errorCode === 'DeviceNotRegistered') {
+    return { retryable: false, errorCode, deactivateToken: true };
+  }
+  if (errorCode === 'MessageRateExceeded') {
+    return { retryable: true, errorCode, deactivateToken: false };
+  }
+  if (
+    errorCode === 'MessageTooBig' ||
+    errorCode === 'MismatchSenderId' ||
+    errorCode === 'InvalidCredentials'
+  ) {
+    return { retryable: false, errorCode, deactivateToken: false };
+  }
+
+  return { retryable: false, errorCode, deactivateToken: false };
+}
+
+function mapClaimReceiptRow(row: any): ClaimedPushReceipt {
+  return {
+    deliveryId: row.delivery_id,
+    notificationId: row.notification_id,
+    devicePushTokenId: row.device_push_token_id,
+    expoPushTicketId: row.expo_push_ticket_id,
+    sentAt: row.sent_at instanceof Date ? row.sent_at.toISOString() : String(row.sent_at),
+    receiptAttemptCount: Number(row.receipt_attempt_count),
+  };
+}
+
+async function defaultClaimPushReceiptChecks(
+  batchSize: number,
+  minAgeSeconds: number,
+  leaseSeconds: number
+): Promise<ClaimedPushReceipt[]> {
+  return withServiceRolePaymentTransaction(async (client: PoolClient) => {
+    const res = await client.query(
+      `SELECT delivery_id, notification_id, device_push_token_id,
+              expo_push_ticket_id, sent_at, receipt_attempt_count
+       FROM public.claim_push_receipt_checks($1::integer, $2::integer, $3::integer)`,
+      [batchSize, minAgeSeconds, leaseSeconds]
+    );
+    return res.rows.map(mapClaimReceiptRow);
+  });
+}
+
+async function defaultMarkPushReceiptResult(input: {
+  deliveryId: string;
+  receiptStatus: 'pending' | 'ok' | 'error' | 'expired';
+  errorCode: string | null;
+  errorMessage: string | null;
+  nextCheckAt: Date | null;
+}): Promise<boolean> {
+  return withServiceRolePaymentTransaction(async (client: PoolClient) => {
+    const res = await client.query<{ result: string | null }>(
+      `SELECT public.mark_push_receipt_result(
+         $1::uuid,
+         $2::text,
+         $3::text,
+         $4::text,
+         $5::timestamptz
+       ) AS result`,
+      [
+        input.deliveryId,
+        input.receiptStatus,
+        input.errorCode,
+        input.errorMessage,
+        input.nextCheckAt ? input.nextCheckAt.toISOString() : null,
+      ]
+    );
+    return Boolean(res.rows[0]?.result);
+  });
+}
+
+function isReceiptExpired(sentAtIso: string, nowMs: number, expiryMs: number): boolean {
+  const sentMs = Date.parse(sentAtIso);
+  if (!Number.isFinite(sentMs)) {
+    return false;
+  }
+  return nowMs - sentMs >= expiryMs;
+}
+
+function computeReceiptNextCheckAt(
+  attemptCount: number,
+  nowMs: number,
+  randomValue: number
+): Date {
+  // Minimum 5s backoff scaling with existing bounded exponential jitter up to 30 min.
+  const delayMs = Math.max(5000, calculatePushRetryDelayMs(attemptCount + 3, randomValue));
+  return new Date(nowMs + delayMs);
+}
+
+export async function processClaimedPushReceipts(
+  claimed: ClaimedPushReceipt[],
+  deps: PushReceiptServiceDeps = {}
+): Promise<ProcessPushReceiptsResult> {
+  const client = deps.expoPushClient ?? createExpoPushClient();
+  const markResult = deps.markPushReceiptResult ?? defaultMarkPushReceiptResult;
+  const random = deps.random ?? Math.random;
+  const now = deps.now ?? (() => new Date());
+  const expiryMs = deps.expiryMs ?? RECEIPT_EXPIRY_MS;
+
+  const result: ProcessPushReceiptsResult = {
+    claimed: claimed.length,
+    ok: 0,
+    error: 0,
+    expired: 0,
+    rescheduled: 0,
+    skipped: 0,
+  };
+
+  if (claimed.length === 0) {
+    return result;
+  }
+
+  for (let start = 0; start < claimed.length; start += EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE) {
+    const group = claimed.slice(start, start + EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE);
+    const ticketIds = group.map((item) => item.expoPushTicketId);
+
+    let receiptMap: Record<string, ExpoPushReceipt> = {};
+    let requestError: unknown = null;
+    try {
+      const response = await client.getReceipts(ticketIds);
+      receiptMap = response.receipts;
+    } catch (err) {
+      requestError = err;
+    }
+
+    const nowMs = now().getTime();
+
+    if (requestError) {
+      const errorCode = clientErrorCode(requestError);
+      const retryable = isRetryableClientError(requestError);
+
+      for (const item of group) {
+        try {
+          if (isReceiptExpired(item.sentAt, nowMs, expiryMs)) {
+            const updated = await markResult({
+              deliveryId: item.deliveryId,
+              receiptStatus: 'expired',
+              errorCode: 'EXPO_RECEIPT_EXPIRED',
+              errorMessage: 'Expo push receipt expired after 24 hours.',
+              nextCheckAt: null,
+            });
+            if (updated) result.expired += 1;
+            else result.skipped += 1;
+            continue;
+          }
+
+          if (retryable) {
+            const updated = await markResult({
+              deliveryId: item.deliveryId,
+              receiptStatus: 'pending',
+              errorCode,
+              errorMessage: 'Expo push receipt request failed; rescheduled.',
+              nextCheckAt: computeReceiptNextCheckAt(item.receiptAttemptCount, nowMs, random()),
+            });
+            if (updated) result.rescheduled += 1;
+            else result.skipped += 1;
+          } else {
+            const updated = await markResult({
+              deliveryId: item.deliveryId,
+              receiptStatus: 'error',
+              errorCode,
+              errorMessage: 'Expo push receipt request failed permanently.',
+              nextCheckAt: null,
+            });
+            if (updated) result.error += 1;
+            else result.skipped += 1;
+          }
+        } catch {
+          // Keep processing other receipts.
+        }
+      }
+      continue;
+    }
+
+    for (const item of group) {
+      const receipt = receiptMap[item.expoPushTicketId];
+
+      try {
+        if (!receipt) {
+          if (isReceiptExpired(item.sentAt, nowMs, expiryMs)) {
+            const updated = await markResult({
+              deliveryId: item.deliveryId,
+              receiptStatus: 'expired',
+              errorCode: 'EXPO_RECEIPT_EXPIRED',
+              errorMessage: 'Expo push receipt was not available before expiry.',
+              nextCheckAt: null,
+            });
+            if (updated) result.expired += 1;
+            else result.skipped += 1;
+          } else {
+            const updated = await markResult({
+              deliveryId: item.deliveryId,
+              receiptStatus: 'pending',
+              errorCode: null,
+              errorMessage: null,
+              nextCheckAt: computeReceiptNextCheckAt(item.receiptAttemptCount, nowMs, random()),
+            });
+            if (updated) result.rescheduled += 1;
+            else result.skipped += 1;
+          }
+          continue;
+        }
+
+        if (receipt.status === 'ok') {
+          const updated = await markResult({
+            deliveryId: item.deliveryId,
+            receiptStatus: 'ok',
+            errorCode: null,
+            errorMessage: null,
+            nextCheckAt: null,
+          });
+          if (updated) result.ok += 1;
+          else result.skipped += 1;
+          continue;
+        }
+
+        const classification = classifyExpoPushReceiptError(receipt);
+        if (classification.retryable && !isReceiptExpired(item.sentAt, nowMs, expiryMs)) {
+          const updated = await markResult({
+            deliveryId: item.deliveryId,
+            receiptStatus: 'pending',
+            errorCode: classification.errorCode,
+            errorMessage: receipt.message ?? 'Expo push receipt temporarily rate limited.',
+            nextCheckAt: computeReceiptNextCheckAt(item.receiptAttemptCount, nowMs, random()),
+          });
+          if (updated) result.rescheduled += 1;
+          else result.skipped += 1;
+        } else {
+          const updated = await markResult({
+            deliveryId: item.deliveryId,
+            receiptStatus: 'error',
+            errorCode: classification.errorCode,
+            errorMessage: receipt.message ?? 'Expo push receipt reported an error.',
+            nextCheckAt: null,
+          });
+          if (updated) result.error += 1;
+          else result.skipped += 1;
+        }
+      } catch {
+        // Keep processing remaining receipts even if one DB update fails.
+      }
+    }
+  }
+
+  return result;
+}
+
+export async function processPushReceipts(
+  batchSize: number = DEFAULT_RECEIPT_BATCH_SIZE,
+  minAgeSeconds: number = DEFAULT_RECEIPT_MIN_AGE_SECONDS,
+  leaseSeconds: number = DEFAULT_RECEIPT_LEASE_SECONDS,
+  deps: PushReceiptServiceDeps = {}
+): Promise<ProcessPushReceiptsResult> {
+  const claim = deps.claimPushReceiptChecks ?? defaultClaimPushReceiptChecks;
+  const claimed = await claim(batchSize, minAgeSeconds, leaseSeconds);
+  return processClaimedPushReceipts(claimed, deps);
 }

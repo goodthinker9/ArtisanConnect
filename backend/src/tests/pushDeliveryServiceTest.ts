@@ -4,10 +4,14 @@ import { AppError } from '../utils/errors';
 import {
   buildExpoPushMessage,
   calculatePushRetryDelayMs,
+  classifyExpoPushReceiptError,
   classifyExpoPushTicketError,
   processClaimedPushDeliveries,
+  processClaimedPushReceipts,
   processPushDeliveries,
+  processPushReceipts,
   type ClaimedPushDelivery,
+  type ClaimedPushReceipt,
 } from '../modules/notifications/pushDelivery.service';
 import { createExpoPushClient } from '../modules/notifications/expoPush.client';
 
@@ -501,6 +505,138 @@ async function main(): Promise<void> {
 
     assert.deepStrictEqual(result, { claimed: 1, sent: 0, failed: 1, retried: 0 });
     assert.strictEqual(failedCalls[0].nextRetryAt, null);
+  }
+
+  // Receipt error classification.
+  {
+    assert.deepStrictEqual(
+      classifyExpoPushReceiptError({ status: 'error', details: { error: 'DeviceNotRegistered' } }),
+      { retryable: false, errorCode: 'DeviceNotRegistered', deactivateToken: true }
+    );
+    assert.deepStrictEqual(
+      classifyExpoPushReceiptError({ status: 'error', details: { error: 'MessageTooBig' } }),
+      { retryable: false, errorCode: 'MessageTooBig', deactivateToken: false }
+    );
+    assert.deepStrictEqual(
+      classifyExpoPushReceiptError({ status: 'error', details: { error: 'MismatchSenderId' } }),
+      { retryable: false, errorCode: 'MismatchSenderId', deactivateToken: false }
+    );
+    assert.deepStrictEqual(
+      classifyExpoPushReceiptError({ status: 'error', details: { error: 'InvalidCredentials' } }),
+      { retryable: false, errorCode: 'InvalidCredentials', deactivateToken: false }
+    );
+    assert.deepStrictEqual(
+      classifyExpoPushReceiptError({ status: 'error', details: { error: 'MessageRateExceeded' } }),
+      { retryable: true, errorCode: 'MessageRateExceeded', deactivateToken: false }
+    );
+  }
+
+  // Receipt processing: ok, permanent errors, rate limit retry, missing young/expired, duplicate no-op.
+  {
+    const now = new Date('2026-12-31T10:00:00.000Z');
+    const young = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
+    const old = new Date(now.getTime() - 25 * 60 * 60 * 1000).toISOString();
+    const items: ClaimedPushReceipt[] = [
+      { deliveryId: 'd-ok', notificationId: 'n1', devicePushTokenId: 'tk1', expoPushTicketId: 't-ok', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-dev', notificationId: 'n2', devicePushTokenId: 'tk2', expoPushTicketId: 't-dev', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-big', notificationId: 'n3', devicePushTokenId: 'tk3', expoPushTicketId: 't-big', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-rate', notificationId: 'n4', devicePushTokenId: 'tk4', expoPushTicketId: 't-rate', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-miss-young', notificationId: 'n5', devicePushTokenId: 'tk5', expoPushTicketId: 't-miss-young', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-miss-old', notificationId: 'n6', devicePushTokenId: 'tk6', expoPushTicketId: 't-miss-old', sentAt: old, receiptAttemptCount: 2 },
+      { deliveryId: 'd-dup', notificationId: 'n7', devicePushTokenId: 'tk7', expoPushTicketId: 't-dup', sentAt: young, receiptAttemptCount: 1 },
+    ];
+    const recorded: any[] = [];
+    const result = await processClaimedPushReceipts(items, {
+      expoPushClient: {
+        async getReceipts() {
+          return {
+            receipts: {
+              't-ok': { status: 'ok' },
+              't-dev': { status: 'error', message: 'gone', details: { error: 'DeviceNotRegistered' } },
+              't-big': { status: 'error', message: 'big', details: { error: 'MessageTooBig' } },
+              't-rate': { status: 'error', message: 'slow', details: { error: 'MessageRateExceeded' } },
+              't-dup': { status: 'ok' },
+            },
+            data: {},
+            httpStatus: 200,
+          };
+        },
+      },
+      markPushReceiptResult: async (input) => {
+        recorded.push(input);
+        return input.deliveryId !== 'd-dup';
+      },
+      now: () => now,
+      random: () => 0.5,
+    });
+
+    assert.deepStrictEqual(result, {
+      claimed: 7,
+      ok: 1,
+      error: 2,
+      expired: 1,
+      rescheduled: 2,
+      skipped: 1,
+    });
+
+    const byId = Object.fromEntries(recorded.map((r) => [r.deliveryId, r]));
+    assert.strictEqual(byId['d-ok'].receiptStatus, 'ok');
+    assert.strictEqual(byId['d-dev'].receiptStatus, 'error');
+    assert.strictEqual(byId['d-dev'].errorCode, 'DeviceNotRegistered');
+    assert.strictEqual(byId['d-dev'].nextCheckAt, null);
+    assert.strictEqual(byId['d-big'].receiptStatus, 'error');
+    assert.strictEqual(byId['d-big'].errorCode, 'MessageTooBig');
+    assert.strictEqual(byId['d-rate'].receiptStatus, 'pending');
+    assert.ok(byId['d-rate'].nextCheckAt instanceof Date && byId['d-rate'].nextCheckAt.getTime() > now.getTime());
+    assert.strictEqual(byId['d-miss-young'].receiptStatus, 'pending');
+    assert.ok(byId['d-miss-young'].nextCheckAt instanceof Date);
+    assert.strictEqual(byId['d-miss-old'].receiptStatus, 'expired');
+    assert.strictEqual(byId['d-miss-old'].nextCheckAt, null);
+  }
+
+  // Receipt processing: transient HTTP 429/5xx reschedules; DB errors isolated.
+  {
+    const now = new Date('2026-12-31T10:00:00.000Z');
+    const young = new Date(now.getTime() - 20 * 60 * 1000).toISOString();
+    const items: ClaimedPushReceipt[] = [
+      { deliveryId: 'd-1', notificationId: 'n1', devicePushTokenId: 'tk1', expoPushTicketId: 't-1', sentAt: young, receiptAttemptCount: 1 },
+      { deliveryId: 'd-2', notificationId: 'n2', devicePushTokenId: 'tk2', expoPushTicketId: 't-2', sentAt: young, receiptAttemptCount: 1 },
+    ];
+    let calls = 0;
+    const result = await processClaimedPushReceipts(items, {
+      expoPushClient: {
+        async getReceipts() {
+          throw new AppError(503, 'EXPO_PUSH_HTTP_ERROR', 'unavailable');
+        },
+      },
+      markPushReceiptResult: async (input) => {
+        calls += 1;
+        if (input.deliveryId === 'd-1') {
+          throw new Error('db blip');
+        }
+        assert.strictEqual(input.receiptStatus, 'pending');
+        assert.ok(input.nextCheckAt instanceof Date);
+        return true;
+      },
+      now: () => now,
+      random: () => 0.5,
+    });
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(result, { claimed: 2, ok: 0, error: 0, expired: 0, rescheduled: 1, skipped: 0 });
+  }
+
+  // processPushReceipts integrates claim + fetch + record.
+  {
+    const res = await processPushReceipts(10, 900, 300, {
+      claimPushReceiptChecks: async () => [],
+      expoPushClient: {
+        async getReceipts() {
+          throw new Error('should not be called when claim is empty');
+        },
+      },
+    });
+    assert.deepStrictEqual(res, { claimed: 0, ok: 0, error: 0, expired: 0, rescheduled: 0, skipped: 0 });
   }
 
   console.log('All push delivery service tests passed cleanly.');

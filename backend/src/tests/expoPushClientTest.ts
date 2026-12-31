@@ -5,6 +5,8 @@ import {
   isExpoPushToken,
   validateExpoPushMessage,
   EXPO_PUSH_MAX_MESSAGE_BYTES,
+  EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE,
+  EXPO_PUSH_RECEIPTS_URL,
 } from '../modules/notifications/expoPush.client';
 
 async function main(): Promise<void> {
@@ -275,6 +277,141 @@ async function main(): Promise<void> {
       (err: any) => err?.code === 'EXPO_PUSH_HTTP_ERROR' && err?.statusCode === 500
     );
     assert.strictEqual(calls, 2);
+  }
+
+  // Receipt polling: success, error, missing IDs, auth header.
+  {
+    let seenUrl = '';
+    let seenAuth = '';
+    const mockFetch = async (input: any, init: any) => {
+      seenUrl = String(input);
+      seenAuth = String(init?.headers?.Authorization ?? '');
+      return new Response(
+        JSON.stringify({
+          data: {
+            'ticket-ok': { status: 'ok' },
+            'ticket-err': {
+              status: 'error',
+              message: 'not registered',
+              details: { error: 'DeviceNotRegistered' },
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const client = createExpoPushClient({
+      accessToken: 'secret-token',
+      fetchImpl: mockFetch,
+      timeoutMs: 1000,
+    });
+    const result = await client.getReceipts(['ticket-ok', 'ticket-err', 'ticket-missing', 'ticket-ok']);
+    assert.strictEqual(seenUrl, EXPO_PUSH_RECEIPTS_URL);
+    assert.strictEqual(seenAuth, 'Bearer secret-token');
+    assert.strictEqual(result.receipts['ticket-ok'].status, 'ok');
+    assert.strictEqual(result.receipts['ticket-err'].details?.error, 'DeviceNotRegistered');
+    assert.strictEqual(result.receipts['ticket-missing'], undefined);
+  }
+
+  // Receipt polling: chunks batches over 1000 ticket IDs.
+  {
+    const chunkSizes: number[] = [];
+    const ids = Array.from({ length: EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE + 25 }, (_, i) => `t-${i}`);
+    const mockFetch = async (_input: any, init: any) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      chunkSizes.push(body.ids.length);
+      const data: Record<string, any> = {};
+      for (const id of body.ids) {
+        data[id] = { status: 'ok' };
+      }
+      return new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    const client = createExpoPushClient({ fetchImpl: mockFetch, timeoutMs: 1000 });
+    const result = await client.getReceipts(ids);
+    assert.deepStrictEqual(chunkSizes, [EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE, 25]);
+    assert.strictEqual(Object.keys(result.receipts).length, EXPO_PUSH_MAX_RECEIPT_BATCH_SIZE + 25);
+  }
+
+  // Receipt polling: HTTP 429, 5xx, malformed JSON/shape, invalid status, timeout, network error.
+  {
+    const client429 = createExpoPushClient({
+      fetchImpl: async () => new Response(JSON.stringify({ errors: [{ code: 'RATE' }] }), { status: 429 }),
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => client429.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_HTTP_ERROR' && err?.statusCode === 429
+    );
+
+    const client500 = createExpoPushClient({
+      fetchImpl: async () => new Response(JSON.stringify({ errors: [{ code: 'ERR' }] }), { status: 500 }),
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => client500.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_HTTP_ERROR' && err?.statusCode === 500
+    );
+
+    const clientBadJson = createExpoPushClient({
+      fetchImpl: async () => new Response('{oops', { status: 200 }),
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => clientBadJson.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_MALFORMED_RESPONSE'
+    );
+
+    const clientBadShape = createExpoPushClient({
+      fetchImpl: async () => new Response(JSON.stringify({ data: [] }), { status: 200 }),
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => clientBadShape.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_MALFORMED_RESPONSE'
+    );
+
+    const clientBadStatus = createExpoPushClient({
+      fetchImpl: async () => new Response(JSON.stringify({ data: { 't-1': { status: 'weird' } } }), { status: 200 }),
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => clientBadStatus.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_MALFORMED_RESPONSE'
+    );
+
+    const clientTimeout = createExpoPushClient({
+      fetchImpl: async (_input: any, init: any) =>
+        new Promise((_resolve, reject) => {
+          const onAbort = () => {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          };
+          if (init?.signal?.aborted) return onAbort();
+          init?.signal?.addEventListener('abort', onAbort, { once: true });
+        }),
+      timeoutMs: 20,
+    });
+    await assert.rejects(
+      () => clientTimeout.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_TIMEOUT'
+    );
+
+    const clientNetwork = createExpoPushClient({
+      fetchImpl: async () => {
+        throw new Error('offline');
+      },
+      timeoutMs: 1000,
+    });
+    await assert.rejects(
+      () => clientNetwork.getReceipts(['t-1']),
+      (err: any) => err?.code === 'EXPO_PUSH_NETWORK_ERROR'
+    );
   }
 
   console.log('All Expo push client tests passed cleanly.');

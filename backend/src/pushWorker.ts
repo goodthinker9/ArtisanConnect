@@ -5,17 +5,29 @@ import { pool } from './config/db';
 import { env } from './config/env';
 import {
   processPushDeliveries,
+  processPushReceipts,
   type ProcessPushDeliveriesResult,
+  type ProcessPushReceiptsResult,
 } from './modules/notifications/pushDelivery.service';
 
-export type { ProcessPushDeliveriesResult } from './modules/notifications/pushDelivery.service';
+export type {
+  ProcessPushDeliveriesResult,
+  ProcessPushReceiptsResult,
+} from './modules/notifications/pushDelivery.service';
 import { createExpoPushClient } from './modules/notifications/expoPush.client';
+
+export const DEFAULT_RECEIPT_POLL_INTERVAL_MS = 60_000;
+export const DEFAULT_RECEIPT_BATCH_SIZE = 200;
+export const DEFAULT_RECEIPT_MIN_AGE_SECONDS = 15 * 60;
 
 export interface PushWorkerConfig {
   workerId: string;
   pollIntervalMs: number;
   batchSize: number;
   leaseSeconds: number;
+  receiptPollIntervalMs?: number;
+  receiptBatchSize?: number;
+  receiptMinAgeSeconds?: number;
   enabled?: boolean;
 }
 
@@ -30,6 +42,12 @@ export interface PushWorkerDeps {
     batchSize: number,
     leaseSeconds: number
   ) => Promise<ProcessPushDeliveriesResult>;
+  processReceipts?: (
+    batchSize: number,
+    minAgeSeconds: number,
+    leaseSeconds: number
+  ) => Promise<ProcessPushReceiptsResult>;
+  now?: () => number;
   closePool: () => Promise<void>;
   logger?: PushWorkerLogger;
   setTimeoutFn?: (callback: () => void, delayMs: number) => NodeJS.Timeout;
@@ -113,9 +131,14 @@ export class PushWorker {
   private readonly logger: PushWorkerLogger;
   private readonly setTimeoutFn: (callback: () => void, delayMs: number) => NodeJS.Timeout;
   private readonly clearTimeoutFn: (timer: NodeJS.Timeout) => void;
+  private readonly now: () => number;
+  private readonly receiptPollIntervalMs: number;
+  private readonly receiptBatchSize: number;
+  private readonly receiptMinAgeSeconds: number;
 
   private timer: NodeJS.Timeout | null = null;
   private activeCycle: Promise<void> | null = null;
+  private lastReceiptCheckAtMs: number = 0;
   private stopping = false;
   private poolClosed = false;
 
@@ -130,6 +153,10 @@ export class PushWorker {
     };
     this.setTimeoutFn = deps.setTimeoutFn ?? ((callback, delayMs) => setTimeout(callback, delayMs));
     this.clearTimeoutFn = deps.clearTimeoutFn ?? ((timer) => clearTimeout(timer));
+    this.now = deps.now ?? (() => Date.now());
+    this.receiptPollIntervalMs = config.receiptPollIntervalMs ?? DEFAULT_RECEIPT_POLL_INTERVAL_MS;
+    this.receiptBatchSize = config.receiptBatchSize ?? DEFAULT_RECEIPT_BATCH_SIZE;
+    this.receiptMinAgeSeconds = config.receiptMinAgeSeconds ?? DEFAULT_RECEIPT_MIN_AGE_SECONDS;
   }
 
   get isRunning(): boolean {
@@ -235,6 +262,29 @@ export class PushWorker {
     } catch (error) {
       this.logger.error('Push worker cycle failed.', error);
     }
+
+    if (!this.stopping && this.deps.processReceipts) {
+      const currentMs = this.now();
+      const due =
+        this.lastReceiptCheckAtMs === 0 ||
+        currentMs - this.lastReceiptCheckAtMs >= this.receiptPollIntervalMs;
+
+      if (due) {
+        this.lastReceiptCheckAtMs = currentMs;
+        try {
+          const receiptResult = await this.deps.processReceipts(
+            this.receiptBatchSize,
+            this.receiptMinAgeSeconds,
+            this.config.leaseSeconds
+          );
+          this.logger.info(
+            `Push receipt poll completed (worker_id=${this.config.workerId}): claimed=${receiptResult.claimed} ok=${receiptResult.ok} error=${receiptResult.error} expired=${receiptResult.expired} rescheduled=${receiptResult.rescheduled} skipped=${receiptResult.skipped}.`
+          );
+        } catch (error) {
+          this.logger.error('Push receipt poll failed.', error);
+        }
+      }
+    }
   }
 }
 
@@ -262,6 +312,10 @@ export function createPushWorkerFromEnv(): PushWorker {
   return new PushWorker(config, {
     processDeliveries: (workerId, batchSize, leaseSeconds) =>
       processPushDeliveries(workerId, batchSize, leaseSeconds, {
+        expoPushClient,
+      }),
+    processReceipts: (batchSize, minAgeSeconds, leaseSeconds) =>
+      processPushReceipts(batchSize, minAgeSeconds, leaseSeconds, {
         expoPushClient,
       }),
     closePool: () => pool.end(),

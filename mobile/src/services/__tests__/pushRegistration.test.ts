@@ -11,6 +11,7 @@ import {
   clearPendingCleanup,
   cleanupCurrentRegistration,
   ensurePushPermission,
+  getAppVersion,
   getExpoProjectId,
   handleExpoPushTokenChange,
   isPushSupported,
@@ -31,7 +32,7 @@ jest.mock('expo-device', () => ({
 jest.mock('expo-constants', () => ({
   __esModule: true,
   default: {
-    expoConfig: { extra: { eas: { projectId: 'test-project-id' } } },
+    expoConfig: { version: '1.0.0', extra: { eas: { projectId: 'test-project-id' } } },
     easConfig: { projectId: 'eas-project-id' },
   },
 }));
@@ -111,6 +112,10 @@ describe('push support and project ID', () => {
   it('uses the configured EAS project ID', () => {
     expect(getExpoProjectId()).toBe('test-project-id');
   });
+
+  it('reads app version from Expo config safely', () => {
+    expect(getAppVersion()).toBe('1.0.0');
+  });
 });
 
 describe('permission handling', () => {
@@ -154,7 +159,7 @@ describe('registration', () => {
         body: {
           expoPushToken: 'expo-token-1',
           platform: 'ios',
-          appVersion: undefined,
+          appVersion: '1.0.0',
         },
       }
     );

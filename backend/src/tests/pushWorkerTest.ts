@@ -174,6 +174,48 @@ async function main(): Promise<void> {
     await assert.rejects(() => worker.runOnce(), /stopping/);
   }
 
+  // Receipt polling runs on its own throttled cadence and errors do not break delivery cycles.
+  {
+    let clock = 1_000_000;
+    let deliveryCalls = 0;
+    let receiptCalls = 0;
+    const worker = new PushWorker(
+      makeConfig({ receiptPollIntervalMs: 60_000 }) as any,
+      {
+        processDeliveries: async () => {
+          deliveryCalls += 1;
+          return { claimed: 0, sent: 0, failed: 0, retried: 0 };
+        },
+        processReceipts: async () => {
+          receiptCalls += 1;
+          if (receiptCalls === 1) {
+            throw new Error('receipt api down');
+          }
+          return { claimed: 1, ok: 1, error: 0, expired: 0, rescheduled: 0, skipped: 0 };
+        },
+        now: () => clock,
+        closePool: async () => {},
+        logger: { info: () => {}, error: () => {} },
+      }
+    );
+
+    await worker.runOnce();
+    assert.strictEqual(deliveryCalls, 1);
+    assert.strictEqual(receiptCalls, 1);
+
+    // 5 seconds later: delivery runs, receipt check is throttled.
+    clock += 5_000;
+    await worker.runOnce();
+    assert.strictEqual(deliveryCalls, 2);
+    assert.strictEqual(receiptCalls, 1);
+
+    // 60 seconds after first check: receipt check runs again.
+    clock += 55_000;
+    await worker.runOnce();
+    assert.strictEqual(deliveryCalls, 3);
+    assert.strictEqual(receiptCalls, 2);
+  }
+
   console.log('All push worker tests passed cleanly.');
 }
 

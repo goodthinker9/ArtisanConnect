@@ -55,6 +55,14 @@ export function getExpoProjectId(): string {
   return EAS_PROJECT_ID;
 }
 
+export function getAppVersion(): string | undefined {
+  const version = Constants.expoConfig?.version;
+  if (typeof version === 'string' && version.trim().length > 0) {
+    return version.trim().slice(0, 64);
+  }
+  return undefined;
+}
+
 export async function readCurrentRegistration(): Promise<PushRegistrationRecord | null> {
   const record = await readJson<PushRegistrationRecord>(CURRENT_REGISTRATION_KEY);
   if (
@@ -242,7 +250,7 @@ export async function registerPushTokenForAccount(
       body: {
         expoPushToken: expoToken,
         platform: getPushPlatform(),
-        appVersion: undefined,
+        appVersion: getAppVersion(),
       },
     }
   );
