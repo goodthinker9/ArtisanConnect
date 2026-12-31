@@ -15,6 +15,7 @@
     "db:test": "tsx database/scripts/testDatabase.ts",
     "db:test:fulfillment": "tsx database/scripts/testFulfillmentMigration023.ts",
     "db:test:artisan-fulfillment": "tsx database/scripts/testArtisanFulfillmentTransition024.ts",
+    "test:unit": "tsx src/tests/expoPushClientTest.ts && tsx src/tests/pushDeliveryServiceTest.ts && tsx src/tests/pushWorkerTest.ts && tsx src/tests/rateLimitTest.ts && tsx src/tests/appRateLimitHttpTest.ts && tsx src/tests/dbTlsTest.ts",
     "api:test": "tsx src/tests/runApiTests.ts"
   },
   "dependencies": {

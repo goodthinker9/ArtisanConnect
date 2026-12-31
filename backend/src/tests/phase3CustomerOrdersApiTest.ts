@@ -44,6 +44,7 @@ const ALLOWED_ITEM_KEYS = [
   'quantity',
   'unit_price_etb',
   'line_total_etb',
+  'review',
 ].sort();
 
 const ALLOWED_PAYMENT_KEYS = [

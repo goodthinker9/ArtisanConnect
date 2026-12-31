@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 
 import { AppError, asyncHandler } from '../../utils/errors';
 import {
+  cancelCustomerOrderSchema,
   CreateCustomerOrderInput,
   createCustomerOrderSchema,
   CustomerOrdersQuery,
@@ -9,6 +10,7 @@ import {
   orderIdParamSchema,
 } from './orders.schemas';
 import {
+  cancelCustomerOrder,
   createCustomerOrder,
   getCustomerOrderById,
   listCustomerOrders,
@@ -46,5 +48,17 @@ export const getMyOrder = asyncHandler(async (req: Request, res: Response) => {
   const orderId = extractIdParam(req.params.id);
   orderIdParamSchema.parse({ id: orderId });
   const result = await getCustomerOrderById(req.user.id, orderId);
+  res.status(200).json({ data: result });
+});
+
+export const postCancelMyOrder = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required.');
+  }
+
+  const orderId = extractIdParam(req.params.id);
+  orderIdParamSchema.parse({ id: orderId });
+  const body = cancelCustomerOrderSchema.parse(req.body);
+  const result = await cancelCustomerOrder(req.user.id, orderId, body.reason ?? null);
   res.status(200).json({ data: result });
 });

@@ -34,6 +34,7 @@ export const listPublicProductsQuerySchema = z
       .transform((val) => (val.length === 0 ? undefined : val))
       .optional(),
     category_id: z.string().uuid('category_id must be a valid UUID.').optional(),
+    artisan_profile_id: z.string().uuid('artisan_profile_id must be a valid UUID.').optional(),
     min_price: optionalNonEmptyNumber,
     max_price: optionalNonEmptyNumber,
     sort: z.enum(PUBLIC_PRODUCT_SORTS).default('newest'),

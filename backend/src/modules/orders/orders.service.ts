@@ -1,8 +1,12 @@
 import { PoolClient } from 'pg';
 
-import { withAuthenticatedUser } from '../../config/db';
+import {
+  withAuthenticatedUser,
+  withServiceRolePaymentTransaction,
+} from '../../config/db';
 import { env } from '../../config/env';
 import { AppError } from '../../utils/errors';
+import { CustomerReviewRecord } from '../reviews/reviews.service';
 import {
   CreateCustomerOrderInput,
   CustomerOrdersQuery,
@@ -73,6 +77,7 @@ export interface CustomerOrderItem {
   quantity: number;
   unit_price_etb: number;
   line_total_etb: number;
+  review: CustomerReviewRecord | null;
 }
 
 export interface CustomerOrderAddress {
@@ -346,23 +351,44 @@ async function loadCustomerOrderDetail(
     quantity: number;
     unit_price_etb: string | number;
     line_total_etb: string | number;
+    review_id: string | null;
+    review_order_item_id: string | null;
+    review_product_id: string | null;
+    review_rating: string | number | null;
+    review_title: string | null;
+    review_comment: string | null;
+    review_is_visible: boolean | null;
+    review_created_at: string | null;
+    review_updated_at: string | null;
   }>(
-    `SELECT id,
-            product_id,
-            product_variant_id,
-            artisan_profile_id,
-            product_name_snapshot,
-            artisan_name_snapshot,
-            variant_title_snapshot,
-            selected_variations_snapshot,
-            image_url_snapshot,
-            quantity,
-            unit_price_etb,
-            line_total_etb
-     FROM public.order_items
-     WHERE order_id = $1
-     ORDER BY created_at ASC, id ASC`,
-    [orderId]
+    `SELECT oi.id,
+            oi.product_id,
+            oi.product_variant_id,
+            oi.artisan_profile_id,
+            oi.product_name_snapshot,
+            oi.artisan_name_snapshot,
+            oi.variant_title_snapshot,
+            oi.selected_variations_snapshot,
+            oi.image_url_snapshot,
+            oi.quantity,
+            oi.unit_price_etb,
+            oi.line_total_etb,
+            r.id AS review_id,
+            r.order_item_id AS review_order_item_id,
+            r.product_id AS review_product_id,
+            r.rating AS review_rating,
+            r.title AS review_title,
+            r.comment AS review_comment,
+            r.is_visible AS review_is_visible,
+            r.created_at AS review_created_at,
+            r.updated_at AS review_updated_at
+     FROM public.order_items oi
+     LEFT JOIN public.reviews r
+       ON r.order_item_id = oi.id
+      AND r.customer_id = $2
+     WHERE oi.order_id = $1
+     ORDER BY oi.created_at ASC, oi.id ASC`,
+    [orderId, customerId]
   );
 
   const addressRes = await client.query<CustomerOrderAddress>(
@@ -488,6 +514,25 @@ async function loadCustomerOrderDetail(
       quantity: item.quantity,
       unit_price_etb: Number(item.unit_price_etb),
       line_total_etb: Number(item.line_total_etb),
+      review:
+        item.review_id &&
+        item.review_order_item_id &&
+        item.review_product_id &&
+        item.review_rating !== null &&
+        item.review_created_at !== null &&
+        item.review_updated_at !== null
+          ? {
+              id: item.review_id,
+              order_item_id: item.review_order_item_id,
+              product_id: item.review_product_id,
+              rating: Number(item.review_rating),
+              title: item.review_title ?? null,
+              comment: item.review_comment ?? null,
+              is_visible: Boolean(item.review_is_visible),
+              created_at: item.review_created_at,
+              updated_at: item.review_updated_at,
+            }
+          : null,
     })),
     address: addressRes.rows[0] ?? null,
     payments: paymentsRes.rows.map((payment) => ({
@@ -728,6 +773,141 @@ export async function listCustomerOrders(
       if (err instanceof AppError) throw err;
       logDbError('listCustomerOrders', err);
       throw new AppError(500, 'INTERNAL_ERROR', 'Failed to list orders.');
+    }
+  });
+}
+
+export interface OrdersServiceDeps {
+  runAsServiceRole?: <T>(fn: (client: PoolClient) => Promise<T>) => Promise<T>;
+  runAsAuthenticated?: <T>(
+    userId: string,
+    fn: (client: PoolClient) => Promise<T>
+  ) => Promise<T>;
+}
+
+export async function cancelCustomerOrder(
+  customerId: string,
+  orderId: string,
+  reason: string | null = null,
+  deps?: OrdersServiceDeps
+): Promise<CustomerOrderDetailResult> {
+  const runServiceRole = deps?.runAsServiceRole ?? withServiceRolePaymentTransaction;
+  const runAuth = deps?.runAsAuthenticated ?? withAuthenticatedUser;
+  const normalizedReason =
+    typeof reason === 'string' && reason.trim().length > 0 ? reason.trim() : null;
+
+  await runServiceRole(async (client) => {
+    // 1. Lock the order row and strictly verify buyer ownership.
+    const orderRes = await client.query<{
+      id: string;
+      customer_id: string;
+      order_status: string;
+      stock_restored_at: string | null;
+    }>(
+      `SELECT id, customer_id, order_status, stock_restored_at
+       FROM public.orders
+       WHERE id = $1 AND customer_id = $2
+       FOR UPDATE`,
+      [orderId, customerId]
+    );
+
+    const order = orderRes.rows[0];
+    if (!order) {
+      throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.');
+    }
+
+    if (order.order_status !== 'pending') {
+      throw new AppError(
+        409,
+        'ORDER_NOT_CANCELLABLE',
+        'Only pending orders can be cancelled by the customer.'
+      );
+    }
+
+    // 2. Lock payments BEFORE variants (matching migration 019 lock order).
+    const paymentsRes = await client.query<{
+      id: string;
+      payment_status: string;
+      is_server_verified: boolean;
+    }>(
+      `SELECT id, payment_status, is_server_verified
+       FROM public.payments
+       WHERE order_id = $1
+       ORDER BY id ASC
+       FOR UPDATE`,
+      [orderId]
+    );
+
+    const hasPaidPayment = paymentsRes.rows.some(
+      (p) => p.payment_status === 'succeeded' || p.is_server_verified === true
+    );
+    if (hasPaidPayment) {
+      throw new AppError(
+        409,
+        'ORDER_ALREADY_PAID',
+        'Paid orders cannot be cancelled directly. Please contact support for assistance.'
+      );
+    }
+
+    // 3. Restore stock at most once using stock_restored_at idempotency guard.
+    if (order.stock_restored_at === null) {
+      const itemsRes = await client.query<{
+        id: string;
+        product_variant_id: string;
+        quantity: number;
+      }>(
+        `SELECT id, product_variant_id, quantity
+         FROM public.order_items
+         WHERE order_id = $1
+         ORDER BY product_variant_id ASC, id ASC`,
+        [orderId]
+      );
+
+      for (const item of itemsRes.rows) {
+        await client.query(
+          `SELECT id FROM public.product_variants WHERE id = $1 FOR UPDATE`,
+          [item.product_variant_id]
+        );
+        await client.query(
+          `UPDATE public.product_variants
+           SET stock_quantity = stock_quantity + $1
+           WHERE id = $2`,
+          [item.quantity, item.product_variant_id]
+        );
+      }
+    }
+
+    // 4. Transition order to cancelled atomically.
+    const updateRes = await client.query(
+      `UPDATE public.orders
+       SET order_status = 'cancelled',
+           cancellation_reason = $1,
+           cancelled_at = COALESCE(cancelled_at, timezone('utc', now())),
+           stock_restored_at = COALESCE(stock_restored_at, timezone('utc', now())),
+           updated_at = timezone('utc', now())
+       WHERE id = $2
+         AND customer_id = $3
+         AND order_status = 'pending'`,
+      [normalizedReason, orderId, customerId]
+    );
+
+    if ((updateRes.rowCount ?? 0) === 0) {
+      throw new AppError(
+        409,
+        'ORDER_NOT_CANCELLABLE',
+        'This order could not be cancelled because its status has changed.'
+      );
+    }
+  });
+
+  // Reload full detail under authenticated customer RLS.
+  return runAuth(customerId, async (client) => {
+    try {
+      return await loadCustomerOrderDetail(client, customerId, orderId);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      logDbError('cancelCustomerOrder:reload', err);
+      throw new AppError(500, 'INTERNAL_ERROR', 'Failed to retrieve updated order details.');
     }
   });
 }

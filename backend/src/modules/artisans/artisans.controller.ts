@@ -12,6 +12,7 @@ import {
   createArtisanProfile,
   getArtisanProfile,
   getMyArtisanReviews,
+  getPublicArtisanById,
   listPublicArtisans,
   updateArtisanProfile,
   uploadArtisanProfileImage,
@@ -95,6 +96,12 @@ export const getPublicArtisans = asyncHandler(async (req: Request, res: Response
   const query = listPublicArtisansQuerySchema.parse(req.query);
   const result = await listPublicArtisans(query);
   res.status(200).json({ data: result });
+});
+
+export const getPublicArtisan = asyncHandler(async (req: Request, res: Response) => {
+  const artisanId = String(req.params.id);
+  const artisan = await getPublicArtisanById(artisanId);
+  res.status(200).json({ data: { artisan } });
 });
 
 export const getMyArtisanProfile = asyncHandler(async (req: Request, res: Response) => {

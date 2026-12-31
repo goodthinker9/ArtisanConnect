@@ -1,11 +1,12 @@
 import { NextFunction, Request, Response, Router } from 'express';
 
 import { requireAuth } from '../../middleware/auth';
-import { validateBody, validateQuery } from '../../middleware/validate';
+import { validateBody, validateParams, validateQuery } from '../../middleware/validate';
 import { AppError } from '../../utils/errors';
 import {
   getMyArtisanProfile,
   getMyArtisanReviewsHandler,
+  getPublicArtisan,
   getPublicArtisans,
   patchMyArtisanProfile,
   postMyArtisanProfile,
@@ -17,6 +18,7 @@ import {
   createArtisanProfileSchema,
   listArtisanReviewsQuerySchema,
   listPublicArtisansQuerySchema,
+  publicArtisanIdParamSchema,
   updateArtisanProfileSchema,
 } from './artisans.schemas';
 
@@ -49,6 +51,11 @@ publicArtisansRouter.get(
   '/',
   validateQuery(listPublicArtisansQuerySchema),
   getPublicArtisans
+);
+publicArtisansRouter.get(
+  '/:id',
+  validateParams(publicArtisanIdParamSchema),
+  getPublicArtisan
 );
 
 export const artisansRouter = Router();

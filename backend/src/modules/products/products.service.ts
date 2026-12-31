@@ -388,6 +388,11 @@ export async function listPublicProducts(
       whereClauses.push(`p.category_id = $${params.length}`);
     }
 
+    if (query.artisan_profile_id) {
+      params.push(query.artisan_profile_id);
+      whereClauses.push(`p.artisan_profile_id = $${params.length}`);
+    }
+
     if (query.search) {
       params.push(`%${escapeLikePattern(query.search)}%`);
       const pIdx = `$${params.length}`;

@@ -425,8 +425,18 @@ export interface PaginatedPublicArtisansResult {
   };
 }
 
+export interface PublicArtisanDetail extends PublicArtisanSummary {
+  bio: string | null;
+  verified_at: string | null;
+  published_product_count: number;
+}
+
+export interface ArtisansServiceDeps {
+  runAsAnonymous?: <T>(fn: (client: import('pg').PoolClient) => Promise<T>) => Promise<T>;
+}
+
 function buildPublicStorageUrl(bucket: string, objectPath: string): string {
-  return `${env.SUPABASE_URL}/storage/v1/object/public/${bucket}/${objectPath}`;
+  return `${env.SUPABASE_URL.replace(/\/+$/, '')}/storage/v1/object/public/${bucket}/${objectPath.replace(/^\/+/, '')}`;
 }
 
 function buildProfileImageUrl(
@@ -527,6 +537,99 @@ export async function listPublicArtisans(
         total,
         total_pages: total === 0 ? 0 : Math.ceil(total / query.limit),
       },
+    };
+  });
+}
+
+export async function getPublicArtisanById(
+  artisanProfileId: string,
+  deps?: ArtisansServiceDeps
+): Promise<PublicArtisanDetail> {
+  const runAnon = deps?.runAsAnonymous ?? withAnonymousUser;
+
+  return runAnon(async (client) => {
+    const res = await client.query<{
+      id: string;
+      business_name: string;
+      slug: string;
+      craft_specialty: string;
+      bio: string | null;
+      region: string;
+      city: string;
+      profile_image_bucket: string;
+      profile_image_path: string | null;
+      is_accepting_orders: boolean;
+      verified_at: string | null;
+      published_product_count: string;
+      representative_product_image_bucket: string | null;
+      representative_product_image_path: string | null;
+    }>(
+      `SELECT ap.id,
+              ap.business_name,
+              ap.slug,
+              ap.craft_specialty,
+              ap.bio,
+              ap.region,
+              ap.city,
+              ap.profile_image_bucket,
+              ap.profile_image_path,
+              ap.is_accepting_orders,
+              ap.verified_at,
+              (
+                SELECT COUNT(*)::text
+                FROM public.products pprod
+                JOIN public.categories c ON c.id = pprod.category_id
+                WHERE pprod.artisan_profile_id = ap.id
+                  AND pprod.status = 'published'
+                  AND c.is_active = TRUE
+                  AND public.is_public_eligible_artisan(pprod.artisan_profile_id) = TRUE
+              ) AS published_product_count,
+              img.storage_bucket AS representative_product_image_bucket,
+              img.storage_path AS representative_product_image_path
+       FROM public.artisan_profiles ap
+       LEFT JOIN LATERAL (
+         SELECT pimg.storage_bucket, pimg.storage_path
+         FROM public.products pprod
+         JOIN public.product_images pimg ON pimg.product_id = pprod.id
+         JOIN public.categories c ON c.id = pprod.category_id
+         WHERE pprod.artisan_profile_id = ap.id
+           AND pprod.status = 'published'
+           AND c.is_active = TRUE
+           AND public.is_public_eligible_artisan(pprod.artisan_profile_id) = TRUE
+         ORDER BY pimg.is_primary DESC, pimg.display_order ASC,
+                  pprod.published_at DESC NULLS LAST, pprod.created_at DESC,
+                  pprod.id ASC, pimg.id ASC
+         LIMIT 1
+       ) img ON TRUE
+       WHERE ap.id = $1
+         AND public.is_public_eligible_artisan(ap.id) = TRUE`,
+      [artisanProfileId]
+    );
+
+    const row = res.rows[0];
+    if (!row) {
+      throw new AppError(404, 'ARTISAN_NOT_FOUND', 'Artisan storefront not found.');
+    }
+
+    return {
+      id: row.id,
+      business_name: row.business_name,
+      slug: row.slug,
+      craft_specialty: row.craft_specialty,
+      bio: row.bio ?? null,
+      region: row.region,
+      city: row.city,
+      profile_image_url: buildProfileImageUrl(
+        row.profile_image_bucket,
+        row.profile_image_path
+      ),
+      representative_product_image_url: buildProfileImageUrl(
+        row.representative_product_image_bucket,
+        row.representative_product_image_path
+      ),
+      is_accepting_orders: Boolean(row.is_accepting_orders),
+      verified_at: row.verified_at ?? null,
+      published_product_count: Number(row.published_product_count ?? 0),
     };
   });
 }

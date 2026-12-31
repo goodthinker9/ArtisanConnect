@@ -106,6 +106,21 @@ export const customerOrdersQuerySchema = z.object({
     .default(20),
 });
 
+export const cancelCustomerOrderSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .max(300, 'Cancellation reason cannot exceed 300 characters.')
+      .transform((val) => (val.length === 0 ? null : val))
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .optional()
+  .transform((val) => val ?? {});
+
 export type InlineDeliveryAddressInput = z.infer<typeof inlineDeliveryAddressSchema>;
 export type CreateCustomerOrderInput = z.infer<typeof createCustomerOrderSchema>;
 export type CustomerOrdersQuery = z.infer<typeof customerOrdersQuerySchema>;
+export type CancelCustomerOrderInput = z.infer<typeof cancelCustomerOrderSchema>;
