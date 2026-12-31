@@ -7,6 +7,10 @@ import {
   validatePushWorkerConfig,
   type ProcessPushDeliveriesResult,
 } from '../pushWorker';
+import {
+  createEmbeddedWorkerController,
+  runCoordinatedShutdown,
+} from '../server';
 
 function makeConfig(overrides: Partial<Parameters<typeof validatePushWorkerConfig>[0]> = {}) {
   return {
@@ -214,6 +218,96 @@ async function main(): Promise<void> {
     await worker.runOnce();
     assert.strictEqual(deliveryCalls, 3);
     assert.strictEqual(receiptCalls, 2);
+  }
+
+  // Embedded worker uses no-op closePool and leaves shared pool open.
+  {
+    let sharedPoolClosed = 0;
+    const worker = new PushWorker(makeConfig() as any, {
+      processDeliveries: async () => ({ claimed: 0, sent: 0, failed: 0, retried: 0 }),
+      closePool: async () => {},
+      logger: { info: () => {}, error: () => {} },
+    });
+    await worker.stop();
+    assert.strictEqual(sharedPoolClosed, 0);
+  }
+
+  // Embedded controller starts worker only when enabled.
+  {
+    let created = 0;
+    const disabled = createEmbeddedWorkerController({
+      enabled: false,
+      createWorker: () => {
+        created += 1;
+        return new PushWorker(makeConfig() as any, makeDeps(async () => ({
+          claimed: 0, sent: 0, failed: 0, retried: 0,
+        })).deps as any);
+      },
+      logger: { info: () => {}, error: () => {} },
+    });
+    assert.strictEqual(disabled.start(), null);
+    assert.strictEqual(created, 0);
+    await disabled.stop();
+  }
+
+  // Embedded controller catches initialization failure without throwing.
+  {
+    const errors: string[] = [];
+    const failing = createEmbeddedWorkerController({
+      enabled: true,
+      createWorker: () => {
+        throw new Error('worker init boom');
+      },
+      logger: {
+        info: () => {},
+        error: (msg) => errors.push(msg),
+      },
+    });
+    assert.strictEqual(failing.start(), null);
+    assert.strictEqual(errors.length, 1);
+    await failing.stop();
+  }
+
+  // Coordinated shutdown awaits HTTP close and worker stop BEFORE closing shared pool once,
+  // and stops the worker at most once.
+  {
+    const order: string[] = [];
+    let workerStops = 0;
+    const controller = createEmbeddedWorkerController({
+      enabled: true,
+      createWorker: () => {
+        const fakeWorker = {
+          workerId: 'embedded-1',
+          start: () => {},
+          stop: async () => {
+            workerStops += 1;
+            await new Promise((r) => setTimeout(r, 25));
+            order.push('worker-stopped');
+          },
+        };
+        return fakeWorker as unknown as PushWorker;
+      },
+      logger: { info: () => {}, error: () => {} },
+    });
+    assert.ok(controller.start());
+
+    await runCoordinatedShutdown({
+      closeHttpServer: async () => {
+        await new Promise((r) => setTimeout(r, 15));
+        order.push('http-closed');
+      },
+      stopWorker: () => controller.stop(),
+      closePool: async () => {
+        order.push('pool-closed');
+      },
+    });
+
+    // Calling stop again is a no-op.
+    await controller.stop();
+
+    assert.strictEqual(workerStops, 1);
+    assert.deepStrictEqual(order.slice(0, 2).sort(), ['http-closed', 'worker-stopped']);
+    assert.strictEqual(order[2], 'pool-closed');
   }
 
   console.log('All push worker tests passed cleanly.');

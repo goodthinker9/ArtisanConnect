@@ -288,7 +288,11 @@ export class PushWorker {
   }
 }
 
-export function createPushWorkerFromEnv(): PushWorker {
+export interface CreatePushWorkerOptions {
+  closePool?: () => Promise<void>;
+}
+
+export function createPushWorkerFromEnv(options: CreatePushWorkerOptions = {}): PushWorker {
   const resolved = resolvePushWorkerConfig(env);
 
   if (!resolved.enabled) {
@@ -318,7 +322,7 @@ export function createPushWorkerFromEnv(): PushWorker {
       processPushReceipts(batchSize, minAgeSeconds, leaseSeconds, {
         expoPushClient,
       }),
-    closePool: () => pool.end(),
+    closePool: options.closePool ?? (() => pool.end()),
     logger: {
       info: (message: string) => console.log(message),
       error: (message: string, error?: unknown) => console.error(message, error),
