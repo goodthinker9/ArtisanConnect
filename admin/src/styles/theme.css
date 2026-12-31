@@ -30,6 +30,14 @@
   --radius-pill: 999px;
 
   --shadow-card: 0 4px 16px rgba(41, 40, 36, 0.06);
+  --shadow-hover: 0 10px 26px rgba(41, 40, 36, 0.1);
+  --shadow-elevated: 0 16px 36px rgba(41, 40, 36, 0.12);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-base: 240ms;
+  --duration-slow: 360ms;
+  --focus-ring: 0 0 0 3px rgba(184, 92, 56, 0.24);
 }
 
 *,
@@ -863,6 +871,104 @@ textarea {
   border-width: 2px;
   border-color: var(--forest-soft);
   border-top-color: var(--forest);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.admin-main > section,
+.admin-main > .dashboard-grid {
+  animation: fadeSlideIn var(--duration-slow) var(--ease-out) both;
+}
+
+.admin-main > section:nth-of-type(2) {
+  animation-delay: 40ms;
+}
+
+.admin-main > section:nth-of-type(3) {
+  animation-delay: 80ms;
+}
+
+.admin-main > section:nth-of-type(4) {
+  animation-delay: 120ms;
+}
+
+.stat-card {
+  transition: transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.stat-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-hover);
+  border-color: #d4cab7;
+}
+
+.skeleton-value {
+  display: inline-block;
+  width: 68px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--surface-muted) 25%,
+    #f7f3ea 50%,
+    var(--surface-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .stat-card:hover {
+    transform: none;
+  }
 }
 
 @keyframes spin {

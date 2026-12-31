@@ -102,6 +102,15 @@ export function AdminShell({ title, children }: AdminShellProps) {
             </NavLink>
 
             <NavLink
+              to="/reviews"
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) =>
+                `sidebar-link ${isActive ? 'sidebar-link--active' : ''}`
+              }>
+              <span className="sidebar-link-main">Reviews</span>
+            </NavLink>
+
+            <NavLink
               to="/categories"
               end
               onClick={() => setSidebarOpen(false)}

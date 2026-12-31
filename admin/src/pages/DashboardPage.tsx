@@ -5,7 +5,10 @@ import { AdminShell } from '../components/AdminShell';
 import { TibebStrip } from '../components/TibebStrip';
 import { VerificationStatCard } from '../components/VerificationStatCard';
 import { useAuth } from '../context/AuthContext';
+import { formatOrderError, listAdminOrders } from '../services/ordersApi';
+import { formatPaymentError, listAdminPayments } from '../services/paymentsApi';
 import { formatProductError, getProductStatusTotal } from '../services/productsApi';
+import { formatAdminReviewError, listAdminReviews } from '../services/reviewsApi';
 import {
   formatVerificationError,
   getVerificationStatusTotal,
@@ -96,6 +99,59 @@ const INITIAL_VERIFICATION_COUNTS: VerificationOverviewCounts = {
   suspended: { status: 'loading' },
 };
 
+type OperationsMetricKey = 'pending_orders' | 'refund_reviews' | 'hidden_reviews';
+
+type OperationsCardState =
+  | { status: 'loading' }
+  | { status: 'ready'; count: number }
+  | { status: 'error'; message: string };
+
+type OperationsOverviewCounts = Record<OperationsMetricKey, OperationsCardState>;
+
+const OPERATIONS_METRIC_META: Array<{
+  key: OperationsMetricKey;
+  label: string;
+  pillLabel: string;
+  pillClass: string;
+  caption: string;
+  href: string;
+  linkLabel: string;
+}> = [
+  {
+    key: 'pending_orders',
+    label: 'Pending Orders',
+    pillLabel: 'Needs Action',
+    pillClass: 'pill--terracotta',
+    caption: 'Customer orders currently awaiting payment or initial confirmation.',
+    href: '/orders?status=pending',
+    linkLabel: 'View Pending Orders',
+  },
+  {
+    key: 'refund_reviews',
+    label: 'Refunds Awaiting Review',
+    pillLabel: 'Attention',
+    pillClass: 'pill--error',
+    caption: 'Payments flagged for administrator refund review and resolution.',
+    href: '/payments?requires_refund_review=true',
+    linkLabel: 'Review Refunds',
+  },
+  {
+    key: 'hidden_reviews',
+    label: 'Hidden Reviews',
+    pillLabel: 'Moderated',
+    pillClass: 'pill--neutral',
+    caption: 'Customer reviews currently hidden from public product listings.',
+    href: '/reviews',
+    linkLabel: 'Open Review Moderation',
+  },
+];
+
+const INITIAL_OPERATIONS_COUNTS: OperationsOverviewCounts = {
+  pending_orders: { status: 'loading' },
+  refund_reviews: { status: 'loading' },
+  hidden_reviews: { status: 'loading' },
+};
+
 const INITIAL_PRODUCT_COUNTS: ProductOverviewCounts = {
   pending: { status: 'loading' },
   published: { status: 'loading' },
@@ -164,6 +220,8 @@ export function DashboardPage() {
     useState<VerificationOverviewCounts>(INITIAL_VERIFICATION_COUNTS);
   const [productCounts, setProductCounts] =
     useState<ProductOverviewCounts>(INITIAL_PRODUCT_COUNTS);
+  const [operationsCounts, setOperationsCounts] =
+    useState<OperationsOverviewCounts>(INITIAL_OPERATIONS_COUNTS);
 
   const mountedRef = useRef(true);
 
@@ -185,6 +243,15 @@ export function DashboardPage() {
   });
   const productAbortRefs = useRef<
     Partial<Record<ProductOverviewStatus, AbortController>>
+  >({});
+
+  const operationsSeqRef = useRef<Record<OperationsMetricKey, number>>({
+    pending_orders: 0,
+    refund_reviews: 0,
+    hidden_reviews: 0,
+  });
+  const operationsAbortRefs = useRef<
+    Partial<Record<OperationsMetricKey, AbortController>>
   >({});
 
   const loadVerificationStatus = useCallback(
@@ -276,17 +343,96 @@ export function DashboardPage() {
     );
   }, [loadProductStatus]);
 
+  const loadOperationsMetric = useCallback(async (key: OperationsMetricKey) => {
+    operationsAbortRefs.current[key]?.abort();
+    const controller = new AbortController();
+    operationsAbortRefs.current[key] = controller;
+    const seq = ++operationsSeqRef.current[key];
+
+    if (mountedRef.current) {
+      setOperationsCounts((prev) => ({
+        ...prev,
+        [key]: { status: 'loading' },
+      }));
+    }
+
+    try {
+      let total = 0;
+      if (key === 'pending_orders') {
+        const res = await listAdminOrders(
+          { page: 1, limit: 1, status: 'pending' },
+          controller.signal
+        );
+        total = res.pagination.total;
+      } else if (key === 'refund_reviews') {
+        const res = await listAdminPayments(
+          { page: 1, limit: 1, requires_refund_review: true },
+          controller.signal
+        );
+        total = res.pagination.total;
+      } else {
+        const res = await listAdminReviews(
+          { page: 1, limit: 1, visibility: 'hidden' },
+          controller.signal
+        );
+        total = res.pagination.total;
+      }
+
+      if (!mountedRef.current || seq !== operationsSeqRef.current[key]) {
+        return;
+      }
+      setOperationsCounts((prev) => ({
+        ...prev,
+        [key]: { status: 'ready', count: total },
+      }));
+    } catch (error) {
+      if (
+        controller.signal.aborted ||
+        !mountedRef.current ||
+        seq !== operationsSeqRef.current[key]
+      ) {
+        return;
+      }
+      const message =
+        key === 'pending_orders'
+          ? formatOrderError(error)
+          : key === 'refund_reviews'
+            ? formatPaymentError(error)
+            : formatAdminReviewError(error);
+      setOperationsCounts((prev) => ({
+        ...prev,
+        [key]: { status: 'error', message },
+      }));
+    }
+  }, []);
+
+  const loadAllOperationsMetrics = useCallback(async () => {
+    await Promise.all(
+      OPERATIONS_METRIC_META.map((item) => loadOperationsMetric(item.key))
+    );
+  }, [loadOperationsMetric]);
+
   const refreshDashboard = useCallback(async () => {
-    await Promise.all([loadAllVerificationStatuses(), loadAllProductStatuses()]);
-  }, [loadAllVerificationStatuses, loadAllProductStatuses]);
+    await Promise.all([
+      loadAllVerificationStatuses(),
+      loadAllProductStatuses(),
+      loadAllOperationsMetrics(),
+    ]);
+  }, [
+    loadAllVerificationStatuses,
+    loadAllProductStatuses,
+    loadAllOperationsMetrics,
+  ]);
 
   useEffect(() => {
     mountedRef.current = true;
     const verificationControllers = verificationAbortRefs.current;
     const productControllers = productAbortRefs.current;
+    const operationsControllers = operationsAbortRefs.current;
 
     void loadAllVerificationStatuses();
     void loadAllProductStatuses();
+    void loadAllOperationsMetrics();
 
     return () => {
       mountedRef.current = false;
@@ -296,8 +442,15 @@ export function DashboardPage() {
       Object.values(productControllers).forEach((controller) =>
         controller?.abort()
       );
+      Object.values(operationsControllers).forEach((controller) =>
+        controller?.abort()
+      );
     };
-  }, [loadAllVerificationStatuses, loadAllProductStatuses]);
+  }, [
+    loadAllVerificationStatuses,
+    loadAllProductStatuses,
+    loadAllOperationsMetrics,
+  ]);
 
   if (!user) {
     return null;
@@ -309,7 +462,11 @@ export function DashboardPage() {
   const anyProductLoading = PRODUCT_STATUS_META.some(
     (item) => productCounts[item.status].status === 'loading'
   );
-  const anyDashboardLoading = anyVerificationLoading || anyProductLoading;
+  const anyOperationsLoading = OPERATIONS_METRIC_META.some(
+    (item) => operationsCounts[item.key].status === 'loading'
+  );
+  const anyDashboardLoading =
+    anyVerificationLoading || anyProductLoading || anyOperationsLoading;
 
   const pendingVerificationState = verificationCounts.pending;
   const pendingProductState = productCounts.pending;
@@ -414,6 +571,74 @@ export function DashboardPage() {
               onRetry={(target) => void loadProductStatus(target)}
             />
           ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="operations-overview-heading">
+        <div className="section-header-row" style={{ marginBottom: 14 }}>
+          <div>
+            <h2 id="operations-overview-heading" className="section-title">
+              Orders, Payments &amp; Reviews Summary
+            </h2>
+            <p className="section-subtitle">
+              Live operational queue totals across orders, refund reviews, and moderated
+              customer reviews.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => void loadAllOperationsMetrics()}
+            disabled={anyOperationsLoading}>
+            {anyOperationsLoading ? 'Refreshing...' : 'Refresh Counts'}
+          </button>
+        </div>
+
+        <div className="stats-grid">
+          {OPERATIONS_METRIC_META.map((item) => {
+            const state = operationsCounts[item.key];
+            return (
+              <article
+                key={item.key}
+                className="stat-card"
+                aria-label={`${item.label} summary`}>
+                <div className="stat-card-top">
+                  <span className="stat-card-label">{item.label}</span>
+                  <span className={`pill ${item.pillClass}`}>{item.pillLabel}</span>
+                </div>
+
+                {state.status === 'loading' ? (
+                  <div className="stat-card-loading" aria-busy="true" aria-label={`Loading ${item.label}`}>
+                    <span className="skeleton-value" aria-hidden="true" />
+                  </div>
+                ) : state.status === 'error' ? (
+                  <div className="stat-card-error" role="alert">
+                    <p className="stat-card-error-text">{state.message}</p>
+                    <div>
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--sm"
+                        onClick={() => void loadOperationsMetric(item.key)}>
+                        Retry
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="stat-card-value">
+                    {state.count.toLocaleString('en-US')}
+                  </div>
+                )}
+
+                <p className="stat-card-caption">{item.caption}</p>
+                <div style={{ marginTop: 10 }}>
+                  <Link to={item.href} className="btn btn--secondary btn--sm">
+                    {item.linkLabel}
+                  </Link>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 

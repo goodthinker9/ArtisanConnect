@@ -13,6 +13,7 @@ import { PaymentDetailPage } from './pages/PaymentDetailPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { ProductsPage } from './pages/ProductsPage';
+import { ReviewsPage } from './pages/ReviewsPage';
 import { UnauthorizedPage } from './pages/UnauthorizedPage';
 import { VerificationDetailPage } from './pages/VerificationDetailPage';
 import { VerificationsPage } from './pages/VerificationsPage';
@@ -32,6 +33,7 @@ export function App() {
             <Route path="/verifications/:profileId" element={<VerificationDetailPage />} />
             <Route path="/products" element={<ProductsPage />} />
             <Route path="/products/:productId" element={<ProductDetailPage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/orders/:orderId" element={<OrderDetailPage />} />
