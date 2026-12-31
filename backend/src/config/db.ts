@@ -1,10 +1,11 @@
 import { Pool, PoolClient } from 'pg';
 
+import { resolveDatabaseSslConfig } from './dbTls';
 import { env } from './env';
 
 export const pool = new Pool({
   connectionString: env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: resolveDatabaseSslConfig(env),
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 10_000,

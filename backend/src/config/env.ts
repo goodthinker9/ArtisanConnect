@@ -60,6 +60,33 @@ const envSchema = z.object({
     .min(1)
     .max(3600)
     .default(300),
+  DATABASE_CA_CERT: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().min(1).optional()
+  ),
+  DATABASE_CA_CERT_PATH: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.string().trim().min(1).optional()
+  ),
+  DATABASE_SSL_MODE: z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+    z.enum(['verify-full', 'require', 'disable']).optional()
+  ),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  RATE_LIMIT_ENABLED: z.preprocess(
+    (val) => {
+      if (val === undefined) return true;
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'string') return val.trim().toLowerCase() !== 'false';
+      return val;
+    },
+    z.boolean().default(true)
+  ),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
+  RATE_LIMIT_GENERAL_MAX: z.coerce.number().int().min(1).max(10_000).default(120),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().min(1).max(1000).default(20),
+  RATE_LIMIT_MUTATION_MAX: z.coerce.number().int().min(1).max(1000).default(40),
+  RATE_LIMIT_WEBHOOK_MAX: z.coerce.number().int().min(1).max(5000).default(120),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -74,8 +74,9 @@ export function getApiBaseUrl(): string {
 
 
   // Local browser development runs on localhost and should use the local
-  // backend. Production web builds keep the configured backend URL.
+  // backend. Production web builds and previews keep the configured backend URL.
   if (
+    __DEV__ &&
     Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
     (window.location?.hostname === 'localhost' ||
