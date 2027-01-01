@@ -39,8 +39,22 @@ export function ProductGrid({
         </View>
 
         {badgeLabel ? (
-          <View style={styles.badgePill}>
-            <Text style={styles.badgePillText}>{badgeLabel}</Text>
+          <View
+            testID="product-grid-badge"
+            style={[
+              styles.badgePill,
+              {
+                backgroundColor: colors.successSoft,
+              },
+            ]}>
+            <Text
+              testID="product-grid-badge-text"
+              style={[
+                styles.badgePillText,
+                { color: colors.secondaryAccent },
+              ]}>
+              {badgeLabel}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -53,19 +67,26 @@ export function ProductGrid({
           {onResetFilters ? (
             <Pressable
               onPress={onResetFilters}
-              style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}
+              style={({ pressed }) => [
+                styles.resetButton,
+                { backgroundColor: colors.accent },
+                pressed && styles.pressed,
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Clear active filters">
-              <Text style={styles.resetButtonText}>Show all products</Text>
+              <Text style={[styles.resetButtonText, { color: colors.background }]}>
+                Show all products
+              </Text>
             </Pressable>
           ) : null}
         </View>
       ) : (
         <View style={styles.grid}>
-          {products.map((product) => (
+          {products.map((product, index) => (
             <ProductCard
               key={product.id}
               product={product}
+              index={index}
               isFavorite={isFavorite(product.id)}
               onToggleFavorite={onToggleFavorite}
               onPressProduct={onPressProduct}

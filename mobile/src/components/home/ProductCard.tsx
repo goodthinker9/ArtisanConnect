@@ -10,6 +10,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
+import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { CardShadow, FontFamilies, Motion, Palette, Radius, Spacing } from '@/constants/theme';
 import { useThemeColors } from '@/context/ThemeContext';
 import { formatEtbPrice } from '@/data/homeData';
@@ -31,6 +32,7 @@ interface ProductCardProps {
   isFavorite: boolean;
   onToggleFavorite: (productId: string) => void;
   onPressProduct: (product: CatalogProductCardItem) => void;
+  index?: number;
 }
 
 export function ProductCard({
@@ -38,6 +40,7 @@ export function ProductCard({
   isFavorite,
   onToggleFavorite,
   onPressProduct,
+  index = 0,
 }: ProductCardProps) {
   const isOutOfStock = product.inStock === false;
   const colors = useThemeColors();
@@ -65,7 +68,10 @@ export function ProductCard({
   }));
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+    <AnimatedEntrance
+      index={index}
+      distance={8}
+      style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
       <View style={[styles.imageWrapper, { backgroundColor: colors.backgroundSelected }]}>
         <Pressable
           onPress={() => onPressProduct(product)}
@@ -73,10 +79,14 @@ export function ProductCard({
           accessibilityRole="button"
           accessibilityLabel={`View ${product.name}`}>
           <SafeImage
-            source={product.image ?? ''}
+            source={product.image ?? null}
             alt={product.imageAlt}
             style={styles.image}
             fallbackLabel={product.name}
+            showLoadingIndicator
+            cachePolicy="memory-disk"
+            recyclingKey={product.id}
+            maxRetries={1}
           />
         </Pressable>
 
@@ -120,7 +130,7 @@ export function ProductCard({
         </Text>
         <Text style={[styles.price, { color: colors.secondaryAccent }]}>{formatEtbPrice(product.priceEtb)}</Text>
       </Pressable>
-    </View>
+    </AnimatedEntrance>
   );
 }
 

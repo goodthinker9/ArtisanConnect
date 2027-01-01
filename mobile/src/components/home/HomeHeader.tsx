@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamilies, Palette, Spacing } from '@/constants/theme';
@@ -8,7 +8,7 @@ import { useThemeColors } from '@/context/ThemeContext';
 import { ArtisanConnectLogo } from './ArtisanConnectLogo';
 import { TibebAccentStrip } from './TibebAccentStrip';
 
-import { useRef } from 'react';
+export const APPEARANCE_TAP_COOLDOWN_MS = 350;
 
 interface HomeHeaderProps {
   cartCount: number;
@@ -28,16 +28,21 @@ export function HomeHeader({
   onCycleAppearance,
 }: HomeHeaderProps) {
   const colors = useThemeColors();
-  const lastTapRef = useRef<number>(0);
+  const lastCycleAtRef = useRef<number>(0);
 
   const handlePress = () => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 350) {
-      lastTapRef.current = 0;
-      onCycleAppearance?.();
-    } else {
-      lastTapRef.current = now;
+    if (!onCycleAppearance) {
+      return;
     }
+    const now = Date.now();
+    if (
+      lastCycleAtRef.current !== 0 &&
+      now - lastCycleAtRef.current < APPEARANCE_TAP_COOLDOWN_MS
+    ) {
+      return;
+    }
+    lastCycleAtRef.current = now;
+    onCycleAppearance();
   };
 
   const appearanceIcon =
@@ -46,7 +51,13 @@ export function HomeHeader({
       : appearancePreference === 'dark'
         ? 'moon-outline'
         : 'desktop-outline';
-  const appearanceLabel = `Appearance, current mode ${appearancePreference}. Double tap to cycle.`;
+  const nextAppearance =
+    appearancePreference === 'light'
+      ? 'dark'
+      : appearancePreference === 'dark'
+        ? 'system'
+        : 'light';
+  const appearanceLabel = `Appearance, current mode ${appearancePreference}. Tap to switch to ${nextAppearance}.`;
   return (
     <View style={[styles.wrapper, { backgroundColor: colors.background }]}>
       <View style={styles.row}>
@@ -64,8 +75,20 @@ export function HomeHeader({
             accessibilityLabel={`Shopping cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}`}>
             <Ionicons name="bag-outline" size={22} color={colors.text} />
             {cartCount > 0 ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{cartCount > 99 ? '99+' : cartCount}</Text>
+              <View
+                testID="home-cart-badge"
+                style={[
+                  styles.badge,
+                  {
+                    backgroundColor: colors.accent,
+                    borderColor: colors.background,
+                  },
+                ]}>
+                <Text
+                  testID="home-cart-badge-text"
+                  style={[styles.badgeText, { color: colors.background }]}>
+                  {cartCount > 99 ? '99+' : cartCount}
+                </Text>
               </View>
             ) : null}
           </Pressable>
@@ -86,8 +109,18 @@ export function HomeHeader({
             }>
             <Ionicons name="notifications-outline" size={22} color={colors.text} />
             {unreadCount > 0 ? (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>
+              <View
+                testID="home-notifications-badge"
+                style={[
+                  styles.badge,
+                  {
+                    backgroundColor: colors.accent,
+                    borderColor: colors.background,
+                  },
+                ]}>
+                <Text
+                  testID="home-notifications-badge-text"
+                  style={[styles.badgeText, { color: colors.background }]}>
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </Text>
               </View>

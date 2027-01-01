@@ -50,22 +50,38 @@ export function CategoryList({
               onPress={() => onSelectCategory(category.id)}
               style={({ pressed }) => [
                 styles.chip,
-                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
-                isSelected && styles.chipSelected,
+                {
+                  backgroundColor: isSelected
+                    ? colors.accent
+                    : colors.backgroundElement,
+                  borderColor: isSelected ? colors.accent : colors.border,
+                },
                 pressed && styles.pressed,
               ]}
               accessibilityRole="button"
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={`${category.label} category`}>
-              <View style={[styles.iconCircle, { backgroundColor: isSelected ? 'rgba(255,255,255,0.22)' : colors.backgroundSelected }, isSelected && styles.iconCircleSelected]}>
+              <View
+                style={[
+                  styles.iconCircle,
+                  {
+                    backgroundColor: isSelected
+                      ? 'rgba(255, 255, 255, 0.22)'
+                      : colors.successSoft,
+                  },
+                ]}>
                 <Ionicons
                   name={category.icon}
-                  size={17}
+                  size={16}
                   color={isSelected ? colors.background : colors.secondaryAccent}
                 />
               </View>
               <Text
-                style={[styles.label, { color: isSelected ? Palette.surface : colors.text }, isSelected && styles.labelSelected]}
+                style={[
+                  styles.label,
+                  { color: isSelected ? colors.background : colors.text },
+                  isSelected && styles.labelSelected,
+                ]}
                 numberOfLines={1}>
                 {category.label}
               </Text>
@@ -79,27 +95,26 @@ export function CategoryList({
 
 const styles = StyleSheet.create({
   section: {
-    paddingVertical: Spacing.sm,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.sm,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
+    gap: 10,
+    alignItems: 'center',
   },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 42,
     backgroundColor: Palette.surface,
     borderWidth: 1,
     borderColor: Palette.border,
     borderRadius: Radius.pill,
-    paddingVertical: 7,
-    paddingLeft: 7,
+    paddingVertical: 5,
+    paddingLeft: 6,
     paddingRight: 14,
-    gap: Spacing.sm,
-  },
-  chipSelected: {
-    backgroundColor: Palette.terracotta,
-    borderColor: Palette.terracotta,
+    gap: 8,
   },
   iconCircle: {
     width: 30,
@@ -109,16 +124,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCircleSelected: {
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-  },
   label: {
     fontFamily: FontFamilies.bodyMedium,
     fontSize: 13,
+    lineHeight: 18,
+    letterSpacing: 0.1,
     color: Palette.charcoal,
   },
   labelSelected: {
-    color: Palette.surface,
     fontFamily: FontFamilies.bodySemiBold,
   },
   pressed: {
