@@ -21,6 +21,7 @@ import { CatalogProductCardItem } from '@/components/home/ProductCard';
 import { ProductGrid } from '@/components/home/ProductGrid';
 import { SearchBar } from '@/components/home/SearchBar';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import { ProductGridSkeleton } from '@/components/ui/LoadingSkeletons';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useFavorites } from '@/context/FavoritesContext';
 import { useThemeColors } from '@/context/ThemeContext';
@@ -41,6 +42,7 @@ const PAGE_SIZE = 12;
 const SEARCH_DEBOUNCE_MS = 350;
 
 const SORT_OPTIONS: Array<{ value: PublicProductSort; label: string }> = [
+  { value: 'newest_images_first', label: 'Featured' },
   { value: 'newest', label: 'Newest' },
   { value: 'price_asc', label: 'Price: Low–High' },
   { value: 'price_desc', label: 'Price: High–Low' },
@@ -53,7 +55,7 @@ export default function ExploreScreen() {
   const [searchInput, setSearchInput] = useState('');
   const [committedSearch, setCommittedSearch] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
-  const [sort, setSort] = useState<PublicProductSort>('newest');
+  const [sort, setSort] = useState<PublicProductSort>('newest_images_first');
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [products, setProducts] = useState<PublicProductSummary[]>([]);
@@ -369,13 +371,11 @@ export default function ExploreScreen() {
           </ScrollView>
 
           {loading && products.length === 0 ? (
-            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-              <ActivityIndicator size="large" color={colors.accent} />
-              <Text style={[styles.stateTitle, { color: colors.text }]}>Searching Catalog...</Text>
-              <Text style={[styles.stateText, { color: colors.textSecondary }]}>
-                Loading verified Ethiopian crafts from the backend.
-              </Text>
-            </View>
+            <ProductGridSkeleton
+              title="Searching Catalog..."
+              count={4}
+              testID="explore-products-skeleton"
+            />
           ) : error && products.length === 0 ? (
             <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
               <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />

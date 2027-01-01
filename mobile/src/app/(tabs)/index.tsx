@@ -24,6 +24,8 @@ import { CatalogProductCardItem } from '@/components/home/ProductCard';
 import { ProductGrid } from '@/components/home/ProductGrid';
 import { PromotionalBanner } from '@/components/home/PromotionalBanner';
 import { SearchBar } from '@/components/home/SearchBar';
+import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
+import { CategoryListSkeleton, ProductGridSkeleton } from '@/components/ui/LoadingSkeletons';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useCart } from '@/context/CartContext';
 import { useThemeColors, useThemeContext } from '@/context/ThemeContext';
@@ -39,8 +41,10 @@ import {
 import { Pagination, ProductCategory, PublicProductSummary } from '@/types/product';
 import { PublicArtisanSummary } from '@/types/artisan';
 import { formatPublicArtisansError, listPublicArtisans } from '@/services/publicArtisansApi';
+import { filterApprovedHomeCategories } from '@/utils/homeCategories';
 
 const SEARCH_DEBOUNCE_MS = 350;
+const APPEARANCE_FEEDBACK_DURATION_MS = 1800;
 const HOME_PRODUCTS_LIMIT = 12;
 const HOME_ARTISANS_PAGE_SIZE = 50;
 const HOME_ARTISANS_DISPLAY_LIMIT = 50;
@@ -68,6 +72,7 @@ export default function HomeScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [loadingCategories, setLoadingCategories] = useState(true);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
 
   const [products, setProducts] = useState<PublicProductSummary[]>([]);
@@ -81,8 +86,11 @@ export default function HomeScreen() {
   const [artisans, setArtisans] = useState<PublicArtisanSummary[]>([]);
   const [loadingArtisans, setLoadingArtisans] = useState(true);
   const [artisansError, setArtisansError] = useState<string | null>(null);
+  const [appearanceFeedback, setAppearanceFeedback] = useState<AppearancePreference | null>(null);
 
   const mountedRef = useRef(true);
+  const isCyclingAppearanceRef = useRef(false);
+  const appearanceFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstFocusSkippedRef = useRef(false);
   const hasLoadedProductsRef = useRef(false);
   const categoriesSeqRef = useRef(0);
@@ -105,6 +113,10 @@ export default function HomeScreen() {
       productsAbortRef.current?.abort();
       loadMoreAbortRef.current?.abort();
       artisansAbortRef.current?.abort();
+      if (appearanceFeedbackTimerRef.current) {
+        clearTimeout(appearanceFeedbackTimerRef.current);
+        appearanceFeedbackTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -126,6 +138,7 @@ export default function HomeScreen() {
     const seq = ++categoriesSeqRef.current;
 
     setCategoriesError(null);
+    setLoadingCategories(true);
 
     try {
       const result = await listPublicCategories(1, 50, controller.signal);
@@ -142,6 +155,10 @@ export default function HomeScreen() {
         return;
       }
       setCategoriesError(formatCatalogError(err));
+    } finally {
+      if (mountedRef.current && seq === categoriesSeqRef.current) {
+        setLoadingCategories(false);
+      }
     }
   }, []);
 
@@ -427,20 +444,25 @@ export default function HomeScreen() {
     void loadArtisans();
   }, [loadArtisans]);
 
+  const approvedCategories = useMemo(
+    () => filterApprovedHomeCategories(categories),
+    [categories]
+  );
+
   const categoryItems = useMemo<CatalogCategoryItem[]>(
     () =>
-      categories.map((cat) => ({
+      approvedCategories.map((cat) => ({
         id: cat.id,
         label: cat.name,
         icon: resolveCategoryIcon(cat.icon_name),
       })),
-    [categories]
+    [approvedCategories]
   );
 
   const activeCategoryLabel = useMemo(() => {
     if (!selectedCategoryId) return undefined;
-    return categories.find((cat) => cat.id === selectedCategoryId)?.name;
-  }, [categories, selectedCategoryId]);
+    return approvedCategories.find((cat) => cat.id === selectedCategoryId)?.name;
+  }, [approvedCategories, selectedCategoryId]);
 
   const cardItems = useMemo<CatalogProductCardItem[]>(
     () => products.map(toProductCardItem),
@@ -534,12 +556,31 @@ export default function HomeScreen() {
   };
 
   const handleCycleAppearance = async () => {
+    if (isCyclingAppearanceRef.current) {
+      return;
+    }
+    isCyclingAppearanceRef.current = true;
     const nextPreference: AppearancePreference =
       preference === 'light' ? 'dark' : preference === 'dark' ? 'system' : 'light';
     try {
       await setPreference(nextPreference);
+      if (!mountedRef.current) {
+        return;
+      }
+      setAppearanceFeedback(nextPreference);
+      if (appearanceFeedbackTimerRef.current) {
+        clearTimeout(appearanceFeedbackTimerRef.current);
+      }
+      appearanceFeedbackTimerRef.current = setTimeout(() => {
+        if (mountedRef.current) {
+          setAppearanceFeedback(null);
+        }
+        appearanceFeedbackTimerRef.current = null;
+      }, APPEARANCE_FEEDBACK_DURATION_MS);
     } catch {
       // Ignore storage errors to avoid crashing the Home screen.
+    } finally {
+      isCyclingAppearanceRef.current = false;
     }
   };
 
@@ -581,6 +622,35 @@ export default function HomeScreen() {
             onCycleAppearance={() => void handleCycleAppearance()}
           />
 
+          {appearanceFeedback ? (
+            <View
+              testID="appearance-feedback-banner"
+              accessibilityRole="text"
+              accessibilityLiveRegion="polite"
+              style={[
+                styles.appearanceFeedbackBanner,
+                {
+                  backgroundColor: colors.backgroundElement,
+                  borderColor: colors.border,
+                },
+              ]}>
+              <Ionicons
+                name={
+                  appearanceFeedback === 'light'
+                    ? 'sunny-outline'
+                    : appearanceFeedback === 'dark'
+                      ? 'moon-outline'
+                      : 'desktop-outline'
+                }
+                size={15}
+                color={colors.accent}
+              />
+              <Text style={[styles.appearanceFeedbackText, { color: colors.text }]}>
+                Appearance: {appearanceFeedback.charAt(0).toUpperCase() + appearanceFeedback.slice(1)}
+              </Text>
+            </View>
+          ) : null}
+
           <SearchBar
             value={searchInput}
             onChangeText={setSearchInput}
@@ -594,6 +664,8 @@ export default function HomeScreen() {
                 <Text style={[styles.inlineRetryText, { color: colors.accent }]}>Retry Categories</Text>
               </Pressable>
             </View>
+          ) : loadingCategories && categories.length === 0 ? (
+            <CategoryListSkeleton testID="home-categories-skeleton" />
           ) : (
             <CategoryList
               categories={categoryItems}
@@ -602,16 +674,16 @@ export default function HomeScreen() {
             />
           )}
 
-          <PromotionalBanner onPressExplore={() => router.navigate('/explore')} />
+          <AnimatedEntrance index={0} distance={8}>
+            <PromotionalBanner onPressExplore={() => router.navigate('/explore')} />
+          </AnimatedEntrance>
 
           {loadingProducts && products.length === 0 ? (
-            <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-              <ActivityIndicator size="large" color={colors.accent} />
-              <Text style={[styles.stateTitle, { color: colors.text }]}>Loading Ethiopian Crafts...</Text>
-              <Text style={[styles.stateText, { color: colors.textSecondary }]}>
-                Fetching published artisan products from the catalog.
-              </Text>
-            </View>
+            <ProductGridSkeleton
+              title="Loading Ethiopian Crafts..."
+              count={4}
+              testID="home-products-skeleton"
+            />
           ) : productsError && products.length === 0 ? (
             <View style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
               <Ionicons name="cloud-offline-outline" size={32} color={colors.accent} />
@@ -619,7 +691,11 @@ export default function HomeScreen() {
               <Text style={[styles.stateText, { color: colors.textSecondary }]}>{productsError}</Text>
               <Pressable
                 onPress={() => void loadProducts()}
-                style={({ pressed }) => [styles.retryButton, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.retryButton,
+                  { backgroundColor: colors.accent },
+                  pressed && styles.pressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Retry loading products">
                 <Text style={[styles.retryButtonText, { color: colors.background }]}>Retry</Text>
@@ -677,10 +753,12 @@ export default function HomeScreen() {
                   </Text>
                 </View>
               ) : (
-                <ArtisanSection
-                  artisans={artisanItems}
-                  onPressArtisan={handlePressArtisan}
-                />
+                <AnimatedEntrance index={1} distance={8}>
+                  <ArtisanSection
+                    artisans={artisanItems}
+                    onPressArtisan={handlePressArtisan}
+                  />
+                </AnimatedEntrance>
               )}
 
               {recentlyAddedItems.length > 0 ? (
@@ -796,6 +874,22 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.85,
+  },
+  appearanceFeedbackBanner: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    marginTop: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+  },
+  appearanceFeedbackText: {
+    fontFamily: FontFamilies.bodyMedium,
+    fontSize: 12,
+    lineHeight: 16,
   },
   appearanceOverlay: {
     flex: 1,
