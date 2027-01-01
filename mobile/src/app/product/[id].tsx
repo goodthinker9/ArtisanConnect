@@ -26,6 +26,7 @@ import {
 } from '@/components/product/ProductImageGallery';
 import { ProductQuantitySelector } from '@/components/product/ProductQuantitySelector';
 import { ProductVariationSelector } from '@/components/product/ProductVariationSelector';
+import { ProductDetailSkeleton } from '@/components/ui/LoadingSkeletons';
 import { FontFamilies, MaxContentWidth, Palette, Radius, Spacing } from '@/constants/theme';
 import { useThemeColors } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
@@ -287,15 +288,7 @@ function ProductDetailsContent({ productId }: { productId: string }) {
           onPressCart={handlePressCart}
         />
 
-        <View style={styles.notFoundWrapper}>
-          <View style={[styles.notFoundCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-            <ActivityIndicator size="large" color={colors.accent} />
-            <Text style={[styles.notFoundTitle, { color: colors.text }]}>Loading Craft Details</Text>
-            <Text style={[styles.notFoundText, { color: colors.textSecondary }]}>
-              Fetching product details, images, and available variants...
-            </Text>
-          </View>
-        </View>
+        <ProductDetailSkeleton testID="product-detail-skeleton" />
       </SafeAreaView>
     );
   }

@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ProductStatusBadge } from '@/components/artisan/ProductStatusBadge';
 import { AuthButton } from '@/components/auth/AuthButton';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import { ArtisanDashboardSkeleton } from '@/components/ui/LoadingSkeletons';
 import {
   CardShadow,
   FontFamilies,
@@ -557,12 +558,11 @@ export default function ArtisanShopDashboardScreen() {
             ) : null}
           </View>
 
-          {loading ? (
+          {loading && products.length === 0 ? (
             <View
               testID="artisan-products-state-card"
               style={[styles.stateCard, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-              <ActivityIndicator size="small" color={colors.secondaryAccent} />
-              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>Loading your shop products...</Text>
+              <ArtisanDashboardSkeleton testID="artisan-products-skeleton" />
             </View>
           ) : productsError && products.length === 0 ? (
             <View

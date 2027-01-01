@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AuthButton } from '@/components/auth/AuthButton';
 import { TibebAccentStrip } from '@/components/home/TibebAccentStrip';
+import { ArtisanOrdersSkeleton } from '@/components/ui/LoadingSkeletons';
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge';
 import {
   CardShadow,
@@ -557,15 +558,8 @@ export default function ArtisanOrdersScreen() {
             </ScrollView>
           </View>
 
-          {loading ? (
-            <View
-              style={[
-                styles.stateCard,
-                { backgroundColor: colors.backgroundElement, borderColor: colors.border },
-              ]}>
-              <ActivityIndicator size="small" color={colors.secondaryAccent} />
-              <Text style={[styles.stateSubtitle, { color: colors.textSecondary }]}>Loading your orders...</Text>
-            </View>
+          {loading && orders.length === 0 ? (
+            <ArtisanOrdersSkeleton testID="artisan-orders-skeleton" />
           ) : error && orders.length === 0 ? (
             <View
               style={[
