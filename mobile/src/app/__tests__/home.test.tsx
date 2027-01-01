@@ -153,6 +153,7 @@ beforeEach(() => {
     textSecondary: '#666259',
     accent: '#B85C38',
     secondaryAccent: '#244A3D',
+    successSoft: '#E4ECE8',
     border: '#E4DDD0',
   } as any);
   mockedListPublicCategories.mockResolvedValue({
@@ -190,7 +191,7 @@ afterEach(async () => {
   } catch {
     // ignore
   }
-  cleanup();
+  await cleanup();
   jest.useRealTimers();
 });
 

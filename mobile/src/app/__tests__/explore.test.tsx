@@ -224,6 +224,27 @@ describe('ExploreScreen search, filters, sort', () => {
     });
     fireEvent.press(screen.getByText('Price: Low–High'));
   });
+
+  it('defaults to newest_images_first and keeps Newest sort selectable', async () => {
+    await render(<ExploreScreen />);
+    await waitFor(() => {
+      expect(mockedListPublicProducts).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: 'newest_images_first' }),
+        expect.any(Object)
+      );
+    });
+
+    expect(screen.getByText('Featured')).toBeTruthy();
+    expect(screen.getByText('Newest')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Newest'));
+    await waitFor(() => {
+      expect(mockedListPublicProducts).toHaveBeenCalledWith(
+        expect.objectContaining({ sort: 'newest' }),
+        expect.any(Object)
+      );
+    });
+  });
 });
 
 describe('ExploreScreen loading, empty, error', () => {
