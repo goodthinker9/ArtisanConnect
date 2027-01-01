@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -67,6 +68,28 @@ export function FirstLaunchIntroOverlay({ ready, onFinish }: FirstLaunchIntroOve
   const wordmarkOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const wordmarkTranslateY = useSharedValue(reducedMotion ? 0 : 12);
   const accentOpacity = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    return () => {
+      cancelAnimation(overlayOpacity);
+      cancelAnimation(markOpacity);
+      cancelAnimation(markScale);
+      cancelAnimation(ringOpacity);
+      cancelAnimation(ringScale);
+      cancelAnimation(wordmarkOpacity);
+      cancelAnimation(wordmarkTranslateY);
+      cancelAnimation(accentOpacity);
+    };
+  }, [
+    accentOpacity,
+    markOpacity,
+    markScale,
+    overlayOpacity,
+    ringOpacity,
+    ringScale,
+    wordmarkOpacity,
+    wordmarkTranslateY,
+  ]);
 
   // Check persistence flag once on mount (never blocks SplashScreen.hideAsync).
   useEffect(() => {

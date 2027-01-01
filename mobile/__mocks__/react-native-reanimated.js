@@ -1,10 +1,17 @@
 const React = require('react');
-const { View, Text, ScrollView } = require('react-native');
+
+const createHost = (name) => {
+  const Host = React.forwardRef((props, ref) =>
+    React.createElement(name, { ...props, ref })
+  );
+  Host.displayName = `Animated(${name})`;
+  return Host;
+};
 
 const Animated = {
-  View,
-  Text,
-  ScrollView,
+  View: createHost('View'),
+  Text: createHost('Text'),
+  ScrollView: createHost('ScrollView'),
   createAnimatedComponent: (Component) => {
     const Wrapped = React.forwardRef((props, ref) =>
       React.createElement(Component, { ...props, ref })
@@ -32,4 +39,5 @@ module.exports = {
   withDelay: (_delay, value) => value,
   withRepeat: (value) => value,
   withSequence: (...values) => values[values.length - 1],
+  cancelAnimation: () => {},
 };

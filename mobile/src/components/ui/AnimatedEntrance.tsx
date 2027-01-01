@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleProp, ViewStyle } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -47,6 +48,11 @@ export function AnimatedEntrance({
 
     opacity.value = withDelay(delayMs, withTiming(1, timingConfig));
     translateY.value = withDelay(delayMs, withTiming(0, timingConfig));
+
+    return () => {
+      cancelAnimation(opacity);
+      cancelAnimation(translateY);
+    };
   }, [duration, index, opacity, reducedMotion, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({

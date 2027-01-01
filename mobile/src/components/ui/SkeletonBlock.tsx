@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { DimensionValue, StyleProp, StyleSheet, ViewStyle } from 'react-native';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
@@ -44,6 +45,10 @@ export function SkeletonBlock({
       -1,
       true
     );
+
+    return () => {
+      cancelAnimation(opacity);
+    };
   }, [opacity, reducedMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
