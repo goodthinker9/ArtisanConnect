@@ -178,4 +178,67 @@ describe('SafeImage', () => {
 
     expect(screen.getByTestId('safe-image-loading')).toBeTruthy();
   });
+
+  it('passes memory-disk cachePolicy and recyclingKey by default', async () => {
+    await render(
+      <SafeImage
+        source="https://example.com/cached.jpg"
+        alt="Cached image"
+        recyclingKey="prod-123"
+      />
+    );
+
+    const image = screen.getByTestId('expo-image');
+    expect(image.props.cachePolicy).toBe('memory-disk');
+    expect(image.props.recyclingKey).toBe('prod-123');
+  });
+
+  it('shows fallback for blank or malformed image URLs without mounting expo-image', async () => {
+    const { rerender } = await render(
+      <SafeImage source="   " alt="Blank image" fallbackLabel="No photo" />
+    );
+
+    expect(screen.getByTestId('safe-image-fallback')).toBeTruthy();
+    expect(screen.queryByTestId('expo-image')).toBeNull();
+
+    await rerender(
+      <SafeImage source="not-a-valid-url" alt="Malformed image" fallbackLabel="No photo" />
+    );
+
+    expect(screen.getByTestId('safe-image-fallback')).toBeTruthy();
+    expect(screen.queryByTestId('expo-image')).toBeNull();
+  });
+
+  it('retries a transient remote failure once when maxRetries is enabled', async () => {
+    jest.useFakeTimers();
+    try {
+      await render(
+        <SafeImage
+          source="https://example.com/flaky.jpg"
+          alt="Flaky image"
+          fallbackLabel="Retry fallback"
+          maxRetries={1}
+        />
+      );
+
+      // First failure triggers retry timer instead of immediately showing fallback.
+      await act(async () => {
+        screen.getByTestId('expo-image').props.onError?.();
+      });
+      expect(screen.queryByTestId('safe-image-fallback')).toBeNull();
+
+      await act(async () => {
+        jest.advanceTimersByTime(650);
+      });
+      expect(screen.getByTestId('expo-image')).toBeTruthy();
+
+      // Second failure exceeds maxRetries and renders fallback.
+      await act(async () => {
+        screen.getByTestId('expo-image').props.onError?.();
+      });
+      expect(screen.getByTestId('safe-image-fallback')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
